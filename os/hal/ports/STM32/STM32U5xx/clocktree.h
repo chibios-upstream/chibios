@@ -895,7 +895,7 @@
 #endif
 
 /**
- * @brief   Keeps MSIK enabled for autonomous peripherals in Stop 0, Stop 1, and Stop 2 modes.
+ * @brief   Keeps MSIK enabled for autonomous peripherals in Stop 0, Stop 1, and Stop 2 modes. An enabled MSIK must not exceed 24 MHz when this option is TRUE.
  */
 #if !defined(STM32_CFG_MSIK_STOP_ENABLE) || defined(__DOXYGEN__)
   #define STM32_CFG_MSIK_STOP_ENABLE        FALSE
@@ -2947,6 +2947,12 @@
 #define STM32_VOS1_LSECLK_MIN               32768
 #define STM32_VOS1_LSECLK_MAX               32768
 #endif
+#if (STM32_CFG_MSIK_STOP_ENABLE == TRUE) || \
+    defined(__DOXYGEN__)
+#define STM32_VOS1_MSIKCLK_MAX              24000000
+#else
+#define STM32_VOS1_MSIKCLK_MAX              48000000
+#endif
 #define STM32_VOS1_PLLIN_MIN                4000000
 #define STM32_VOS1_PLLIN_MAX                16000000
 #define STM32_VOS1_PLLVCO_MIN               128000000
@@ -3084,6 +3090,12 @@
 #else
 #define STM32_VOS2_LSECLK_MIN               32768
 #define STM32_VOS2_LSECLK_MAX               32768
+#endif
+#if (STM32_CFG_MSIK_STOP_ENABLE == TRUE) || \
+    defined(__DOXYGEN__)
+#define STM32_VOS2_MSIKCLK_MAX              24000000
+#else
+#define STM32_VOS2_MSIKCLK_MAX              48000000
 #endif
 #define STM32_VOS2_PLLIN_MIN                4000000
 #define STM32_VOS2_PLLIN_MAX                16000000
@@ -3223,6 +3235,12 @@
 #define STM32_VOS3_LSECLK_MIN               32768
 #define STM32_VOS3_LSECLK_MAX               32768
 #endif
+#if (STM32_CFG_MSIK_STOP_ENABLE == TRUE) || \
+    defined(__DOXYGEN__)
+#define STM32_VOS3_MSIKCLK_MAX              24000000
+#else
+#define STM32_VOS3_MSIKCLK_MAX              48000000
+#endif
 #define STM32_VOS3_PLLIN_MIN                4000000
 #define STM32_VOS3_PLLIN_MAX                16000000
 #define STM32_VOS3_PLLVCO_MIN               128000000
@@ -3361,6 +3379,12 @@
 #define STM32_VOS4_LSECLK_MIN               32768
 #define STM32_VOS4_LSECLK_MAX               32768
 #endif
+#if (STM32_CFG_MSIK_STOP_ENABLE == TRUE) || \
+    defined(__DOXYGEN__)
+#define STM32_VOS4_MSIKCLK_MAX              24000000
+#else
+#define STM32_VOS4_MSIKCLK_MAX              48000000
+#endif
 #define STM32_VOS4_PLLIN_MIN                0
 #define STM32_VOS4_PLLIN_MAX                0
 #define STM32_VOS4_PLLVCO_MIN               0
@@ -3488,6 +3512,7 @@
 #define STM32_HSECLK_MAX                    STM32_VOS1_HSECLK_MAX
 #define STM32_LSECLK_MIN                    STM32_VOS1_LSECLK_MIN
 #define STM32_LSECLK_MAX                    STM32_VOS1_LSECLK_MAX
+#define STM32_MSIKCLK_MAX                   STM32_VOS1_MSIKCLK_MAX
 #define STM32_PLLIN_MIN                     STM32_VOS1_PLLIN_MIN
 #define STM32_PLLIN_MAX                     STM32_VOS1_PLLIN_MAX
 #define STM32_PLLVCO_MIN                    STM32_VOS1_PLLVCO_MIN
@@ -3529,6 +3554,7 @@
 #define STM32_HSECLK_MAX                    STM32_VOS2_HSECLK_MAX
 #define STM32_LSECLK_MIN                    STM32_VOS2_LSECLK_MIN
 #define STM32_LSECLK_MAX                    STM32_VOS2_LSECLK_MAX
+#define STM32_MSIKCLK_MAX                   STM32_VOS2_MSIKCLK_MAX
 #define STM32_PLLIN_MIN                     STM32_VOS2_PLLIN_MIN
 #define STM32_PLLIN_MAX                     STM32_VOS2_PLLIN_MAX
 #define STM32_PLLVCO_MIN                    STM32_VOS2_PLLVCO_MIN
@@ -3570,6 +3596,7 @@
 #define STM32_HSECLK_MAX                    STM32_VOS3_HSECLK_MAX
 #define STM32_LSECLK_MIN                    STM32_VOS3_LSECLK_MIN
 #define STM32_LSECLK_MAX                    STM32_VOS3_LSECLK_MAX
+#define STM32_MSIKCLK_MAX                   STM32_VOS3_MSIKCLK_MAX
 #define STM32_PLLIN_MIN                     STM32_VOS3_PLLIN_MIN
 #define STM32_PLLIN_MAX                     STM32_VOS3_PLLIN_MAX
 #define STM32_PLLVCO_MIN                    STM32_VOS3_PLLVCO_MIN
@@ -3611,6 +3638,7 @@
 #define STM32_HSECLK_MAX                    STM32_VOS4_HSECLK_MAX
 #define STM32_LSECLK_MIN                    STM32_VOS4_LSECLK_MIN
 #define STM32_LSECLK_MAX                    STM32_VOS4_LSECLK_MAX
+#define STM32_MSIKCLK_MAX                   STM32_VOS4_MSIKCLK_MAX
 #define STM32_PLLIN_MIN                     STM32_VOS4_PLLIN_MIN
 #define STM32_PLLIN_MAX                     STM32_VOS4_PLLIN_MAX
 #define STM32_PLLVCO_MIN                    STM32_VOS4_PLLVCO_MIN
@@ -5983,6 +6011,11 @@
   #define STM32_MSIK_FREQ                   0U
 #endif
 #define STM32_MSIK_CLOCK                    hal_lld_get_clock_point(CLK_MSIK)
+
+#if !((STM32_MSIK_ENABLED != TRUE) || (STM32_MSIK_FREQ <= STM32_MSIKCLK_MAX)) && \
+    !defined(__DOXYGEN__)
+  #error "STM32_MSIK_FREQ above maximum frequency"
+#endif
 
 /* --- Macros and checks for the PLL1IN clock point. -----------------------*/
 
