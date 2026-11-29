@@ -1,19 +1,17 @@
 /*
     ChibiOS - Copyright (C) 2006-2026 Giovanni Di Sirio.
 
-    This file is part of ChibiOS.
+    Licensed under the Apache License, Version 2.0 (the "License");
+    you may not use this file except in compliance with the License.
+    You may obtain a copy of the License at
 
-    ChibiOS is free software; you can redistribute it and/or modify
-    it under the terms of the GNU General Public License as published by
-    the Free Software Foundation version 3 of the License.
+        http://www.apache.org/licenses/LICENSE-2.0
 
-    ChibiOS is distributed in the hope that it will be useful,
-    but WITHOUT ANY WARRANTY; without even the implied warranty of
-    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-    GNU General Public License for more details.
-
-    You should have received a copy of the GNU General Public License
-    along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    Unless required by applicable law or agreed to in writing, software
+    distributed under the License is distributed on an "AS IS" BASIS,
+    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+    See the License for the specific language governing permissions and
+    limitations under the License.
 */
 
 /**
@@ -53,5 +51,21 @@
 /*===========================================================================*/
 /* Module exported functions.                                                */
 /*===========================================================================*/
+
+#if (SB_USER_CFG_FAST_VRQ == TRUE) || defined(__DOXYGEN__)
+/**
+ * @brief   VRQ fast enable.
+ * @details Out-of-line version of @p __sb_vrq_fast_enable_inline(), it is
+ *          used by @p __sb_vrq_enable() if @p SB_USER_CFG_FAST_VRQ_INLINE
+ *          is disabled.
+ * @note    It is never inlined, also with link time optimizations.
+ *
+ * @notapi
+ */
+__attribute__((noinline)) void __sb_vrq_fast_enable(void) {
+
+  __sb_vrq_fast_enable_inline();
+}
+#endif
 
 /** @} */

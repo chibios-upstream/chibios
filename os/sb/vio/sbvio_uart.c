@@ -17,7 +17,7 @@
 */
 
 /**
- * @file    sb/vhal/sbvio_uart.c
+ * @file    sb/vio/sbvio_uart.c
  * @brief   ARM SandBox host Virtual UART code.
  *
  * @addtogroup ARM_SANDBOX_HOST_VIO_UART
@@ -33,6 +33,24 @@
 /*===========================================================================*/
 /* Module local definitions.                                                 */
 /*===========================================================================*/
+
+/* The UART events are part of the sandbox ABI, they must match the host
+   definitions.*/
+__CH_STATIC_ASSERT(sb_vuart_events,
+  ((SB_VUART_EV_NONE == SIO_EV_NONE) &&
+   (SB_VUART_EV_PARITY_ERR == SIO_EV_PARITY_ERR) &&
+   (SB_VUART_EV_FRAMING_ERR == SIO_EV_FRAMING_ERR) &&
+   (SB_VUART_EV_NOISE_ERR == SIO_EV_NOISE_ERR) &&
+   (SB_VUART_EV_OVERRUN_ERR == SIO_EV_OVERRUN_ERR) &&
+   (SB_VUART_EV_ALL_ERRORS == SIO_EV_ALL_ERRORS) &&
+   (SB_VUART_EV_TX_NOTFULL == SIO_EV_TX_NOTFULL) &&
+   (SB_VUART_EV_RX_NOTEMPTY == SIO_EV_RX_NOTEMPTY) &&
+   (SB_VUART_EV_ALL_DATA == SIO_EV_ALL_DATA) &&
+   (SB_VUART_EV_TX_END == SIO_EV_TX_END) &&
+   (SB_VUART_EV_RX_IDLE == SIO_EV_RX_IDLE) &&
+   (SB_VUART_EV_RX_BREAK == SIO_EV_RX_BREAK) &&
+   (SB_VUART_EV_ALL_STATUS == SIO_EV_ALL_STATUS) &&
+   (SB_VUART_EV_ALL_EVENTS == SIO_EV_ALL_EVENTS)));
 
 /*===========================================================================*/
 /* Module exported variables.                                                */
@@ -52,8 +70,9 @@
 
 static void vuart_cb(void *ip) {
   hal_sio_driver_c *siop = (hal_sio_driver_c *)ip;
-  const vio_uart_unit_t *unitp = (const vio_uart_unit_t *)drvGetArgumentX(siop);
+  const vio_uart_unit_t *unitp;
 
+  unitp = (const vio_uart_unit_t *)drvGetArgumentX(siop);
   sbVRQTriggerFromISR(unitp->vrqsb, unitp->vrqn);
 }
 
@@ -287,8 +306,15 @@ void sb_fastc_vio_uart(sb_class_t *sbp, struct port_extctx *ectxp) {
       }
     case SB_VUART_GCEVT:
       {
-        ectxp->r0 = (uint32_t)sioGetAndClearEventsX(unitp->siop,
-                                                    (sioevents_t)ectxp->r1);
+        sioevents_t mask = (sioevents_t)ectxp->r1;
+        sioevents_t events;
+
+        /* The transmission end is returned but never cleared on behalf of
+           the sandbox, on some peripherals it is the transmitter status
+           and the host relies on it, see __sb_vio_cleanup().*/
+        events = sioGetAndClearEventsX(unitp->siop, mask & ~SIO_EV_TX_END);
+        events |= sioGetEventsX(unitp->siop) & mask & SIO_EV_TX_END;
+        ectxp->r0 = (uint32_t)events;
         break;
       }
     case SB_VUART_GEVT:
@@ -298,9 +324,17 @@ void sb_fastc_vio_uart(sb_class_t *sbp, struct port_extctx *ectxp) {
       }
     case SB_VUART_CTL:
       {
+        /* Operation arguments are rejected, their size is specific of the
+           operation and of the LLD, a sandbox pointer could not be
+           validated.*/
+        if (ectxp->r2 != 0U) {
+          ectxp->r0 = (uint32_t)CH_RET_EINVAL;
+          break;
+        }
+
         ectxp->r0 = (uint32_t)sioControlX(unitp->siop,
                                           (unsigned int)ectxp->r1,
-                                          (void *)ectxp->r2);
+                                          NULL);
         break;
       }
     default:
@@ -309,6 +343,10 @@ void sb_fastc_vio_uart(sb_class_t *sbp, struct port_extctx *ectxp) {
     }
   }
 }
+
+/* Handlers bound to their codes.*/
+SB_SVC_HANDLER(SB_FASTC_VIO_VUART, sb_fastc_vio_uart);
+SB_SVC_HANDLER(SB_SYSC_VIO_VUART, sb_sysc_vio_uart);
 
 #endif /* VIO_CFG_ENABLE_UART == TRUE */
 

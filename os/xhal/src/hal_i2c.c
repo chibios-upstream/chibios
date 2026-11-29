@@ -225,6 +225,18 @@ const struct hal_i2c_driver_vmt __hal_i2c_driver_vmt = {
  * @brief       Starts an I2C master transmit transaction.
  * @details     When @p rxbytes is greater than zero, a receive phase follows
  *              the transmit phase using a repeated start.
+ * @note        A transfer is only started on a free bus, a busy bus is
+ *              reported and not waited for. The bus is busy while another
+ *              master is using it or while the STOP closing a stopped or timed
+ *              out transfer is still in progress.
+ * @note        If the low level driver defines @p
+ *              I2C_LLD_SUPPORTS_STOP_DETECTION as @p TRUE, the end of a
+ *              transfer, completion or error, is signaled to the callback and
+ *              to the waiting thread only after its closing STOP has
+ *              completed, a transfer started from the callback does not find
+ *              the bus busy because of the previous one. Otherwise the end is
+ *              signaled when the STOP is requested and such a start can return
+ *              @p HAL_RET_HW_BUSY.
  *
  * @param[in,out] ip            Pointer to a @p hal_i2c_driver_c instance.
  * @param[in]     addr          Slave address.
@@ -233,6 +245,9 @@ const struct hal_i2c_driver_vmt __hal_i2c_driver_vmt = {
  * @param[out]    rxbuf         Receive buffer.
  * @param[in]     rxbytes       Number of bytes to receive.
  * @return                      The operation status.
+ * @retval HAL_RET_SUCCESS      If the transfer has been started.
+ * @retval HAL_RET_HW_BUSY      If the bus is busy, the transfer has not been
+ *                              started and can be retried.
  *
  * @iclass
  */
@@ -260,12 +275,27 @@ msg_t i2cStartMasterTransmitI(void *ip, i2caddr_t addr, const uint8_t *txbuf,
 
 /**
  * @brief       Starts an I2C master receive transaction.
+ * @note        A transfer is only started on a free bus, a busy bus is
+ *              reported and not waited for. The bus is busy while another
+ *              master is using it or while the STOP closing a stopped or timed
+ *              out transfer is still in progress.
+ * @note        If the low level driver defines @p
+ *              I2C_LLD_SUPPORTS_STOP_DETECTION as @p TRUE, the end of a
+ *              transfer, completion or error, is signaled to the callback and
+ *              to the waiting thread only after its closing STOP has
+ *              completed, a transfer started from the callback does not find
+ *              the bus busy because of the previous one. Otherwise the end is
+ *              signaled when the STOP is requested and such a start can return
+ *              @p HAL_RET_HW_BUSY.
  *
  * @param[in,out] ip            Pointer to a @p hal_i2c_driver_c instance.
  * @param[in]     addr          Slave address.
  * @param[out]    rxbuf         Receive buffer.
  * @param[in]     rxbytes       Number of bytes to receive.
  * @return                      The operation status.
+ * @retval HAL_RET_SUCCESS      If the transfer has been started.
+ * @retval HAL_RET_HW_BUSY      If the bus is busy, the transfer has not been
+ *                              started and can be retried.
  *
  * @iclass
  */
@@ -291,6 +321,9 @@ msg_t i2cStartMasterReceiveI(void *ip, i2caddr_t addr, uint8_t *rxbuf,
 
 /**
  * @brief       Stops an ongoing I2C master transaction.
+ * @note        No callback is invoked for a stopped transfer and its closing
+ *              STOP completes after the return, a transfer started before then
+ *              is rejected with @p HAL_RET_HW_BUSY.
  *
  * @param[in,out] ip            Pointer to a @p hal_i2c_driver_c instance.
  * @return                      The operation status.
@@ -322,6 +355,9 @@ msg_t i2cStopTransferI(void *ip) {
 
 /**
  * @brief       Stops an ongoing I2C master transaction.
+ * @note        No callback is invoked for a stopped transfer and its closing
+ *              STOP completes after the return, a transfer started before then
+ *              is rejected with @p HAL_RET_HW_BUSY.
  *
  * @param[in,out] ip            Pointer to a @p hal_i2c_driver_c instance.
  * @return                      The operation status.
@@ -408,6 +444,13 @@ msg_t i2cSynchronize(void *ip, sysinterval_t timeout) {
  * @param[in]     rxbytes       Number of bytes to receive.
  * @param[in]     timeout       Synchronization timeout.
  * @return                      The operation status.
+ * @retval MSG_OK               If the transfer completed.
+ * @retval MSG_RESET            If the transfer failed or was stopped, the
+ *                              errors are returned by @p i2cGetErrorsX().
+ * @retval MSG_TIMEOUT          If the transfer timed out, the driver is left
+ *                              in the @p I2C_LOCKED state.
+ * @retval HAL_RET_HW_BUSY      If the bus is busy, the transfer has not been
+ *                              started and can be retried.
  *
  * @api
  */
@@ -436,6 +479,13 @@ msg_t i2cMasterTransmitTimeout(void *ip, i2caddr_t addr, const uint8_t *txbuf,
  * @param[in]     rxbytes       Number of bytes to receive.
  * @param[in]     timeout       Synchronization timeout.
  * @return                      The operation status.
+ * @retval MSG_OK               If the transfer completed.
+ * @retval MSG_RESET            If the transfer failed or was stopped, the
+ *                              errors are returned by @p i2cGetErrorsX().
+ * @retval MSG_TIMEOUT          If the transfer timed out, the driver is left
+ *                              in the @p I2C_LOCKED state.
+ * @retval HAL_RET_HW_BUSY      If the bus is busy, the transfer has not been
+ *                              started and can be retried.
  *
  * @api
  */

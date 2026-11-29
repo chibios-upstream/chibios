@@ -17,7 +17,7 @@
 */
 
 /**
- * @file    sb/vhal/sbvio_uart.h
+ * @file    sb/vio/sbvio_uart.h
  * @brief   ARM SandBox host Virtual UART macros and structures.
  *
  * @addtogroup ARM_SANDBOX_HOST_VIO_UART
@@ -32,16 +32,6 @@
 /*===========================================================================*/
 /* Module constants.                                                         */
 /*===========================================================================*/
-
-/**
- * @brief   Fast API handler for VHAL UART driver.
- */
-#define SB_SVC97_HANDLER        sb_fastc_vio_uart
-
-/**
- * @brief   API handler for VHAL UART driver.
- */
-#define SB_SVC225_HANDLER       sb_sysc_vio_uart
 
 /*===========================================================================*/
 /* Module pre-compile time settings.                                         */

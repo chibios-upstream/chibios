@@ -34,6 +34,9 @@
 #define TRUE                                1
 #endif
 
+#define _FROM_ASM_
+#include "sbsysc.h"
+
 /*===========================================================================*/
 /* Module pre-compile time settings.                                         */
 /*===========================================================================*/
@@ -107,12 +110,13 @@
                 .globl      __sandbox
 __sandbox:      .long       0xFE9154C0
                 .long       0x0C4519EF
-                .long       32
+                .long       36
                 .long       __crt0_entry
                 .long       __crt0_exit
                 .long       __crt0_vrq
                 .long       0
                 .long       0
+                .long       SB_ABI_VERSION
 
                 .section    .heap_rsvd, "aw"
 
@@ -141,14 +145,14 @@ environ:
                 .weak       __crt0_vrq
 __crt0_vrq:
                 ldr         r0, =0xFFFFFFFF
-                svc         #129    /* SB_SYSC_EXIT */
+                svc         #SB_SYSC_EXIT
 
                 /* Default exit method, calling OS exit().*/
                 .align      2
                 .thumb_func
                 .global     __crt0_exit
 __crt0_exit:
-                svc         #129    /* SB_SYSC_EXIT */
+                svc         #SB_SYSC_EXIT
 .Lexitloop:      b           .Lexitloop
 
                 /* Default entry point, note, the "nop" is meant to be there
@@ -247,8 +251,9 @@ _exit:
                 ldr     r1, [r4], #4
                 blx     r1
                 b       .Lfiniloop
-                mov     r0, r6
 .Lendfiniloop:
+                /* Exit code preserved across the destructors.*/
+                mov     r0, r6
 #endif /* CRT0_CALL_DESTRUCTORS == TRUE */
                 ldr     r1, =__sandbox
                 ldr     r2, [r1, #16]           /* Predefined exit vector.*/

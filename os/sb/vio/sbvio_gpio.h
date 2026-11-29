@@ -17,7 +17,7 @@
 */
 
 /**
- * @file    sb/vhal/sbvio_gpio.h
+ * @file    sb/vio/sbvio_gpio.h
  * @brief   ARM SandBox host Virtual GPIO macros and structures.
  *
  * @addtogroup ARM_SANDBOX_HOST_VIO_GPIO
@@ -32,11 +32,6 @@
 /*===========================================================================*/
 /* Module constants.                                                         */
 /*===========================================================================*/
-
-/**
- * @brief   Fast API handler for VHAL PAL driver.
- */
-#define SB_SVC96_HANDLER       sb_fastc_vio_gpio
 
 /**
  * @name    VIO GPIO permissions

@@ -95,6 +95,60 @@
   } while (false)
 
 /**
+ * @brief       Callback invocation, lock held.
+ * @note        Invoked from ISR context with the system lock held, the lock is
+ *              released during the callback execution. The callback pointer is
+ *              sampled under the lock, a concurrent change from another core
+ *              does not affect the invocation.
+ *
+ * @param[in,out] self          Pointer to driver instance.
+ *
+ * @notapi
+ */
+#define __cbdrv_invoke_cb_i(self)                                           \
+  do {                                                                      \
+    drv_cb_t cbdrv_cb = (self)->cb;                                         \
+    if (cbdrv_cb != NULL) {                                                 \
+      chSysUnlockFromISR();                                                 \
+      cbdrv_cb(self);                                                       \
+      chSysLockFromISR();                                                   \
+    }                                                                       \
+  } while (false)
+
+/**
+ * @brief       Callback invocation with state transitions management, lock
+ *              held.
+ * @note        Invoked from ISR context with the system lock held, the lock is
+ *              released during the callback execution. The callback pointer is
+ *              sampled under the lock, a concurrent change from another core
+ *              does not affect the invocation. The final transition only
+ *              happens if the state is still @p cbstate, a state change made
+ *              by another context during the callback is kept.
+ *
+ * @param[in,out] self          Pointer to driver instance.
+ * @param[in]     cbstate       Driver state during callback execution.
+ * @param[in]     endstate      Driver state after callback return.
+ *
+ * @notapi
+ */
+#define __cbdrv_invoke_cb_with_transition_i(self, cbstate, endstate)        \
+  do {                                                                      \
+    drv_cb_t cbdrv_cb = (self)->cb;                                         \
+    if (cbdrv_cb != NULL) {                                                 \
+      (self)->state = (cbstate);                                            \
+      chSysUnlockFromISR();                                                 \
+      cbdrv_cb(self);                                                       \
+      chSysLockFromISR();                                                   \
+      if ((self)->state == (cbstate)) {                                     \
+        (self)->state = (endstate);                                         \
+      }                                                                     \
+    }                                                                       \
+    else {                                                                  \
+      (self)->state = (endstate);                                           \
+    }                                                                       \
+  } while (false)
+
+/**
  * @brief       Callback invocation with @p HAL_DRV_STATE_HALF transient state.
  * @note        After invoking the callback the driver is returned to the @p
  *              HAL_DRV_STATE_ACTIVE state.
@@ -141,7 +195,7 @@
  * @brief       Callback invocation with @p HAL_DRV_STATE_ERROR transient
  *              state.
  * @note        After invoking the callback the driver is returned to the @p
- *              HAL_DRV_STATE_ACTIVE state.
+ *              HAL_DRV_STATE_READY state, the failed operation is stopped.
  *
  * @param[in,out] self          Pointer to driver instance.
  *
@@ -150,7 +204,7 @@
 #define __cbdrv_invoke_error_cb(self)                                       \
   __cbdrv_invoke_cb_with_transition(self,                                   \
                                     HAL_DRV_STATE_ERROR,                    \
-                                    HAL_DRV_STATE_ACTIVE);
+                                    HAL_DRV_STATE_READY);
 /** @} */
 
 /*===========================================================================*/
@@ -220,11 +274,7 @@ struct hal_cb_driver {
 #endif /* HAL_USE_MUTUAL_EXCLUSION == TRUE */
 #if (HAL_USE_REGISTRY == TRUE) || defined (__DOXYGEN__)
   /**
-   * @brief       Driver identifier.
-   */
-  unsigned int              id;
-  /**
-   * @brief       Driver name.
+   * @brief       Driver name, @p NULL if not registered.
    */
   const char                *name;
   /**

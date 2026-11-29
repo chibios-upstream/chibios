@@ -1,19 +1,17 @@
 /*
     ChibiOS - Copyright (C) 2006-2026 Giovanni Di Sirio.
 
-    This file is part of ChibiOS.
+    Licensed under the Apache License, Version 2.0 (the "License");
+    you may not use this file except in compliance with the License.
+    You may obtain a copy of the License at
 
-    ChibiOS is free software; you can redistribute it and/or modify
-    it under the terms of the GNU General Public License as published by
-    the Free Software Foundation version 3 of the License.
+        http://www.apache.org/licenses/LICENSE-2.0
 
-    ChibiOS is distributed in the hope that it will be useful,
-    but WITHOUT ANY WARRANTY; without even the implied warranty of
-    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-    GNU General Public License for more details.
-
-    You should have received a copy of the GNU General Public License
-    along with this program.  If not, see <http://www.gnu.org/licenses/>.
+    Unless required by applicable law or agreed to in writing, software
+    distributed under the License is distributed on an "AS IS" BASIS,
+    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+    See the License for the specific language governing permissions and
+    limitations under the License.
 */
 
 /**
@@ -32,8 +30,9 @@
 #define TRUE    1
 #endif
 
-#if !defined(SB_VECTORS_NORTOS)
 #define _FROM_ASM_
+#include "sbsysc.h"
+#if !defined(SB_VECTORS_NORTOS)
 #include "chlicense.h"
 #include "chconf.h"
 #endif
@@ -45,6 +44,37 @@
 /*===========================================================================*/
 /* Module pre-compile time settings.                                         */
 /*===========================================================================*/
+
+/*
+ * SB_VECTORS_NORTOS
+ *   When defined the VRQ epilogue does not invoke the ChibiOS scheduler
+ *   and chconf.h is not required.
+ *
+ * SB_VECTORS_EPILOGUE_HOOK
+ *   Optional, only considered when SB_VECTORS_NORTOS is defined. Name of
+ *   a function called in the VRQ epilogue, after the handler returned and
+ *   before SB_FASTC_VRQ_RETURN. It allows a non-ChibiOS kernel to perform
+ *   a preemption.
+ */
+
+/*===========================================================================*/
+/* Derived constants and error checks.                                       */
+/*===========================================================================*/
+
+/*
+ * RTOS-specific preemption function invoked by the VRQ epilogue.
+ */
+#if !defined(SB_VECTORS_NORTOS)
+#if defined(_CHIBIOS_RT_CONF_)
+#define SB_VECTORS_PREEMPTION   chSchPreemption
+
+#elif defined(_CHIBIOS_NIL_CONF_)
+#define SB_VECTORS_PREEMPTION   chSchRescheduleS
+
+#else
+#error "invalid chconf.h"
+#endif
+#endif /* !defined(SB_VECTORS_NORTOS) */
 
 /*===========================================================================*/
 /* Code section.                                                             */
@@ -66,13 +96,17 @@ __sb_in_vrq:
 
         .text
 
-        .align      2
+        /* The VRQ entry is on the hot path of every VRQ, aligning it to
+           a flash line avoids extra wait states when executing from flash.*/
+        .align      5
         .globl      __crt0_vrq
 __crt0_vrq:
         ldr.w       r3, =__sb_in_vrq
         mov.w       r2, #1
         str.w       r2, [r3]
 
+        /* R0 and R1 are passed unchanged to the vector, they contain the
+           VRQ number and the VRQ flags.*/
         ldr.w       r2, =__sb_vectors
         ldr.w       r2, [r2, r0, lsl #2]
         blx         r2
@@ -88,16 +122,20 @@ __crt0_vrq:
 #if CH_DBG_SYSTEM_STATE_CHECK
         bl          __dbg_check_lock
 #endif
-        bl          chSchPreemption
+        bl          SB_VECTORS_PREEMPTION
 #if CH_DBG_SYSTEM_STATE_CHECK
         bl          __dbg_check_unlock
 #endif
 #if CH_DBG_STATISTICS
         bl          __stats_stop_measure_crit_thd
 #endif
+#elif defined(SB_VECTORS_EPILOGUE_HOOK)
+        /* Non-ChibiOS kernel preemption hook, VRQs are still disabled
+           here and the hook can switch to another thread stack.*/
+        bl          SB_VECTORS_EPILOGUE_HOOK
 #endif
 
-        svc         #127    /* SB_FASTC_VRQ_RETURN */
+        svc         #SB_FASTC_VRQ_RETURN
 
         .align      2
         .globl      __sb_vectors

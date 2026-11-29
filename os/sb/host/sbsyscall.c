@@ -31,777 +31,14 @@
 /* Module local definitions.                                                 */
 /*===========================================================================*/
 
-/*
- * All handlers defaulted to a common function.
- */
-#if !defined(SB_SVC0_HANDLER)
-#define SB_SVC0_HANDLER         sb_undef_handler
-#endif
-#if !defined(SB_SVC1_HANDLER)
-#define SB_SVC1_HANDLER         sb_undef_handler
-#endif
-#if !defined(SB_SVC2_HANDLER)
-#define SB_SVC2_HANDLER         sb_undef_handler
-#endif
-#if !defined(SB_SVC3_HANDLER)
-#define SB_SVC3_HANDLER         sb_undef_handler
-#endif
-#if !defined(SB_SVC4_HANDLER)
-#define SB_SVC4_HANDLER         sb_undef_handler
-#endif
-#if !defined(SB_SVC5_HANDLER)
-#define SB_SVC5_HANDLER         sb_undef_handler
-#endif
-#if !defined(SB_SVC6_HANDLER)
-#define SB_SVC6_HANDLER         sb_undef_handler
-#endif
-#if !defined(SB_SVC7_HANDLER)
-#define SB_SVC7_HANDLER         sb_undef_handler
-#endif
-#if !defined(SB_SVC8_HANDLER)
-#define SB_SVC8_HANDLER         sb_undef_handler
-#endif
-#if !defined(SB_SVC9_HANDLER)
-#define SB_SVC9_HANDLER         sb_undef_handler
-#endif
-#if !defined(SB_SVC10_HANDLER)
-#define SB_SVC10_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC11_HANDLER)
-#define SB_SVC11_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC12_HANDLER)
-#define SB_SVC12_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC13_HANDLER)
-#define SB_SVC13_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC14_HANDLER)
-#define SB_SVC14_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC15_HANDLER)
-#define SB_SVC15_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC16_HANDLER)
-#define SB_SVC16_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC17_HANDLER)
-#define SB_SVC17_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC18_HANDLER)
-#define SB_SVC18_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC19_HANDLER)
-#define SB_SVC19_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC20_HANDLER)
-#define SB_SVC20_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC21_HANDLER)
-#define SB_SVC21_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC22_HANDLER)
-#define SB_SVC22_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC23_HANDLER)
-#define SB_SVC23_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC24_HANDLER)
-#define SB_SVC24_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC25_HANDLER)
-#define SB_SVC25_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC26_HANDLER)
-#define SB_SVC26_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC27_HANDLER)
-#define SB_SVC27_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC28_HANDLER)
-#define SB_SVC28_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC29_HANDLER)
-#define SB_SVC29_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC30_HANDLER)
-#define SB_SVC30_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC31_HANDLER)
-#define SB_SVC31_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC32_HANDLER)
-#define SB_SVC32_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC33_HANDLER)
-#define SB_SVC33_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC34_HANDLER)
-#define SB_SVC34_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC35_HANDLER)
-#define SB_SVC35_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC36_HANDLER)
-#define SB_SVC36_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC37_HANDLER)
-#define SB_SVC37_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC38_HANDLER)
-#define SB_SVC38_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC39_HANDLER)
-#define SB_SVC39_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC40_HANDLER)
-#define SB_SVC40_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC41_HANDLER)
-#define SB_SVC41_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC42_HANDLER)
-#define SB_SVC42_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC43_HANDLER)
-#define SB_SVC43_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC44_HANDLER)
-#define SB_SVC44_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC45_HANDLER)
-#define SB_SVC45_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC46_HANDLER)
-#define SB_SVC46_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC47_HANDLER)
-#define SB_SVC47_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC48_HANDLER)
-#define SB_SVC48_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC49_HANDLER)
-#define SB_SVC49_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC50_HANDLER)
-#define SB_SVC50_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC51_HANDLER)
-#define SB_SVC51_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC52_HANDLER)
-#define SB_SVC52_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC53_HANDLER)
-#define SB_SVC53_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC54_HANDLER)
-#define SB_SVC54_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC55_HANDLER)
-#define SB_SVC55_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC56_HANDLER)
-#define SB_SVC56_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC57_HANDLER)
-#define SB_SVC57_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC58_HANDLER)
-#define SB_SVC58_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC59_HANDLER)
-#define SB_SVC59_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC60_HANDLER)
-#define SB_SVC60_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC61_HANDLER)
-#define SB_SVC61_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC62_HANDLER)
-#define SB_SVC62_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC63_HANDLER)
-#define SB_SVC63_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC64_HANDLER)
-#define SB_SVC64_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC65_HANDLER)
-#define SB_SVC65_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC66_HANDLER)
-#define SB_SVC66_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC67_HANDLER)
-#define SB_SVC67_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC68_HANDLER)
-#define SB_SVC68_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC69_HANDLER)
-#define SB_SVC69_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC70_HANDLER)
-#define SB_SVC70_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC71_HANDLER)
-#define SB_SVC71_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC72_HANDLER)
-#define SB_SVC72_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC73_HANDLER)
-#define SB_SVC73_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC74_HANDLER)
-#define SB_SVC74_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC75_HANDLER)
-#define SB_SVC75_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC76_HANDLER)
-#define SB_SVC76_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC77_HANDLER)
-#define SB_SVC77_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC78_HANDLER)
-#define SB_SVC78_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC79_HANDLER)
-#define SB_SVC79_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC80_HANDLER)
-#define SB_SVC80_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC81_HANDLER)
-#define SB_SVC81_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC82_HANDLER)
-#define SB_SVC82_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC83_HANDLER)
-#define SB_SVC83_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC84_HANDLER)
-#define SB_SVC84_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC85_HANDLER)
-#define SB_SVC85_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC86_HANDLER)
-#define SB_SVC86_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC87_HANDLER)
-#define SB_SVC87_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC88_HANDLER)
-#define SB_SVC88_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC89_HANDLER)
-#define SB_SVC89_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC90_HANDLER)
-#define SB_SVC90_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC91_HANDLER)
-#define SB_SVC91_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC92_HANDLER)
-#define SB_SVC92_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC93_HANDLER)
-#define SB_SVC93_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC94_HANDLER)
-#define SB_SVC94_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC95_HANDLER)
-#define SB_SVC95_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC96_HANDLER)
-#define SB_SVC96_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC97_HANDLER)
-#define SB_SVC97_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC98_HANDLER)
-#define SB_SVC98_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC99_HANDLER)
-#define SB_SVC99_HANDLER        sb_undef_handler
-#endif
-#if !defined(SB_SVC100_HANDLER)
-#define SB_SVC100_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC101_HANDLER)
-#define SB_SVC101_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC102_HANDLER)
-#define SB_SVC102_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC103_HANDLER)
-#define SB_SVC103_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC104_HANDLER)
-#define SB_SVC104_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC105_HANDLER)
-#define SB_SVC105_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC106_HANDLER)
-#define SB_SVC106_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC107_HANDLER)
-#define SB_SVC107_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC108_HANDLER)
-#define SB_SVC108_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC109_HANDLER)
-#define SB_SVC109_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC110_HANDLER)
-#define SB_SVC110_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC111_HANDLER)
-#define SB_SVC111_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC112_HANDLER)
-#define SB_SVC112_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC113_HANDLER)
-#define SB_SVC113_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC114_HANDLER)
-#define SB_SVC114_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC115_HANDLER)
-#define SB_SVC115_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC116_HANDLER)
-#define SB_SVC116_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC117_HANDLER)
-#define SB_SVC117_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC118_HANDLER)
-#define SB_SVC118_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC119_HANDLER)
-#define SB_SVC119_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC120_HANDLER)
-#define SB_SVC120_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC121_HANDLER)
-#define SB_SVC121_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC122_HANDLER)
-#define SB_SVC122_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC123_HANDLER)
-#define SB_SVC123_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC124_HANDLER)
-#define SB_SVC124_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC125_HANDLER)
-#define SB_SVC125_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC126_HANDLER)
-#define SB_SVC126_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC127_HANDLER)
-#define SB_SVC127_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC128_HANDLER)
-#define SB_SVC128_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC129_HANDLER)
-#define SB_SVC129_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC130_HANDLER)
-#define SB_SVC130_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC131_HANDLER)
-#define SB_SVC131_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC132_HANDLER)
-#define SB_SVC132_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC133_HANDLER)
-#define SB_SVC133_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC134_HANDLER)
-#define SB_SVC134_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC135_HANDLER)
-#define SB_SVC135_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC136_HANDLER)
-#define SB_SVC136_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC137_HANDLER)
-#define SB_SVC137_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC138_HANDLER)
-#define SB_SVC138_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC139_HANDLER)
-#define SB_SVC139_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC140_HANDLER)
-#define SB_SVC140_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC141_HANDLER)
-#define SB_SVC141_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC142_HANDLER)
-#define SB_SVC142_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC143_HANDLER)
-#define SB_SVC143_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC144_HANDLER)
-#define SB_SVC144_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC145_HANDLER)
-#define SB_SVC145_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC146_HANDLER)
-#define SB_SVC146_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC147_HANDLER)
-#define SB_SVC147_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC148_HANDLER)
-#define SB_SVC148_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC149_HANDLER)
-#define SB_SVC149_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC150_HANDLER)
-#define SB_SVC150_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC151_HANDLER)
-#define SB_SVC151_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC152_HANDLER)
-#define SB_SVC152_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC153_HANDLER)
-#define SB_SVC153_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC154_HANDLER)
-#define SB_SVC154_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC155_HANDLER)
-#define SB_SVC155_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC156_HANDLER)
-#define SB_SVC156_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC157_HANDLER)
-#define SB_SVC157_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC158_HANDLER)
-#define SB_SVC158_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC159_HANDLER)
-#define SB_SVC159_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC160_HANDLER)
-#define SB_SVC160_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC161_HANDLER)
-#define SB_SVC161_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC162_HANDLER)
-#define SB_SVC162_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC163_HANDLER)
-#define SB_SVC163_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC164_HANDLER)
-#define SB_SVC164_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC165_HANDLER)
-#define SB_SVC165_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC166_HANDLER)
-#define SB_SVC166_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC167_HANDLER)
-#define SB_SVC167_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC168_HANDLER)
-#define SB_SVC168_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC169_HANDLER)
-#define SB_SVC169_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC170_HANDLER)
-#define SB_SVC170_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC171_HANDLER)
-#define SB_SVC171_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC172_HANDLER)
-#define SB_SVC172_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC173_HANDLER)
-#define SB_SVC173_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC174_HANDLER)
-#define SB_SVC174_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC175_HANDLER)
-#define SB_SVC175_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC176_HANDLER)
-#define SB_SVC176_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC177_HANDLER)
-#define SB_SVC177_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC178_HANDLER)
-#define SB_SVC178_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC179_HANDLER)
-#define SB_SVC179_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC180_HANDLER)
-#define SB_SVC180_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC181_HANDLER)
-#define SB_SVC181_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC182_HANDLER)
-#define SB_SVC182_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC183_HANDLER)
-#define SB_SVC183_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC184_HANDLER)
-#define SB_SVC184_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC185_HANDLER)
-#define SB_SVC185_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC186_HANDLER)
-#define SB_SVC186_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC187_HANDLER)
-#define SB_SVC187_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC188_HANDLER)
-#define SB_SVC188_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC189_HANDLER)
-#define SB_SVC189_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC190_HANDLER)
-#define SB_SVC190_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC191_HANDLER)
-#define SB_SVC191_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC192_HANDLER)
-#define SB_SVC192_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC193_HANDLER)
-#define SB_SVC193_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC194_HANDLER)
-#define SB_SVC194_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC195_HANDLER)
-#define SB_SVC195_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC196_HANDLER)
-#define SB_SVC196_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC197_HANDLER)
-#define SB_SVC197_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC198_HANDLER)
-#define SB_SVC198_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC199_HANDLER)
-#define SB_SVC199_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC200_HANDLER)
-#define SB_SVC200_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC201_HANDLER)
-#define SB_SVC201_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC202_HANDLER)
-#define SB_SVC202_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC203_HANDLER)
-#define SB_SVC203_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC204_HANDLER)
-#define SB_SVC204_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC205_HANDLER)
-#define SB_SVC205_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC206_HANDLER)
-#define SB_SVC206_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC207_HANDLER)
-#define SB_SVC207_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC208_HANDLER)
-#define SB_SVC208_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC209_HANDLER)
-#define SB_SVC209_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC210_HANDLER)
-#define SB_SVC210_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC211_HANDLER)
-#define SB_SVC211_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC212_HANDLER)
-#define SB_SVC212_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC213_HANDLER)
-#define SB_SVC213_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC214_HANDLER)
-#define SB_SVC214_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC215_HANDLER)
-#define SB_SVC215_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC216_HANDLER)
-#define SB_SVC216_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC217_HANDLER)
-#define SB_SVC217_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC218_HANDLER)
-#define SB_SVC218_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC219_HANDLER)
-#define SB_SVC219_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC220_HANDLER)
-#define SB_SVC220_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC221_HANDLER)
-#define SB_SVC221_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC222_HANDLER)
-#define SB_SVC222_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC223_HANDLER)
-#define SB_SVC223_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC224_HANDLER)
-#define SB_SVC224_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC225_HANDLER)
-#define SB_SVC225_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC226_HANDLER)
-#define SB_SVC226_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC227_HANDLER)
-#define SB_SVC227_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC228_HANDLER)
-#define SB_SVC228_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC229_HANDLER)
-#define SB_SVC229_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC230_HANDLER)
-#define SB_SVC230_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC231_HANDLER)
-#define SB_SVC231_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC232_HANDLER)
-#define SB_SVC232_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC233_HANDLER)
-#define SB_SVC233_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC234_HANDLER)
-#define SB_SVC234_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC235_HANDLER)
-#define SB_SVC235_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC236_HANDLER)
-#define SB_SVC236_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC237_HANDLER)
-#define SB_SVC237_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC238_HANDLER)
-#define SB_SVC238_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC239_HANDLER)
-#define SB_SVC239_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC240_HANDLER)
-#define SB_SVC240_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC241_HANDLER)
-#define SB_SVC241_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC242_HANDLER)
-#define SB_SVC242_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC243_HANDLER)
-#define SB_SVC243_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC244_HANDLER)
-#define SB_SVC244_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC245_HANDLER)
-#define SB_SVC245_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC246_HANDLER)
-#define SB_SVC246_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC247_HANDLER)
-#define SB_SVC247_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC248_HANDLER)
-#define SB_SVC248_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC249_HANDLER)
-#define SB_SVC249_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC250_HANDLER)
-#define SB_SVC250_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC251_HANDLER)
-#define SB_SVC251_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC252_HANDLER)
-#define SB_SVC252_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC253_HANDLER)
-#define SB_SVC253_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC254_HANDLER)
-#define SB_SVC254_HANDLER       sb_undef_handler
-#endif
-#if !defined(SB_SVC255_HANDLER)
-#define SB_SVC255_HANDLER       sb_undef_handler
-#endif
+/* The tables below list the codes from 0 to 255.*/
+__CH_STATIC_ASSERT(sb_sysc_base, SB_SYSC_BASE == 128);
+
+/* Weak default of a table entry, an alias of the not implemented handler,
+   a handler bound by SB_SVC_HANDLER() replaces it.*/
+#define SB_SVC_WEAK(n)                                                      \
+  void __sb_svc##n(sb_class_t *sbp, struct port_extctx *ectxp)              \
+    __attribute__((weak, alias("sb_undef_handler")))
 
 /*===========================================================================*/
 /* Module exported variables.                                                */
@@ -809,74 +46,131 @@
 
 static void sb_undef_handler(sb_class_t *sbp, struct port_extctx *ectxp);
 
-const port_syscall_t sb_fastcalls[128] = {
-  SB_SVC0_HANDLER,   SB_SVC1_HANDLER,   SB_SVC2_HANDLER,   SB_SVC3_HANDLER,
-  SB_SVC4_HANDLER,   SB_SVC5_HANDLER,   SB_SVC6_HANDLER,   SB_SVC7_HANDLER,
-  SB_SVC8_HANDLER,   SB_SVC9_HANDLER,   SB_SVC10_HANDLER,  SB_SVC11_HANDLER,
-  SB_SVC12_HANDLER,  SB_SVC13_HANDLER,  SB_SVC14_HANDLER,  SB_SVC15_HANDLER,
-  SB_SVC16_HANDLER,  SB_SVC17_HANDLER,  SB_SVC18_HANDLER,  SB_SVC19_HANDLER,
-  SB_SVC20_HANDLER,  SB_SVC21_HANDLER,  SB_SVC22_HANDLER,  SB_SVC23_HANDLER,
-  SB_SVC24_HANDLER,  SB_SVC25_HANDLER,  SB_SVC26_HANDLER,  SB_SVC27_HANDLER,
-  SB_SVC28_HANDLER,  SB_SVC29_HANDLER,  SB_SVC30_HANDLER,  SB_SVC31_HANDLER,
-  SB_SVC32_HANDLER,  SB_SVC33_HANDLER,  SB_SVC34_HANDLER,  SB_SVC35_HANDLER,
-  SB_SVC36_HANDLER,  SB_SVC37_HANDLER,  SB_SVC38_HANDLER,  SB_SVC39_HANDLER,
-  SB_SVC40_HANDLER,  SB_SVC41_HANDLER,  SB_SVC42_HANDLER,  SB_SVC43_HANDLER,
-  SB_SVC44_HANDLER,  SB_SVC45_HANDLER,  SB_SVC46_HANDLER,  SB_SVC47_HANDLER,
-  SB_SVC48_HANDLER,  SB_SVC49_HANDLER,  SB_SVC50_HANDLER,  SB_SVC51_HANDLER,
-  SB_SVC52_HANDLER,  SB_SVC53_HANDLER,  SB_SVC54_HANDLER,  SB_SVC55_HANDLER,
-  SB_SVC56_HANDLER,  SB_SVC57_HANDLER,  SB_SVC58_HANDLER,  SB_SVC59_HANDLER,
-  SB_SVC60_HANDLER,  SB_SVC61_HANDLER,  SB_SVC62_HANDLER,  SB_SVC63_HANDLER,
-  SB_SVC64_HANDLER,  SB_SVC65_HANDLER,  SB_SVC66_HANDLER,  SB_SVC67_HANDLER,
-  SB_SVC68_HANDLER,  SB_SVC69_HANDLER,  SB_SVC70_HANDLER,  SB_SVC71_HANDLER,
-  SB_SVC72_HANDLER,  SB_SVC73_HANDLER,  SB_SVC74_HANDLER,  SB_SVC75_HANDLER,
-  SB_SVC76_HANDLER,  SB_SVC77_HANDLER,  SB_SVC78_HANDLER,  SB_SVC79_HANDLER,
-  SB_SVC80_HANDLER,  SB_SVC81_HANDLER,  SB_SVC82_HANDLER,  SB_SVC83_HANDLER,
-  SB_SVC84_HANDLER,  SB_SVC85_HANDLER,  SB_SVC86_HANDLER,  SB_SVC87_HANDLER,
-  SB_SVC88_HANDLER,  SB_SVC89_HANDLER,  SB_SVC90_HANDLER,  SB_SVC91_HANDLER,
-  SB_SVC92_HANDLER,  SB_SVC93_HANDLER,  SB_SVC94_HANDLER,  SB_SVC95_HANDLER,
-  SB_SVC96_HANDLER,  SB_SVC97_HANDLER,  SB_SVC98_HANDLER,  SB_SVC99_HANDLER,
-  SB_SVC100_HANDLER, SB_SVC101_HANDLER, SB_SVC102_HANDLER, SB_SVC103_HANDLER,
-  SB_SVC104_HANDLER, SB_SVC105_HANDLER, SB_SVC106_HANDLER, SB_SVC107_HANDLER,
-  SB_SVC108_HANDLER, SB_SVC109_HANDLER, SB_SVC110_HANDLER, SB_SVC111_HANDLER,
-  SB_SVC112_HANDLER, SB_SVC113_HANDLER, SB_SVC114_HANDLER, SB_SVC115_HANDLER,
-  SB_SVC116_HANDLER, SB_SVC117_HANDLER, SB_SVC118_HANDLER, SB_SVC119_HANDLER,
-  SB_SVC120_HANDLER, SB_SVC121_HANDLER, SB_SVC122_HANDLER, SB_SVC123_HANDLER,
-  SB_SVC124_HANDLER, SB_SVC125_HANDLER, SB_SVC126_HANDLER, SB_SVC127_HANDLER
+SB_SVC_WEAK(0);   SB_SVC_WEAK(1);   SB_SVC_WEAK(2);   SB_SVC_WEAK(3);
+SB_SVC_WEAK(4);   SB_SVC_WEAK(5);   SB_SVC_WEAK(6);   SB_SVC_WEAK(7);
+SB_SVC_WEAK(8);   SB_SVC_WEAK(9);   SB_SVC_WEAK(10);  SB_SVC_WEAK(11);
+SB_SVC_WEAK(12);  SB_SVC_WEAK(13);  SB_SVC_WEAK(14);  SB_SVC_WEAK(15);
+SB_SVC_WEAK(16);  SB_SVC_WEAK(17);  SB_SVC_WEAK(18);  SB_SVC_WEAK(19);
+SB_SVC_WEAK(20);  SB_SVC_WEAK(21);  SB_SVC_WEAK(22);  SB_SVC_WEAK(23);
+SB_SVC_WEAK(24);  SB_SVC_WEAK(25);  SB_SVC_WEAK(26);  SB_SVC_WEAK(27);
+SB_SVC_WEAK(28);  SB_SVC_WEAK(29);  SB_SVC_WEAK(30);  SB_SVC_WEAK(31);
+SB_SVC_WEAK(32);  SB_SVC_WEAK(33);  SB_SVC_WEAK(34);  SB_SVC_WEAK(35);
+SB_SVC_WEAK(36);  SB_SVC_WEAK(37);  SB_SVC_WEAK(38);  SB_SVC_WEAK(39);
+SB_SVC_WEAK(40);  SB_SVC_WEAK(41);  SB_SVC_WEAK(42);  SB_SVC_WEAK(43);
+SB_SVC_WEAK(44);  SB_SVC_WEAK(45);  SB_SVC_WEAK(46);  SB_SVC_WEAK(47);
+SB_SVC_WEAK(48);  SB_SVC_WEAK(49);  SB_SVC_WEAK(50);  SB_SVC_WEAK(51);
+SB_SVC_WEAK(52);  SB_SVC_WEAK(53);  SB_SVC_WEAK(54);  SB_SVC_WEAK(55);
+SB_SVC_WEAK(56);  SB_SVC_WEAK(57);  SB_SVC_WEAK(58);  SB_SVC_WEAK(59);
+SB_SVC_WEAK(60);  SB_SVC_WEAK(61);  SB_SVC_WEAK(62);  SB_SVC_WEAK(63);
+SB_SVC_WEAK(64);  SB_SVC_WEAK(65);  SB_SVC_WEAK(66);  SB_SVC_WEAK(67);
+SB_SVC_WEAK(68);  SB_SVC_WEAK(69);  SB_SVC_WEAK(70);  SB_SVC_WEAK(71);
+SB_SVC_WEAK(72);  SB_SVC_WEAK(73);  SB_SVC_WEAK(74);  SB_SVC_WEAK(75);
+SB_SVC_WEAK(76);  SB_SVC_WEAK(77);  SB_SVC_WEAK(78);  SB_SVC_WEAK(79);
+SB_SVC_WEAK(80);  SB_SVC_WEAK(81);  SB_SVC_WEAK(82);  SB_SVC_WEAK(83);
+SB_SVC_WEAK(84);  SB_SVC_WEAK(85);  SB_SVC_WEAK(86);  SB_SVC_WEAK(87);
+SB_SVC_WEAK(88);  SB_SVC_WEAK(89);  SB_SVC_WEAK(90);  SB_SVC_WEAK(91);
+SB_SVC_WEAK(92);  SB_SVC_WEAK(93);  SB_SVC_WEAK(94);  SB_SVC_WEAK(95);
+SB_SVC_WEAK(96);  SB_SVC_WEAK(97);  SB_SVC_WEAK(98);  SB_SVC_WEAK(99);
+SB_SVC_WEAK(100); SB_SVC_WEAK(101); SB_SVC_WEAK(102); SB_SVC_WEAK(103);
+SB_SVC_WEAK(104); SB_SVC_WEAK(105); SB_SVC_WEAK(106); SB_SVC_WEAK(107);
+SB_SVC_WEAK(108); SB_SVC_WEAK(109); SB_SVC_WEAK(110); SB_SVC_WEAK(111);
+SB_SVC_WEAK(112); SB_SVC_WEAK(113); SB_SVC_WEAK(114); SB_SVC_WEAK(115);
+SB_SVC_WEAK(116); SB_SVC_WEAK(117); SB_SVC_WEAK(118); SB_SVC_WEAK(119);
+SB_SVC_WEAK(120); SB_SVC_WEAK(121); SB_SVC_WEAK(122); SB_SVC_WEAK(123);
+SB_SVC_WEAK(124); SB_SVC_WEAK(125); SB_SVC_WEAK(126); SB_SVC_WEAK(127);
+SB_SVC_WEAK(128); SB_SVC_WEAK(129); SB_SVC_WEAK(130); SB_SVC_WEAK(131);
+SB_SVC_WEAK(132); SB_SVC_WEAK(133); SB_SVC_WEAK(134); SB_SVC_WEAK(135);
+SB_SVC_WEAK(136); SB_SVC_WEAK(137); SB_SVC_WEAK(138); SB_SVC_WEAK(139);
+SB_SVC_WEAK(140); SB_SVC_WEAK(141); SB_SVC_WEAK(142); SB_SVC_WEAK(143);
+SB_SVC_WEAK(144); SB_SVC_WEAK(145); SB_SVC_WEAK(146); SB_SVC_WEAK(147);
+SB_SVC_WEAK(148); SB_SVC_WEAK(149); SB_SVC_WEAK(150); SB_SVC_WEAK(151);
+SB_SVC_WEAK(152); SB_SVC_WEAK(153); SB_SVC_WEAK(154); SB_SVC_WEAK(155);
+SB_SVC_WEAK(156); SB_SVC_WEAK(157); SB_SVC_WEAK(158); SB_SVC_WEAK(159);
+SB_SVC_WEAK(160); SB_SVC_WEAK(161); SB_SVC_WEAK(162); SB_SVC_WEAK(163);
+SB_SVC_WEAK(164); SB_SVC_WEAK(165); SB_SVC_WEAK(166); SB_SVC_WEAK(167);
+SB_SVC_WEAK(168); SB_SVC_WEAK(169); SB_SVC_WEAK(170); SB_SVC_WEAK(171);
+SB_SVC_WEAK(172); SB_SVC_WEAK(173); SB_SVC_WEAK(174); SB_SVC_WEAK(175);
+SB_SVC_WEAK(176); SB_SVC_WEAK(177); SB_SVC_WEAK(178); SB_SVC_WEAK(179);
+SB_SVC_WEAK(180); SB_SVC_WEAK(181); SB_SVC_WEAK(182); SB_SVC_WEAK(183);
+SB_SVC_WEAK(184); SB_SVC_WEAK(185); SB_SVC_WEAK(186); SB_SVC_WEAK(187);
+SB_SVC_WEAK(188); SB_SVC_WEAK(189); SB_SVC_WEAK(190); SB_SVC_WEAK(191);
+SB_SVC_WEAK(192); SB_SVC_WEAK(193); SB_SVC_WEAK(194); SB_SVC_WEAK(195);
+SB_SVC_WEAK(196); SB_SVC_WEAK(197); SB_SVC_WEAK(198); SB_SVC_WEAK(199);
+SB_SVC_WEAK(200); SB_SVC_WEAK(201); SB_SVC_WEAK(202); SB_SVC_WEAK(203);
+SB_SVC_WEAK(204); SB_SVC_WEAK(205); SB_SVC_WEAK(206); SB_SVC_WEAK(207);
+SB_SVC_WEAK(208); SB_SVC_WEAK(209); SB_SVC_WEAK(210); SB_SVC_WEAK(211);
+SB_SVC_WEAK(212); SB_SVC_WEAK(213); SB_SVC_WEAK(214); SB_SVC_WEAK(215);
+SB_SVC_WEAK(216); SB_SVC_WEAK(217); SB_SVC_WEAK(218); SB_SVC_WEAK(219);
+SB_SVC_WEAK(220); SB_SVC_WEAK(221); SB_SVC_WEAK(222); SB_SVC_WEAK(223);
+SB_SVC_WEAK(224); SB_SVC_WEAK(225); SB_SVC_WEAK(226); SB_SVC_WEAK(227);
+SB_SVC_WEAK(228); SB_SVC_WEAK(229); SB_SVC_WEAK(230); SB_SVC_WEAK(231);
+SB_SVC_WEAK(232); SB_SVC_WEAK(233); SB_SVC_WEAK(234); SB_SVC_WEAK(235);
+SB_SVC_WEAK(236); SB_SVC_WEAK(237); SB_SVC_WEAK(238); SB_SVC_WEAK(239);
+SB_SVC_WEAK(240); SB_SVC_WEAK(241); SB_SVC_WEAK(242); SB_SVC_WEAK(243);
+SB_SVC_WEAK(244); SB_SVC_WEAK(245); SB_SVC_WEAK(246); SB_SVC_WEAK(247);
+SB_SVC_WEAK(248); SB_SVC_WEAK(249); SB_SVC_WEAK(250); SB_SVC_WEAK(251);
+SB_SVC_WEAK(252); SB_SVC_WEAK(253); SB_SVC_WEAK(254); SB_SVC_WEAK(255);
+
+/**
+ * @brief   Fastcalls table.
+ * @note    Entries are indexed by the fastcall codes, the entries without
+ *          a handler bound by @p SB_SVC_HANDLER() are served as not
+ *          implemented.
+ */
+const port_syscall_t sb_fastcalls[SB_SYSC_BASE] = {
+  __sb_svc0,   __sb_svc1,   __sb_svc2,   __sb_svc3,   __sb_svc4,   __sb_svc5,
+  __sb_svc6,   __sb_svc7,   __sb_svc8,   __sb_svc9,   __sb_svc10,  __sb_svc11,
+  __sb_svc12,  __sb_svc13,  __sb_svc14,  __sb_svc15,  __sb_svc16,  __sb_svc17,
+  __sb_svc18,  __sb_svc19,  __sb_svc20,  __sb_svc21,  __sb_svc22,  __sb_svc23,
+  __sb_svc24,  __sb_svc25,  __sb_svc26,  __sb_svc27,  __sb_svc28,  __sb_svc29,
+  __sb_svc30,  __sb_svc31,  __sb_svc32,  __sb_svc33,  __sb_svc34,  __sb_svc35,
+  __sb_svc36,  __sb_svc37,  __sb_svc38,  __sb_svc39,  __sb_svc40,  __sb_svc41,
+  __sb_svc42,  __sb_svc43,  __sb_svc44,  __sb_svc45,  __sb_svc46,  __sb_svc47,
+  __sb_svc48,  __sb_svc49,  __sb_svc50,  __sb_svc51,  __sb_svc52,  __sb_svc53,
+  __sb_svc54,  __sb_svc55,  __sb_svc56,  __sb_svc57,  __sb_svc58,  __sb_svc59,
+  __sb_svc60,  __sb_svc61,  __sb_svc62,  __sb_svc63,  __sb_svc64,  __sb_svc65,
+  __sb_svc66,  __sb_svc67,  __sb_svc68,  __sb_svc69,  __sb_svc70,  __sb_svc71,
+  __sb_svc72,  __sb_svc73,  __sb_svc74,  __sb_svc75,  __sb_svc76,  __sb_svc77,
+  __sb_svc78,  __sb_svc79,  __sb_svc80,  __sb_svc81,  __sb_svc82,  __sb_svc83,
+  __sb_svc84,  __sb_svc85,  __sb_svc86,  __sb_svc87,  __sb_svc88,  __sb_svc89,
+  __sb_svc90,  __sb_svc91,  __sb_svc92,  __sb_svc93,  __sb_svc94,  __sb_svc95,
+  __sb_svc96,  __sb_svc97,  __sb_svc98,  __sb_svc99,  __sb_svc100, __sb_svc101,
+  __sb_svc102, __sb_svc103, __sb_svc104, __sb_svc105, __sb_svc106, __sb_svc107,
+  __sb_svc108, __sb_svc109, __sb_svc110, __sb_svc111, __sb_svc112, __sb_svc113,
+  __sb_svc114, __sb_svc115, __sb_svc116, __sb_svc117, __sb_svc118, __sb_svc119,
+  __sb_svc120, __sb_svc121, __sb_svc122, __sb_svc123, __sb_svc124, __sb_svc125,
+  __sb_svc126, __sb_svc127,
 };
 
-const port_syscall_t sb_syscalls[128] = {
-  SB_SVC128_HANDLER, SB_SVC129_HANDLER, SB_SVC130_HANDLER, SB_SVC131_HANDLER,
-  SB_SVC132_HANDLER, SB_SVC133_HANDLER, SB_SVC134_HANDLER, SB_SVC135_HANDLER,
-  SB_SVC136_HANDLER, SB_SVC137_HANDLER, SB_SVC138_HANDLER, SB_SVC139_HANDLER,
-  SB_SVC140_HANDLER, SB_SVC141_HANDLER, SB_SVC142_HANDLER, SB_SVC143_HANDLER,
-  SB_SVC144_HANDLER, SB_SVC145_HANDLER, SB_SVC146_HANDLER, SB_SVC147_HANDLER,
-  SB_SVC148_HANDLER, SB_SVC149_HANDLER, SB_SVC150_HANDLER, SB_SVC151_HANDLER,
-  SB_SVC152_HANDLER, SB_SVC153_HANDLER, SB_SVC154_HANDLER, SB_SVC155_HANDLER,
-  SB_SVC156_HANDLER, SB_SVC157_HANDLER, SB_SVC158_HANDLER, SB_SVC159_HANDLER,
-  SB_SVC160_HANDLER, SB_SVC161_HANDLER, SB_SVC162_HANDLER, SB_SVC163_HANDLER,
-  SB_SVC164_HANDLER, SB_SVC165_HANDLER, SB_SVC166_HANDLER, SB_SVC167_HANDLER,
-  SB_SVC168_HANDLER, SB_SVC169_HANDLER, SB_SVC170_HANDLER, SB_SVC171_HANDLER,
-  SB_SVC172_HANDLER, SB_SVC173_HANDLER, SB_SVC174_HANDLER, SB_SVC175_HANDLER,
-  SB_SVC176_HANDLER, SB_SVC177_HANDLER, SB_SVC178_HANDLER, SB_SVC179_HANDLER,
-  SB_SVC180_HANDLER, SB_SVC181_HANDLER, SB_SVC182_HANDLER, SB_SVC183_HANDLER,
-  SB_SVC184_HANDLER, SB_SVC185_HANDLER, SB_SVC186_HANDLER, SB_SVC187_HANDLER,
-  SB_SVC188_HANDLER, SB_SVC189_HANDLER, SB_SVC190_HANDLER, SB_SVC191_HANDLER,
-  SB_SVC192_HANDLER, SB_SVC193_HANDLER, SB_SVC194_HANDLER, SB_SVC195_HANDLER,
-  SB_SVC196_HANDLER, SB_SVC197_HANDLER, SB_SVC198_HANDLER, SB_SVC199_HANDLER,
-  SB_SVC200_HANDLER, SB_SVC201_HANDLER, SB_SVC202_HANDLER, SB_SVC203_HANDLER,
-  SB_SVC204_HANDLER, SB_SVC205_HANDLER, SB_SVC206_HANDLER, SB_SVC207_HANDLER,
-  SB_SVC208_HANDLER, SB_SVC209_HANDLER, SB_SVC210_HANDLER, SB_SVC211_HANDLER,
-  SB_SVC212_HANDLER, SB_SVC213_HANDLER, SB_SVC214_HANDLER, SB_SVC215_HANDLER,
-  SB_SVC216_HANDLER, SB_SVC217_HANDLER, SB_SVC218_HANDLER, SB_SVC219_HANDLER,
-  SB_SVC220_HANDLER, SB_SVC221_HANDLER, SB_SVC222_HANDLER, SB_SVC223_HANDLER,
-  SB_SVC224_HANDLER, SB_SVC225_HANDLER, SB_SVC226_HANDLER, SB_SVC227_HANDLER,
-  SB_SVC228_HANDLER, SB_SVC229_HANDLER, SB_SVC230_HANDLER, SB_SVC231_HANDLER,
-  SB_SVC232_HANDLER, SB_SVC233_HANDLER, SB_SVC234_HANDLER, SB_SVC235_HANDLER,
-  SB_SVC236_HANDLER, SB_SVC237_HANDLER, SB_SVC238_HANDLER, SB_SVC239_HANDLER,
-  SB_SVC240_HANDLER, SB_SVC241_HANDLER, SB_SVC242_HANDLER, SB_SVC243_HANDLER,
-  SB_SVC244_HANDLER, SB_SVC245_HANDLER, SB_SVC246_HANDLER, SB_SVC247_HANDLER,
-  SB_SVC248_HANDLER, SB_SVC249_HANDLER, SB_SVC250_HANDLER, SB_SVC251_HANDLER,
-  SB_SVC252_HANDLER, SB_SVC253_HANDLER, SB_SVC254_HANDLER, SB_SVC255_HANDLER
+/**
+ * @brief   Syscalls table.
+ * @note    Entries are indexed by the syscall codes minus
+ *          @p SB_SYSC_BASE, the entries without a handler bound by
+ *          @p SB_SVC_HANDLER() are served as not implemented.
+ */
+const port_syscall_t sb_syscalls[256 - SB_SYSC_BASE] = {
+  __sb_svc128, __sb_svc129, __sb_svc130, __sb_svc131, __sb_svc132, __sb_svc133,
+  __sb_svc134, __sb_svc135, __sb_svc136, __sb_svc137, __sb_svc138, __sb_svc139,
+  __sb_svc140, __sb_svc141, __sb_svc142, __sb_svc143, __sb_svc144, __sb_svc145,
+  __sb_svc146, __sb_svc147, __sb_svc148, __sb_svc149, __sb_svc150, __sb_svc151,
+  __sb_svc152, __sb_svc153, __sb_svc154, __sb_svc155, __sb_svc156, __sb_svc157,
+  __sb_svc158, __sb_svc159, __sb_svc160, __sb_svc161, __sb_svc162, __sb_svc163,
+  __sb_svc164, __sb_svc165, __sb_svc166, __sb_svc167, __sb_svc168, __sb_svc169,
+  __sb_svc170, __sb_svc171, __sb_svc172, __sb_svc173, __sb_svc174, __sb_svc175,
+  __sb_svc176, __sb_svc177, __sb_svc178, __sb_svc179, __sb_svc180, __sb_svc181,
+  __sb_svc182, __sb_svc183, __sb_svc184, __sb_svc185, __sb_svc186, __sb_svc187,
+  __sb_svc188, __sb_svc189, __sb_svc190, __sb_svc191, __sb_svc192, __sb_svc193,
+  __sb_svc194, __sb_svc195, __sb_svc196, __sb_svc197, __sb_svc198, __sb_svc199,
+  __sb_svc200, __sb_svc201, __sb_svc202, __sb_svc203, __sb_svc204, __sb_svc205,
+  __sb_svc206, __sb_svc207, __sb_svc208, __sb_svc209, __sb_svc210, __sb_svc211,
+  __sb_svc212, __sb_svc213, __sb_svc214, __sb_svc215, __sb_svc216, __sb_svc217,
+  __sb_svc218, __sb_svc219, __sb_svc220, __sb_svc221, __sb_svc222, __sb_svc223,
+  __sb_svc224, __sb_svc225, __sb_svc226, __sb_svc227, __sb_svc228, __sb_svc229,
+  __sb_svc230, __sb_svc231, __sb_svc232, __sb_svc233, __sb_svc234, __sb_svc235,
+  __sb_svc236, __sb_svc237, __sb_svc238, __sb_svc239, __sb_svc240, __sb_svc241,
+  __sb_svc242, __sb_svc243, __sb_svc244, __sb_svc245, __sb_svc246, __sb_svc247,
+  __sb_svc248, __sb_svc249, __sb_svc250, __sb_svc251, __sb_svc252, __sb_svc253,
+  __sb_svc254, __sb_svc255,
 };
 
 /*===========================================================================*/

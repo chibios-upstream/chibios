@@ -33,32 +33,6 @@
 /* Module constants.                                                         */
 /*===========================================================================*/
 
-/**
- * @name    Virtual ISR register bit definitions
- * @{
- */
-#define SB_VRQ_ISR_DISABLED     1U
-/** @} */
-
-/**
- * @name    VRQ pseudo-instructions handlers
- * @{
- */
-#define SB_SVC117_HANDLER       sb_fastc_vrq_set_alarm
-#define SB_SVC118_HANDLER       sb_fastc_vrq_reset_alarm
-#define SB_SVC119_HANDLER       sb_fastc_vrq_gcsts
-#define SB_SVC120_HANDLER       sb_fastc_vrq_setwt
-#define SB_SVC121_HANDLER       sb_fastc_vrq_clrwt
-#define SB_SVC122_HANDLER       sb_fastc_vrq_seten
-#define SB_SVC123_HANDLER       sb_fastc_vrq_clren
-#define SB_SVC124_HANDLER       sb_fastc_vrq_disable
-#define SB_SVC125_HANDLER       sb_fastc_vrq_enable
-#define SB_SVC126_HANDLER       sb_fastc_vrq_getisr
-#define SB_SVC127_HANDLER       sb_fastc_vrq_return
-
-#define SB_SVC255_HANDLER       sb_sysc_vrq_wait
-/** @} */
-
 /*===========================================================================*/
 /* Module pre-compile time settings.                                         */
 /*===========================================================================*/
@@ -91,18 +65,6 @@ typedef struct sb_vrqblock sb_vrqblock_t;
  */
 struct sb_vrqblock {
   /**
-   * @brief   Mask of enabled virtual IRQ flags.
-   */
-  sb_vrqmask_t                  enmask;
-  /**
-   * @brief   Mask of pending virtual IRQ flags.
-   */
-  sb_vrqmask_t                  wtmask;
-  /**
-   * @brief   Global virtual IRQ status register.
-   */
-  uint32_t                      isr;
-  /**
    * @brief   Reference to sh SB thread while waiting for VRQs.
    */
   thread_reference_t            trp;
@@ -133,7 +95,6 @@ extern "C" {
   void sb_fastc_vrq_set_alarm(sb_class_t *sbp, struct port_extctx *ectxp);
   void sb_fastc_vrq_reset_alarm(sb_class_t *sbp, struct port_extctx *ectxp);
   void sb_sysc_vrq_wait(sb_class_t *sbp, struct port_extctx *ectxp);
-  void sb_fastc_vrq_gcsts(sb_class_t *sbp, struct port_extctx *ectxp);
   void sb_fastc_vrq_setwt(sb_class_t *sbp, struct port_extctx *ectxp);
   void sb_fastc_vrq_clrwt(sb_class_t *sbp, struct port_extctx *ectxp);
   void sb_fastc_vrq_seten(sb_class_t *sbp, struct port_extctx *ectxp);

@@ -123,11 +123,19 @@
             <notapi />
             <implementation><![CDATA[
 do {
+  chSysLockFromISR();
   chThdResumeI(&(sdcp)->sync_transfer, msg);
+  chSysUnlockFromISR();
 } while (false)]]></implementation>
           </macro>
-        </condition>
-        <condition check="SDC_USE_SYNCHRONIZATION != TRUE">
+          <macro name="_sdc_wakeup_i">
+            <brief>Wakes up the thread waiting for transfer completion, lock held.</brief>
+            <param name="sdcp" dir="in">Pointer to the SDC driver instance.</param>
+            <param name="msg" dir="in">Wakeup message.</param>
+            <notapi />
+            <implementation><![CDATA[chThdResumeI(&(sdcp)->sync_transfer, msg)]]></implementation>
+          </macro>
+          <elseif />
           <macro name="_sdc_wakeup_isr">
             <brief>Wakes up the thread waiting for transfer completion.</brief>
             <param name="sdcp" dir="in">Pointer to the SDC driver instance.</param>
@@ -139,29 +147,78 @@ do {
   (void)(msg);
 } while (false)]]></implementation>
           </macro>
+          <macro name="_sdc_wakeup_i">
+            <brief>Wakes up the thread waiting for transfer completion, lock held.</brief>
+            <param name="sdcp" dir="in">Pointer to the SDC driver instance.</param>
+            <param name="msg" dir="in">Wakeup message.</param>
+            <notapi />
+            <implementation><![CDATA[
+do {
+  (void)(sdcp);
+  (void)(msg);
+} while (false)]]></implementation>
+          </macro>
         </condition>
-        <macro name="_sdc_isr_complete_code">
-          <brief>Common ISR code for successful transfer completion.</brief>
+        <macro name="_sdc_isr_complete_code_i">
+          <brief>Common ISR code for successful transfer completion, lock held.</brief>
+          <note>Invoked from ISR context with the system lock held, the lock is
+          released during the callback execution. The event is discarded if
+          a read or write transfer is not running, for example after a
+          stop.</note>
           <param name="sdcp" dir="in">Pointer to the SDC driver instance.</param>
           <notapi />
           <implementation><![CDATA[
 do {
-  __cbdrv_invoke_cb_with_transition(sdcp,
-                                    HAL_DRV_STATE_COMPLETE,
-                                    HAL_DRV_STATE_READY);
-  _sdc_wakeup_isr(sdcp, MSG_OK);
+  if (((sdcp)->state == SDC_READING) || ((sdcp)->state == SDC_WRITING)) {
+    __cbdrv_invoke_cb_with_transition_i(sdcp,
+                                        HAL_DRV_STATE_COMPLETE,
+                                        HAL_DRV_STATE_READY);
+    _sdc_wakeup_i(sdcp, MSG_OK);
+  }
+} while (false)]]></implementation>
+        </macro>
+        <macro name="_sdc_isr_error_code_i">
+          <brief>Common ISR code for transfer errors, lock held.</brief>
+          <note>Invoked from ISR context with the system lock held, the lock is
+          released during the callback execution. The event is discarded if
+          a read or write transfer is not running, for example after a
+          stop.</note>
+          <param name="sdcp" dir="in">Pointer to the SDC driver instance.</param>
+          <notapi />
+          <implementation><![CDATA[
+do {
+  if (((sdcp)->state == SDC_READING) || ((sdcp)->state == SDC_WRITING)) {
+    __cbdrv_invoke_cb_with_transition_i(sdcp,
+                                        HAL_DRV_STATE_ERROR,
+                                        HAL_DRV_STATE_READY);
+    _sdc_wakeup_i(sdcp, MSG_RESET);
+  }
+} while (false)]]></implementation>
+        </macro>
+        <macro name="_sdc_isr_complete_code">
+          <brief>Common ISR code for successful transfer completion.</brief>
+          <note>The driver state is checked and changed under the system lock,
+          see @p _sdc_isr_complete_code_i().</note>
+          <param name="sdcp" dir="in">Pointer to the SDC driver instance.</param>
+          <notapi />
+          <implementation><![CDATA[
+do {
+  chSysLockFromISR();
+  _sdc_isr_complete_code_i(sdcp);
+  chSysUnlockFromISR();
 } while (false)]]></implementation>
         </macro>
         <macro name="_sdc_isr_error_code">
           <brief>Common ISR code for transfer errors.</brief>
+          <note>The driver state is checked and changed under the system lock,
+          see @p _sdc_isr_error_code_i().</note>
           <param name="sdcp" dir="in">Pointer to the SDC driver instance.</param>
           <notapi />
           <implementation><![CDATA[
 do {
-  __cbdrv_invoke_cb_with_transition(sdcp,
-                                    HAL_DRV_STATE_ERROR,
-                                    HAL_DRV_STATE_READY);
-  _sdc_wakeup_isr(sdcp, MSG_RESET);
+  chSysLockFromISR();
+  _sdc_isr_error_code_i(sdcp);
+  chSysUnlockFromISR();
 } while (false)]]></implementation>
         </macro>
       </group>
@@ -281,9 +338,11 @@ return sdcDisconnect(self);]]></implementation>
             </method>
             <method shortname="read">
               <implementation><![CDATA[
+
 #if SDC_USE_SYNCHRONIZATION == TRUE
 return sdcRead(self, startblk, buffer, n);
 #else
+(void)self;
 (void)startblk;
 (void)buffer;
 (void)n;
@@ -293,9 +352,11 @@ return HAL_FAILED;
             </method>
             <method shortname="write">
               <implementation><![CDATA[
+
 #if SDC_USE_SYNCHRONIZATION == TRUE
 return sdcWrite(self, startblk, buffer, n);
 #else
+(void)self;
 (void)startblk;
 (void)buffer;
 (void)n;
@@ -448,7 +509,8 @@ if ((self->cardmode & SDC_MODE_CARDTYPE_MASK) == SDC_MODE_CARDTYPE_MMC) {
                     MMCSD_CSD_MMC_CSD_STRUCTURE_START) > 1U) {
     uint8_t *ext_csd = self->buf;
 
-    if (sdc_lld_read_special(self, ext_csd, 512U, MMCSD_CMD_SEND_EXT_CSD, 0U)) {
+    if (sdc_lld_read_special(self, ext_csd, 512U,
+                             MMCSD_CMD_SEND_EXT_CSD, 0U)) {
       goto failed;
     }
     self->capacity = sdc_get_capacity_ext(ext_csd);
@@ -468,19 +530,19 @@ if (sdc_lld_send_cmd_short_crc(self, MMCSD_CMD_SET_BLOCKLEN,
 }
 
 switch (self->cardmode & SDC_MODE_CARDTYPE_MASK) {
-  case SDC_MODE_CARDTYPE_SDV11:
-  case SDC_MODE_CARDTYPE_SDV20:
-    if (sdc_set_bus_width(self)) {
-      goto failed;
-    }
-    break;
-  case SDC_MODE_CARDTYPE_MMC:
-    if (sdc_mmc_set_bus_width(self)) {
-      goto failed;
-    }
-    break;
-  default:
+case SDC_MODE_CARDTYPE_SDV11:
+case SDC_MODE_CARDTYPE_SDV20:
+  if (sdc_set_bus_width(self)) {
     goto failed;
+  }
+  break;
+case SDC_MODE_CARDTYPE_MMC:
+  if (sdc_mmc_set_bus_width(self)) {
+    goto failed;
+  }
+  break;
+default:
+  goto failed;
 }
 
 self->state = HAL_DRV_STATE_READY;
@@ -592,31 +654,37 @@ return msg;]]></implementation>
 msg_t msg = HAL_RET_SUCCESS;
 
 chDbgCheck(self != NULL);
+
+chSysLock();
 chDbgAssert((self->state == HAL_DRV_STATE_READY) ||
               (self->state == SDC_READING) ||
               (self->state == SDC_WRITING),
               "invalid state");
-
 if ((self->state == SDC_READING) || (self->state == SDC_WRITING)) {
-  chSysLock();
   msg = sdc_lld_stop_transfer(self);
   self->state = HAL_DRV_STATE_READY;
 #if SDC_USE_SYNCHRONIZATION == TRUE
   chThdResumeI(&self->sync_transfer, MSG_RESET);
 #endif
   chSchRescheduleS();
-  chSysUnlock();
 }
+chSysUnlock();
 
 return msg;]]></implementation>
             </method>
             <condition check="SDC_USE_SYNCHRONIZATION == TRUE">
               <method name="sdcSynchronizeS" ctype="msg_t">
                 <brief>Waits for transfer completion.</brief>
+                <note><![CDATA[If the transfer already ended the result is
+                  derived from the cached error flags, which are cleared when
+                  the transfer is started.]]></note>
                 <param name="timeout" ctype="sysinterval_t" dir="in">
                   Synchronization timeout.
                 </param>
                 <return>The synchronization result.</return>
+                <retval value="MSG_OK">If the transfer completed successfully.</retval>
+                <retval value="MSG_TIMEOUT">If the timeout expired, the transfer has been stopped.</retval>
+                <retval value="MSG_RESET">If the transfer failed, or has been stopped while waiting.</retval>
                 <sclass />
                 <implementation><![CDATA[
 msg_t msg;
@@ -634,6 +702,10 @@ if ((self->state == SDC_READING) || (self->state == SDC_WRITING)) {
     self->state = HAL_DRV_STATE_READY;
   }
 }
+else if (self->errors != SDC_NO_ERROR) {
+  /* The transfer already ended with an error.*/
+  msg = MSG_RESET;
+}
 else {
   msg = MSG_OK;
 }
@@ -642,10 +714,16 @@ return msg;]]></implementation>
               </method>
               <method name="sdcSynchronize" ctype="msg_t">
                 <brief>Waits for transfer completion.</brief>
+                <note><![CDATA[If the transfer already ended the result is
+                  derived from the cached error flags, which are cleared when
+                  the transfer is started.]]></note>
                 <param name="timeout" ctype="sysinterval_t" dir="in">
                   Synchronization timeout.
                 </param>
                 <return>The synchronization result.</return>
+                <retval value="MSG_OK">If the transfer completed successfully.</retval>
+                <retval value="MSG_TIMEOUT">If the timeout expired, the transfer has been stopped.</retval>
+                <retval value="MSG_RESET">If the transfer failed, or has been stopped while waiting.</retval>
                 <api />
                 <implementation><![CDATA[
 msg_t msg;
@@ -1094,19 +1172,19 @@ chDbgCheck(csd != NULL);
 
 switch (sdc_get_slice(csd, MMCSD_CSD_10_CSD_STRUCTURE_END,
                       MMCSD_CSD_10_CSD_STRUCTURE_START)) {
-  case 0U:
-    a = sdc_get_slice(csd, MMCSD_CSD_10_C_SIZE_END,
-                      MMCSD_CSD_10_C_SIZE_START);
-    b = sdc_get_slice(csd, MMCSD_CSD_10_C_SIZE_MULT_END,
-                      MMCSD_CSD_10_C_SIZE_MULT_START);
-    c = sdc_get_slice(csd, MMCSD_CSD_10_READ_BL_LEN_END,
-                      MMCSD_CSD_10_READ_BL_LEN_START);
-    return ((a + 1U) << (b + 2U)) << (c - 9U);
-  case 1U:
-    return 1024U * (sdc_get_slice(csd, MMCSD_CSD_20_C_SIZE_END,
-                                  MMCSD_CSD_20_C_SIZE_START) + 1U);
-  default:
-    break;
+case 0U:
+  a = sdc_get_slice(csd, MMCSD_CSD_10_C_SIZE_END,
+                    MMCSD_CSD_10_C_SIZE_START);
+  b = sdc_get_slice(csd, MMCSD_CSD_10_C_SIZE_MULT_END,
+                    MMCSD_CSD_10_C_SIZE_MULT_START);
+  c = sdc_get_slice(csd, MMCSD_CSD_10_READ_BL_LEN_END,
+                    MMCSD_CSD_10_READ_BL_LEN_START);
+  return ((a + 1U) << (b + 2U)) << (c - 9U);
+case 1U:
+  return 1024U * (sdc_get_slice(csd, MMCSD_CSD_20_C_SIZE_END,
+                                MMCSD_CSD_20_C_SIZE_START) + 1U);
+default:
+  break;
 }
 
 return 0U;]]></implementation>
@@ -1148,8 +1226,8 @@ if (!sdc_lld_send_cmd_short_crc(sdcp, MMCSD_CMD_SEND_IF_COND,
   }
 }
 else {
-    if (sdc_lld_send_cmd_short_crc(sdcp, MMCSD_CMD_APP_CMD, 0U, resp) ||
-        sdc_r1_error(resp[0])) {
+  if (sdc_lld_send_cmd_short_crc(sdcp, MMCSD_CMD_APP_CMD, 0U, resp) ||
+      sdc_r1_error(resp[0])) {
     sdcp->cardmode = SDC_MODE_CARDTYPE_MMC;
   }
   else {
@@ -1212,7 +1290,7 @@ while (true) {
       sdc_r1_error(resp[0])) {
     return HAL_FAILED;
   }
-    if (sdc_lld_send_cmd_short(sdcp, MMCSD_CMD_APP_OP_COND, ocr, resp)) {
+  if (sdc_lld_send_cmd_short(sdcp, MMCSD_CMD_APP_OP_COND, ocr, resp)) {
     return HAL_FAILED;
   }
   if ((resp[0] & 0x80000000U) != 0U) {
@@ -1320,7 +1398,7 @@ if ((sdcp->cardmode & SDC_MODE_CARDTYPE_MASK) == SDC_MODE_CARDTYPE_MMC) {
 }
 
 cmdarg = sdc_sd_cmd6_construct(SD_SWITCH_CHECK, SD_SWITCH_FUNCTION_SPEED, 1U);
-    if (sdc_lld_read_special(sdcp, buf, 64U, MMCSD_CMD_SWITCH, cmdarg)) {
+if (sdc_lld_read_special(sdcp, buf, 64U, MMCSD_CMD_SWITCH, cmdarg)) {
   return HAL_FAILED;
 }
 
@@ -1352,26 +1430,27 @@ uint32_t arg;
 uint32_t resp[1];
 
 switch (((const hal_sdc_config_t *)sdcp->config)->bus_width) {
-  case SDC_MODE_4BIT:
-    arg = MMCSD_ACMD6_BUS_WIDTH_4;
-    break;
-  case SDC_MODE_1BIT:
-    return HAL_SUCCESS;
-  default:
-    return HAL_FAILED;
-}
-
-  if (sdc_lld_send_cmd_short_crc(sdcp, MMCSD_CMD_APP_CMD, sdcp->rca, resp) ||
-      sdc_r1_error(resp[0])) {
+case SDC_MODE_4BIT:
+  arg = MMCSD_ACMD6_BUS_WIDTH_4;
+  break;
+case SDC_MODE_1BIT:
+  return HAL_SUCCESS;
+default:
   return HAL_FAILED;
 }
 
-  if (sdc_lld_send_cmd_short_crc(sdcp, MMCSD_CMD_SET_BUS_WIDTH, arg, resp) ||
-      sdc_r1_error(resp[0])) {
+if (sdc_lld_send_cmd_short_crc(sdcp, MMCSD_CMD_APP_CMD, sdcp->rca, resp) ||
+    sdc_r1_error(resp[0])) {
   return HAL_FAILED;
 }
 
-sdc_lld_set_bus_mode(sdcp, ((const hal_sdc_config_t *)sdcp->config)->bus_width);
+if (sdc_lld_send_cmd_short_crc(sdcp, MMCSD_CMD_SET_BUS_WIDTH, arg, resp) ||
+    sdc_r1_error(resp[0])) {
+  return HAL_FAILED;
+}
+
+sdc_lld_set_bus_mode(sdcp,
+                     ((const hal_sdc_config_t *)sdcp->config)->bus_width);
 
 return HAL_SUCCESS;]]></implementation>
       </function>
@@ -1386,24 +1465,25 @@ uint32_t cmdarg;
 uint32_t resp[1];
 
 switch (((const hal_sdc_config_t *)sdcp->config)->bus_width) {
-  case SDC_MODE_1BIT:
-    return HAL_SUCCESS;
-  case SDC_MODE_4BIT:
-    cmdarg = sdc_mmc_cmd6_construct(MMC_SWITCH_WRITE_BYTE, 183U, 1U, 0U);
-    break;
-  case SDC_MODE_8BIT:
-    cmdarg = sdc_mmc_cmd6_construct(MMC_SWITCH_WRITE_BYTE, 183U, 2U, 0U);
-    break;
-  default:
-    return HAL_FAILED;
-}
-
-  if (sdc_lld_send_cmd_short_crc(sdcp, MMCSD_CMD_SWITCH, cmdarg, resp) ||
-      sdc_r1_error(resp[0])) {
+case SDC_MODE_1BIT:
+  return HAL_SUCCESS;
+case SDC_MODE_4BIT:
+  cmdarg = sdc_mmc_cmd6_construct(MMC_SWITCH_WRITE_BYTE, 183U, 1U, 0U);
+  break;
+case SDC_MODE_8BIT:
+  cmdarg = sdc_mmc_cmd6_construct(MMC_SWITCH_WRITE_BYTE, 183U, 2U, 0U);
+  break;
+default:
   return HAL_FAILED;
 }
 
-sdc_lld_set_bus_mode(sdcp, ((const hal_sdc_config_t *)sdcp->config)->bus_width);
+if (sdc_lld_send_cmd_short_crc(sdcp, MMCSD_CMD_SWITCH, cmdarg, resp) ||
+    sdc_r1_error(resp[0])) {
+  return HAL_FAILED;
+}
+
+sdc_lld_set_bus_mode(sdcp,
+                     ((const hal_sdc_config_t *)sdcp->config)->bus_width);
 
 return HAL_SUCCESS;]]></implementation>
       </function>

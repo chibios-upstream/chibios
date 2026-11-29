@@ -17,7 +17,7 @@
 */
 
 /**
- * @file    sb/vhal/sbvio_i2c.c
+ * @file    sb/vio/sbvio_i2c.c
  * @brief   ARM SandBox host Virtual I2C code.
  *
  * @addtogroup ARM_SANDBOX_HOST_VIO_I2C
@@ -29,6 +29,22 @@
 #include <string.h>
 
 #if (VIO_CFG_ENABLE_I2C == TRUE) || defined(__DOXYGEN__)
+
+/*===========================================================================*/
+/* Module local definitions.                                                 */
+/*===========================================================================*/
+
+/* The I2C errors are part of the sandbox ABI, they must match the host
+   definitions.*/
+__CH_STATIC_ASSERT(sb_vi2c_errors,
+  ((SB_VI2C_NO_ERROR == I2C_NO_ERROR) &&
+   (SB_VI2C_BUS_ERROR == I2C_BUS_ERROR) &&
+   (SB_VI2C_ARBITRATION_LOST == I2C_ARBITRATION_LOST) &&
+   (SB_VI2C_ACK_FAILURE == I2C_ACK_FAILURE) &&
+   (SB_VI2C_OVERRUN == I2C_OVERRUN) &&
+   (SB_VI2C_PEC_ERROR == I2C_PEC_ERROR) &&
+   (SB_VI2C_TIMEOUT == I2C_TIMEOUT) &&
+   (SB_VI2C_SMB_ALERT == I2C_SMB_ALERT)));
 
 /*===========================================================================*/
 /* Module local functions.                                                   */
@@ -219,14 +235,14 @@ void sb_fastc_vio_i2c(sb_class_t *sbp, struct port_extctx *ectxp) {
           break;
         }
 
-        if (!sb_is_valid_read_range(sbp, transfer.txbuf,
+        if (!sb_is_valid_coherent_read_range(sbp, transfer.txbuf,
                                     (size_t)transfer.txbytes)) {
           ectxp->r0 = (uint32_t)CH_RET_EFAULT;
           break;
         }
 
         if ((transfer.rxbytes > 0U) &&
-            !sb_is_valid_write_range(sbp, transfer.rxbuf,
+            !sb_is_valid_coherent_write_range(sbp, transfer.rxbuf,
                                      (size_t)transfer.rxbytes)) {
           ectxp->r0 = (uint32_t)CH_RET_EFAULT;
           break;
@@ -271,7 +287,7 @@ void sb_fastc_vio_i2c(sb_class_t *sbp, struct port_extctx *ectxp) {
           break;
         }
 
-        if (!sb_is_valid_write_range(sbp, transfer.rxbuf,
+        if (!sb_is_valid_coherent_write_range(sbp, transfer.rxbuf,
                                      (size_t)transfer.rxbytes)) {
           ectxp->r0 = (uint32_t)CH_RET_EFAULT;
           break;
@@ -318,6 +334,10 @@ void sb_fastc_vio_i2c(sb_class_t *sbp, struct port_extctx *ectxp) {
     }
   }
 }
+
+/* Handlers bound to their codes.*/
+SB_SVC_HANDLER(SB_FASTC_VIO_VI2C, sb_fastc_vio_i2c);
+SB_SVC_HANDLER(SB_SYSC_VIO_VI2C, sb_sysc_vio_i2c);
 
 #endif /* VIO_CFG_ENABLE_I2C == TRUE */
 

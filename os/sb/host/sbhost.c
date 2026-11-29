@@ -42,6 +42,11 @@
   *(type *)(void *)(sp) = (type)(p);                                        \
 } while (false)
 
+/* The system block is part of the sandbox ABI, guests reserve exactly
+   SB_SYSBLOCK_ALIGN bytes for it at the top of their data region.*/
+__CH_STATIC_ASSERT(sb_sysblock_size,
+                   sizeof (sb_sysblock_t) == SB_SYSBLOCK_ALIGN);
+
 /*===========================================================================*/
 /* Module exported variables.                                                */
 /*===========================================================================*/
@@ -179,12 +184,14 @@ static bool get_mpu_settings(const sb_memory_region_t *mrp,
     static const uint8_t srd_upper[] = {0x00U, 0x80U, 0xC0U, 0xE0U,
                                         0xF0U, 0xF8U, 0xFCU, 0xFEU};
     srd = (uint32_t)srd_lower[(area_base - region_base) / subregion_size] |
-          (uint32_t)srd_upper[(region_base + region_size - area_end) / subregion_size];
+          (uint32_t)srd_upper[(region_base + region_size - area_end) /
+                              subregion_size];
   }
 
   /* MPU registers settings.*/
   mpur->rbar = region_base;
-  mpur->rasr = (srd << 8) | ((__CLZ(__RBIT(region_size)) -1U) << 1) | MPU_RASR_ENABLE;
+  mpur->rasr = (srd << 8) | ((__CLZ(__RBIT(region_size)) - 1U) << 1) |
+               MPU_RASR_ENABLE;
 
   /* Region attributes.*/
   if (sb_reg_is_writable(mrp)) {
@@ -324,6 +331,11 @@ static msg_t sb_check_header(const sb_header_t *sbhp,
     return CH_RET_ENOEXEC;
   }
 
+  /* Checking the sandbox ABI version.*/
+  if (sbhp->hdr_abi != SB_ABI_VERSION) {
+    return CH_RET_ENOEXEC;
+  }
+
   /* Checking header entry point.*/
   if (!chMemIsSpaceWithinX(code_area,
                            (const void *)sbhp->hdr_entry,
@@ -344,13 +356,20 @@ static msg_t sb_check_header(const sb_header_t *sbhp,
 static size_t sb_init_environment(sb_class_t *sbp, const memory_area_t *up,
                                   const char *argv[], const char *envp[]) {
   void *usp, *uargv, *uenvp;
-  size_t totsize, envsize, argsize, parsize;
+  sb_sysblock_t *sysp;
+  size_t totsize, sysize, envsize, argsize, parsize;
   int uargc, uenvc;
 
   chDbgCheck(MEM_IS_ALIGNED(up->base, PORT_STACK_ALIGN));
 
   /* Setting up an initial stack for the sandbox.*/
   usp = up->base + up->size;
+
+  /* Allocating space for the system block, it is the topmost item.*/
+  usp = (void *)MEM_ALIGN_PREV((uint8_t *)usp - sizeof (sb_sysblock_t),
+                               SB_SYSBLOCK_ALIGN);
+  sysp = (sb_sysblock_t *)usp;
+  sysize = (size_t)((up->base + up->size) - (uint8_t *)usp);
 
   /* Allocating space for environment variables.*/
   envsize = sb_strv_getsize(envp, &uenvc);
@@ -372,17 +391,22 @@ static size_t sb_init_environment(sb_class_t *sbp, const memory_area_t *up,
   PUSHSPACE(usp, parsize);
 
   /* Total pushed data size.*/
-  totsize = envsize + argsize + parsize;
+  totsize = sysize + envsize + argsize + parsize;
 
   /* Checking stack allocation.*/
-  if (!chMemIsSpaceWithinX(up, usp, envsize + argsize + parsize)) {
+  if (!chMemIsSpaceWithinX(up, usp, totsize)) {
     return (size_t)0;
   }
+
+  /* Initializing the system block, VRQs are initially disabled.*/
+  memset((void *)sysp, 0, sizeof (sb_sysblock_t));
+  sysp->vrq_isr = SB_VRQ_ISR_DISABLED;
+  sbp->sysblk   = sysp;
 
   /* Initializing stack.*/
   sb_strv_copy(envp, uenvp, uenvc);
   sb_strv_copy(argv, uargv, uargc);
-  *((uint32_t *)usp + 3) = (uint32_t)0x55555555;
+  *((uint32_t *)usp + 3) = (uint32_t)sysp;
   *((uint32_t *)usp + 2) = (uint32_t)uenvp;
   *((uint32_t *)usp + 1) = (uint32_t)uargv;
   *((uint32_t *)usp + 0) = (uint32_t)uargc;
@@ -431,6 +455,16 @@ static bool sb_start_begin(sb_class_t *sbp) {
   started = sbp->state == SB_STATE_STOPPED;
   if (started) {
     sbp->state = SB_STATE_STARTING;
+
+    /* New PID for this execution, positive, restarting from one after
+       the largest value.*/
+    if (sb.last_pid < (sb_pid_t)INT32_MAX) {
+      sb.last_pid++;
+    }
+    else {
+      sb.last_pid = (sb_pid_t)1;
+    }
+    sbp->pid = sb.last_pid;
   }
   chSysUnlock();
 
@@ -448,6 +482,8 @@ static void sb_start_failed(sb_class_t *sbp) {
   chSysLock();
   chDbgAssert(sbp->state == SB_STATE_STARTING, "invalid lifecycle state");
   sbp->state = SB_STATE_STOPPED;
+  sbp->pid = (sb_pid_t)0;
+  sbp->sysblk = NULL;
   chSysUnlock();
 }
 
@@ -460,16 +496,17 @@ static thread_t *sb_start_unprivileged(sb_class_t *sbp,
 
 #if SB_CFG_ENABLE_VRQ == TRUE
   /* Clearing VRQ-related information that could be leftovers of previous
-     sandbox executions.*/
+     sandbox executions, the VRQ status and masks are in the system block
+     initialized with the environment.*/
   memset((void *)&sbp->vrq, 0, sizeof sbp->vrq);
-  sbp->vrq.isr = SB_VRQ_ISR_DISABLED;
 #endif
 
   /* Creating a thread on the unprivileged handler.*/
   thread_descriptor_t td = {
     .name       = name,
     .wbase      = stkbase,
-    .wend       = stkbase + (SB_CFG_PRIVILEGED_STACK_SIZE / sizeof (stkline_t)),
+    .wend       = stkbase + (SB_CFG_PRIVILEGED_STACK_SIZE /
+                             sizeof (stkline_t)),
     .prio       = prio,
     .funcp      = sb_unprivileged_trampoline,
     .arg        = NULL,
@@ -602,6 +639,12 @@ void sbObjectInit(sb_class_t *sbp) {
 
   memset((void *)sbp, 0, sizeof (sb_class_t));
   sbp->state = SB_STATE_STOPPED;
+#if CH_CFG_USE_EVENTS == TRUE
+  chEvtObjectInit(&sbp->base.es);
+#endif
+#if SB_CFG_ENABLE_VFS == TRUE
+  (void)vfsioObjectInit(&sbp->io.context, sbp->io.descriptors, SB_CFG_FD_NUM);
+#endif
 
   /* Marking the thread as terminated in order to make sbIsThreadRunningX()
      behave correctly.*/
@@ -654,9 +697,12 @@ bool sbFinalize(sb_class_t *sbp) {
      dynamic sandbox memory, so a new start cannot race with disposal.*/
   chThdRelease(&sbp->thread);
 
+  /* The system block is in the released sandbox memory.*/
   chSysLock();
   chDbgAssert(sbp->state == SB_STATE_STOPPING, "invalid lifecycle state");
   sbp->state = SB_STATE_STOPPED;
+  sbp->pid = (sb_pid_t)0;
+  sbp->sysblk = NULL;
   chSysUnlock();
 
   return true;
@@ -673,7 +719,8 @@ bool sbFinalize(sb_class_t *sbp) {
  * @param[in] prio      sandbox thread priority
  * @param[in] stkbase   base of the privileged stack area, the size is assumed
  *                      to be @p SB_CFG_PRIVILEGED_STACK_SIZE
- * @param[in] argv      array of parameters for the sandbox
+ * @param[in] argv      array of parameters for the sandbox or @p NULL, the
+ *                      first parameter is also the sandbox thread name
  * @param[in] envp      array of environment variables for the sandbox
  * @return              The thread pointer.
  * @retval NULL         if the sandbox thread creation failed.
@@ -717,7 +764,8 @@ thread_t *sbStart(sb_class_t *sbp, tprio_t prio, stkline_t *stkbase,
   sbp->is_dynamic = false;
 
   /* Everything OK, starting the unprivileged thread inside the sandbox.*/
-  utp = sb_start_unprivileged(sbp, argv[0], prio, stkbase, sbhp->hdr_entry);
+  utp = sb_start_unprivileged(sbp, (argv != NULL) ? argv[0] : NULL, prio,
+                              stkbase, sbhp->hdr_entry);
   if (utp == NULL) {
     goto failed;
   }
@@ -729,12 +777,62 @@ failed:
   return NULL;
 }
 
+/**
+ * @brief   Locates a discoverable sandbox region with given attributes.
+ * @details The first region marked with @p SB_REG_ATTR_DISCOVERABLE and
+ *          matching the specified attributes filter is returned. Region
+ *          zero is excluded because it is reserved for the main code and
+ *          data.
+ *          The loader uses it with the filter selecting non-cacheable
+ *          regions as destination of the coherent data section, other
+ *          kinds of discoverable regions can be defined in the future.
+ * @note    The discoverable attribute is deliberately explicit, regions
+ *          mapped by other features are never considered regardless of
+ *          their attributes.
+ * @note    When MPU regions switching is in use only the regions reaching
+ *          the guest MPU table are eligible, a region configured beyond
+ *          @p PORT_SWITCHED_REGIONS_NUMBER would not be accessible by the
+ *          sandbox code.
+ *
+ * @param[in] sbp       pointer to a @p sb_class_t structure
+ * @param[in] mask      mask of the relevant attributes bits
+ * @param[in] attr      expected value of the masked attributes bits
+ * @return              Pointer to the discoverable region.
+ * @retval NULL         if no matching discoverable region is configured.
+ *
+ * @api
+ */
+const sb_memory_region_t *sbGetDiscoverableRegion(sb_class_t *sbp,
+                                                  uint32_t mask,
+                                                  uint32_t attr) {
+  const sb_memory_region_t *rp = &sbp->regions[1];
+#if PORT_SWITCHED_REGIONS_NUMBER > 0
+  const sb_memory_region_t *endp = &sbp->regions[PORT_SWITCHED_REGIONS_NUMBER];
+#else
+  const sb_memory_region_t *endp = &sbp->regions[SB_CFG_NUM_REGIONS];
+#endif
+
+  while (rp < endp) {
+    if (!sb_reg_is_unused(rp) && sb_reg_is_discoverable(rp) &&
+        ((rp->attributes & mask) == attr)) {
+      return rp;
+    }
+    rp++;
+  }
+
+  return NULL;
+}
+
 #if (SB_CFG_ENABLE_VFS == TRUE) || defined(__DOXYGEN__)
 /**
  * @brief   Execute an elf file within a sandbox.
  * @note    The file is loaded into region zero of the sandbox which is
  *          assumed to be used for both code and data, extra regions are
- *          not touched by this function.
+ *          not touched by this function except for the coherent data
+ *          section, if the image contains one then it is mapped onto the
+ *          discoverable non-cacheable region, see
+ *          @p sbGetDiscoverableRegion(). An error is returned if no such
+ *          region is configured or the region is too small.
  * @note    The size of the privileged stack is assumed to be always
  *          @p SB_CFG_PRIVILEGED_STACK_SIZE.
  *
@@ -742,7 +840,8 @@ failed:
  * @param[in] prio      sandbox thread priority
  * @param[in] stkbase   base of the privileged stack for the sandbox
  * @param[in] path      file to be executed
- * @param[in] argv      arguments to be passed to the sandbox
+ * @param[in] argv      arguments to be passed to the sandbox or @p NULL, the
+ *                      first argument is also the sandbox thread name
  * @param[in] envp      environment variables to be passed to the sandbox
  * @return              The operation result.
  * @retval CH_RET_EBUSY if the sandbox is not stopped
@@ -755,6 +854,7 @@ msg_t sbExecStatic(sb_class_t *sbp, tprio_t prio,
                    const char *argv[], const char *envp[]) {
   memory_area_t ma;
   const sb_header_t *sbhp;
+  const sb_memory_region_t *ncrp;
   size_t totsize;
   msg_t ret;
 
@@ -781,8 +881,12 @@ msg_t sbExecStatic(sb_class_t *sbp, tprio_t prio,
      elf file to overwrite the environment data.*/
   ma.size -= totsize;
 
+  /* Locating an optional region for coherent data, it is required if the
+     image contains a coherent data section.*/
+  ncrp = sbGetDiscoverableRegion(sbp, SB_REG_ATTR_CACHEABLE, 0U);
+
   /* Loading sandbox code into the specified memory area.*/
-  ret = sbElfLoadFile(sbGetRoot(sbp), path, &ma);
+  ret = sbElfLoadFile(sbGetRoot(sbp), path, &ma, ncrp);
   if (CH_RET_IS_ERROR(ret)) {
     goto failed;
   }
@@ -806,7 +910,8 @@ msg_t sbExecStatic(sb_class_t *sbp, tprio_t prio,
   sbp->is_dynamic = false;
 
   /* Everything OK, starting the unprivileged thread inside the sandbox.*/
-  if (sb_start_unprivileged(sbp, argv[0], prio, stkbase, sbhp->hdr_entry) == NULL) {
+  if (sb_start_unprivileged(sbp, (argv != NULL) ? argv[0] : NULL,
+                            prio, stkbase, sbhp->hdr_entry) == NULL) {
     ret = CH_RET_ENOMEM;
     goto failed;
   }
@@ -818,15 +923,21 @@ failed:
   return ret;
 }
 
-#if (PORT_SWITCHED_REGIONS_NUMBER > 0) && (CH_CFG_USE_HEAP == TRUE) || defined(__DOXYGEN__)
+#if ((PORT_SWITCHED_REGIONS_NUMBER > 0) && (CH_CFG_USE_HEAP == TRUE)) ||    \
+    defined(__DOXYGEN__)
 /**
  * @brief   Execute an elf file within a dynamic sandbox.
+ * @note    If the image contains a coherent data section then it is mapped
+ *          onto the discoverable non-cacheable region, see
+ *          @p sbGetDiscoverableRegion(). An error is returned if no such
+ *          region is configured or the region is too small.
  *
  * @param[in] sbp       pointer to a @p sb_class_t structure
  * @param[in] prio      sandbox thread priority
  * @param[in] heapsize  extra heap space for the launched application
  * @param[in] path      file to be executed
- * @param[in] argv      arguments to be passed to the sandbox
+ * @param[in] argv      arguments to be passed to the sandbox or @p NULL, the
+ *                      first argument is also the sandbox thread name
  * @param[in] envp      environment variables to be passed to the sandbox
  * @return              The operation result.
  * @retval CH_RET_EBUSY if the sandbox is not stopped
@@ -839,9 +950,10 @@ msg_t sbExecDynamic(sb_class_t *sbp, tprio_t prio, size_t heapsize,
   memory_area_t *umap;
   memory_area_t elfma;
   const sb_header_t *sbhp;
+  const sb_memory_region_t *ncrp;
   vfs_file_node_c *fnp;
   stkline_t *stkbase;
-  size_t size, basealign;
+  size_t size, ncsize, basealign;
   msg_t ret;
 
   if (!sb_start_begin(sbp)) {
@@ -861,13 +973,28 @@ msg_t sbExecDynamic(sb_class_t *sbp, tprio_t prio, size_t heapsize,
   }
 
   /* Calculating bare-minimum space required by the elf file.*/
-  ret = sbElfGetAllocation(fnp, &umap->size);
+  ret = sbElfGetAllocation(fnp, &umap->size, &ncsize);
   if (CH_RET_IS_ERROR(ret)) {
     goto skip1;
   }
 
+  /* If the image contains a coherent data section then a suitable region
+     must have been configured and be large enough.*/
+  ncrp = NULL;
+  if (ncsize > (size_t)0) {
+    ncrp = sbGetDiscoverableRegion(sbp, SB_REG_ATTR_CACHEABLE, 0U);
+    if ((ncrp == NULL) || (ncsize > ncrp->area.size)) {
+      ret = CH_RET_ENOMEM;
+      goto skip1;
+    }
+  }
+
   /* Adding the specified extra heap space.*/
   umap->size += heapsize;
+
+  /* Adding space for the system block, the area top is aligned to at
+     least SB_SYSBLOCK_ALIGN by the MPU alignment below.*/
+  umap->size += MEM_ALIGN_NEXT(sizeof (sb_sysblock_t), SB_SYSBLOCK_ALIGN);
 
   /* Adding space for arguments, environment variables and parameters.*/
   size = sb_strv_getsize(envp, NULL) +   /* Space for environment.   */
@@ -888,7 +1015,8 @@ msg_t sbExecDynamic(sb_class_t *sbp, tprio_t prio, size_t heapsize,
   }
 
   /* Allocating an area for the privileged stack.*/
-  stkbase = chHeapAllocAligned(NULL, SB_CFG_PRIVILEGED_STACK_SIZE, PORT_STACK_ALIGN);
+  stkbase = chHeapAllocAligned(NULL, SB_CFG_PRIVILEGED_STACK_SIZE,
+                               PORT_STACK_ALIGN);
   if (stkbase == NULL) {
     ret = CH_RET_ENOMEM;
     goto skip2;
@@ -907,7 +1035,7 @@ msg_t sbExecDynamic(sb_class_t *sbp, tprio_t prio, size_t heapsize,
   elfma.size -= size;
 
   /* Loading sandbox code into the specified memory area.*/
-  ret = sbElfLoad(fnp, &elfma);
+  ret = sbElfLoad(fnp, &elfma, ncrp);
   if (CH_RET_IS_ERROR(ret)) {
     goto skip3;
   }
@@ -932,13 +1060,14 @@ msg_t sbExecDynamic(sb_class_t *sbp, tprio_t prio, size_t heapsize,
   sbp->regions[0].attributes = SB_REG_IS_CODE_AND_DATA;
 
   /* Everything OK, starting the unprivileged thread inside the sandbox.*/
-  if (sb_start_unprivileged(sbp, argv[0], prio, stkbase, sbhp->hdr_entry) == NULL) {
+  if (sb_start_unprivileged(sbp, (argv != NULL) ? argv[0] : NULL,
+                            prio, stkbase, sbhp->hdr_entry) == NULL) {
     ret = CH_RET_ENOMEM;
     goto skip3;
   }
 
   /* File closed.*/
-  vfsClose((vfs_node_c *)fnp);
+  vfsNodeClose(fnp);
 
   return CH_RET_SUCCESS;
 
@@ -948,7 +1077,7 @@ skip3:
 skip2:
   chHeapFree(umap->base);
 skip1:
-  vfsClose((vfs_node_c *)fnp);
+  vfsNodeClose(fnp);
 failed:
   sb_start_failed(sbp);
   return ret;

@@ -274,8 +274,9 @@ void Reset_Handler(void) {
     "movt    r0, #0xA111               \n"
     "str     r1, [r0]                  \n"
     "dsb                               \n"
-    "movw    sp, #0x7FC0               \n"  /* Temporary stack, TCM top  */
-    "movt    sp, #0x0000               \n"
+    "movw    r0, #0x7FC0               \n"  /* Temporary stack, TCM top  */
+    "movt    r0, #0x0000               \n"
+    "mov     sp, r0                    \n"
     "bl      tcm_early_init            \n"
     "movw    r0, #:lower16:ddr_reset   \n"
     "movt    r0, #:upper16:ddr_reset   \n"
@@ -446,4 +447,22 @@ bool board_spi0_pinmux(unsigned channel) {
             AM67_PIN_MODE(cs_mode) | AM67_PIN_PULL_DISABLE);
 
   return true;
+}
+
+/*
+ * Routes the MCU_I2C0 SCL/SDA pads to the I2C controller.
+ *
+ * The receiver is enabled on both pads, the controller reads the bus back
+ * for acknowledge and clock stretching. The internal pull-ups are enabled
+ * too, matching the Linux device tree (PIN_INPUT_PULLUP), so the bus idles
+ * high with nothing wired to the header.
+ */
+void board_i2c0_pinmux(void) {
+
+  am67_mcu_padcfg_unlock();
+
+  am67_mcu_pad_config(AM67_PAD_I2C0_SCL,
+            AM67_PIN_MODE(0) | AM67_PIN_INPUT_ENABLE | AM67_PIN_PULLUP);
+  am67_mcu_pad_config(AM67_PAD_I2C0_SDA,
+            AM67_PIN_MODE(0) | AM67_PIN_INPUT_ENABLE | AM67_PIN_PULLUP);
 }

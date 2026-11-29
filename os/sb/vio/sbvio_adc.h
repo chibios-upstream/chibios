@@ -17,7 +17,7 @@
 */
 
 /**
- * @file    sb/vhal/sbvio_adc.h
+ * @file    sb/vio/sbvio_adc.h
  * @brief   ARM SandBox host Virtual ADC macros and structures.
  *
  * @addtogroup ARM_SANDBOX_HOST_VIO_ADC
@@ -36,16 +36,6 @@
 /*===========================================================================*/
 /* Module constants.                                                         */
 /*===========================================================================*/
-
-/**
- * @brief   Fast API handler for VIO ADC driver.
- */
-#define SB_SVC100_HANDLER       sb_fastc_vio_adc
-
-/**
- * @brief   API handler for VIO ADC driver.
- */
-#define SB_SVC228_HANDLER       sb_sysc_vio_adc
 
 /*===========================================================================*/
 /* Module data structures and types.                                         */

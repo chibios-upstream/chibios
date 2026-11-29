@@ -17,7 +17,7 @@
 */
 
 /**
- * @file    sb/vhal/sbvio_eth.h
+ * @file    sb/vio/sbvio_eth.h
  * @brief   ARM SandBox host Virtual ETH macros and structures.
  *
  * @addtogroup ARM_SANDBOX_HOST_VIO_ETH
@@ -37,23 +37,6 @@
 /* Module constants.                                                         */
 /*===========================================================================*/
 
-/**
- * @brief   Fast API handler for VIO ETH driver.
- */
-#define SB_SVC99_HANDLER        sb_fastc_vio_eth
-
-/**
- * @brief   API handler for VIO ETH driver.
- */
-#define SB_SVC227_HANDLER       sb_sysc_vio_eth
-
-/**
- * @name    VIO ETH configuration flags
- * @{
- */
-#define VIO_ETH_CFGF_MAC_ADDRESS   (1U << 0)
-/** @} */
-
 /*===========================================================================*/
 /* Module pre-compile time settings.                                         */
 /*===========================================================================*/
@@ -65,15 +48,6 @@
 /*===========================================================================*/
 /* Module data structures and types.                                         */
 /*===========================================================================*/
-
-/**
- * @brief   Type of a VIO ETH configuration representation.
- */
-typedef struct vio_eth_config {
-  uint32_t          flags;
-  uint8_t           mac_address[6];
-  uint8_t           reserved[2];
-} vio_eth_config_t;
 
 /**
  * @brief   Type of a VIO ETH unit representation.

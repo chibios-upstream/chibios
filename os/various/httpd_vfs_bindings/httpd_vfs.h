@@ -38,6 +38,10 @@
 #error "LWIP_HTTPD_DYNAMIC_HEADERS not defined"
 #endif
 
+#if !defined(LWIP_HTTPD_FILE_EXTENSION)
+#error "LWIP_HTTPD_FILE_EXTENSION not defined"
+#endif
+
 #if !LWIP_HTTPD_CUSTOM_FILES
 #error "LWIP_HTTPD_CUSTOM_FILES not enabled"
 #endif
@@ -48,6 +52,10 @@
 
 #if !LWIP_HTTPD_DYNAMIC_HEADERS
 #error "LWIP_HTTPD_DYNAMIC_HEADERS not enabled"
+#endif
+
+#if !LWIP_HTTPD_FILE_EXTENSION
+#error "LWIP_HTTPD_FILE_EXTENSION not enabled"
 #endif
 
 /**
@@ -62,7 +70,12 @@ extern "C" {
 #endif
   /**
    * @brief   Initializes the HTTPD custom-file bindings.
-   * @pre     The file system must remain valid while HTTPD is running.
+   * @details Each open HTTP file owns a node reference through reads and
+   *          waits. HTTPD must serialize operations on that file, including
+   *          close. Separate files follow the backend concurrency contract.
+   * @pre     Initialize before HTTPD starts and do not change the binding
+   *          while requests are active. The file system must remain valid
+   *          until HTTPD stops and all file nodes have been disposed.
    *
    * @param[in] fsp       file system used for HTTP content
    *

@@ -43,9 +43,11 @@ jobs:
           HEAD_SHA="${{ github.sha }}"
           BASE_SHA="$(git rev-parse "${HEAD_SHA}^1")"
 
-          # Externally provided sources retain their upstream formatting.
+          # Externally provided sources retain their upstream formatting, the
+          # RT-ARMCM4-USELIB header is preprocessor output of RT-ARMCM4-MAKELIB.
           mapfile -t CHANGED < <(git diff --name-only "$BASE_SHA" "$HEAD_SHA" -- \
-                                  '*.c' '*.h' ':(exclude)os/common/ext/**')
+                                  '*.c' '*.h' ':(exclude)os/common/ext/**' \
+                                  ':(exclude)demos/various/RT-ARMCM4-USELIB/rt/ch.h')
 
           if [ "${#CHANGED[@]}" -eq 0 ]; then
             echo "No changed .c/.h files in this pull request."
@@ -150,9 +152,121 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y make gcc-arm-none-eabi
 
+      - name: Check RT registry descriptors
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The native case of the check needs the host gcc and binutils.
+          sudo apt-get install -y gcc binutils
+          # Builds in a temporary directory removed on exit.
+          python3 test/rt-ports/testbuild/check_registry.py
+
       - name: Build and clean ARMv7-M smoke target
         shell: bash
         run: |
           set -euo pipefail
           make -C test/rt-ports/testbuild -f make/ARMv7-M.make all
           make -C test/rt-ports/testbuild -f make/ARMv7-M.make clean
+
+      - name: Build and clean ARMv6-M smoke targets
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Both switch methods, the setting must also reach the assembler.
+          psv="-DSTM32G0B1xx -DCH_CFG_USE_TM=FALSE -DCORTEX_ALTERNATE_SWITCH=TRUE"
+          for m in ARMv6-M ARMv6-M-ALT; do
+            make -C test/rt-ports/testbuild -f "make/$m.make" all
+            make -C test/rt-ports/testbuild -f "make/$m.make" clean
+            for t in all clean; do
+              make -C test/rt-ports/testbuild -f "make/$m.make" \
+                UDEFS="$psv" UADEFS="$psv" \
+                BUILDDIR="./build/$m-pendsv" DEPDIR="./.dep/$m-pendsv" $t
+            done
+          done
+
+      - name: Build and clean NIL alternate-port fixtures
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Compile and link only, with -Werror.
+          for d in v6_alt v7_alt v8_alt; do
+            make -C "test/nil/testbuild/$d" all
+            make -C "test/nil/testbuild/$d" clean
+          done
+          # ARMv6-M-ALT with the PendSV switch method.
+          psv="-DCORTEX_ALTERNATE_SWITCH=TRUE"
+          for t in all clean; do
+            make -C test/nil/testbuild/v6_alt USE_COPT="$psv" \
+              UADEFS="-DSTM32G0B1xx $psv" $t
+          done
+
+      - name: Assemble the ARMv6-M ports with clang
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Clang's integrated assembler, as used by the ARMCMx LLVM build
+          # rules, must accept the port assembly and the vector tables.
+          sudo apt-get install -y clang
+          cd test/rt-ports/testbuild
+          inc="-I./cfg -I../../../os/license -I../../../os/rt/include \
+               -I../../../os/oslib/include -I../../../os/common/portability/GCC \
+               -I../../../os/common/ports/ARM-common/include \
+               -I../../../os/common/startup/ARMCMx/compilers/GCC \
+               -I../../../os/common/startup/ARMCMx/devices/STM32G0xx \
+               -I../../../os/common/ext/ARM/CMSIS/Core/Include \
+               -I../../../os/common/ext/ST/STM32G0xx"
+          for sw in FALSE TRUE; do
+            defs="-DSTM32G0B1xx -DCH_CFG_USE_TM=FALSE -DCORTEX_USE_FPU=FALSE \
+                  -DCORTEX_ALTERNATE_SWITCH=$sw"
+            # Also with the SMP and debug branches of the port assembly.
+            for p in ARMv6-M ARMv6-M-ALT; do
+              for x in "" "-DCH_CFG_SMP_MODE=TRUE \
+                          -DCH_DBG_SYSTEM_STATE_CHECK=TRUE \
+                          -DCH_DBG_STATISTICS=TRUE"; do
+                clang --target=arm-none-eabi -mcpu=cortex-m0 -mthumb \
+                  -Werror -Wa,--fatal-warnings -c $defs $x $inc \
+                  -I../../../os/common/ports/$p \
+                  ../../../os/common/ports/$p/compilers/GCC/chcoreasm.S \
+                  -o /dev/null
+              done
+            done
+            for v in vectors vectors_alt; do
+              clang --target=arm-none-eabi -mcpu=cortex-m0 -mthumb \
+                -Werror -Wa,--fatal-warnings -c $defs $inc \
+                ../../../os/common/startup/ARMCMx/compilers/GCC/$v.S \
+                -o /dev/null
+            done
+          done
+
+  doxygen-check:
+    name: Doxygen documentation sets
+    runs-on: ubuntu-latest
+
+    env:
+      DOXYGEN_VERSION: 1.14.0
+      DOXYGEN_SHA256: e5d6ae24d0bf3f0cdc4d8f146726b89ca323922f19441af99b1872d503665ad6
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Doxygen
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Pinned release, the warnings depend on the Doxygen version.
+          tag="Release_${DOXYGEN_VERSION//./_}"
+          tgz="doxygen-${DOXYGEN_VERSION}.linux.bin.tar.gz"
+          curl -sSL -o "$RUNNER_TEMP/$tgz" \
+            "https://github.com/doxygen/doxygen/releases/download/$tag/$tgz"
+          echo "$DOXYGEN_SHA256  $RUNNER_TEMP/$tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$tgz" -C "$RUNNER_TEMP"
+          echo "DOXYGEN=$RUNNER_TEMP/doxygen-${DOXYGEN_VERSION}/bin/doxygen" >> "$GITHUB_ENV"
+
+      - name: Check groups and warnings
+        shell: bash
+        run: |
+          set -euo pipefail
+          # All doc/build/*/Doxyfile_html sets, XML output in a temporary
+          # directory: groups without a parent and Doxygen warnings fail.
+          python3 tools/doxygen/doxcheck.py

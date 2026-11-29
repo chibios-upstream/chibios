@@ -36,6 +36,7 @@
 #include "chlicense.h"
 #include "chconf.h"
 #include "chcore.h"
+#include "sbsysc.h"
 
 #if !defined(__DOXYGEN__)
 
@@ -72,6 +73,8 @@ __port_switch:
                 push    {r4, r5, r6, r7, r8, r9, r10, r11, lr}
 #if CORTEX_USE_FPU
                 /* Saving FPU context.*/
+                vmrs    r2, FPSCR
+                push    {r2}
                 vpush   {s16-s31}
 #endif
 
@@ -84,6 +87,8 @@ __port_switch:
 #if CORTEX_USE_FPU
                 /* Restoring FPU context.*/
                 vpop    {s16-s31}
+                pop     {r2}
+                vmsr    FPSCR, r2
 #endif
                 pop     {r4, r5, r6, r7, r8, r9, r10, r11, pc}
 
@@ -105,7 +110,7 @@ __port_thread_start:
                 bl      __stats_stop_measure_crit_thd
 #endif
                 /* VRQs enabled.*/
-                svc     #125                /* SB_FASTC_VRQ_ENABLE */
+                svc     #SB_FASTC_VRQ_ENABLE
 
                 mov     r0, r5
                 blx     r4

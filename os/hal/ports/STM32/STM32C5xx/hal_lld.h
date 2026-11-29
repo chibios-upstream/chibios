@@ -121,6 +121,9 @@
 #include "stm32_clock_usage.h"
 #include "clocktree.h"
 
+/* ICache handler.*/
+#include "stm32_icache.inc"
+
 /* Clock compatibility aliases used by STM32 LLD drivers.*/
 #define STM32_SYSCLK                        STM32_SYSCLK_CLOCK
 #define STM32_HCLK                          STM32_HCLK_CLOCK
@@ -206,7 +209,7 @@ extern const halclkcfg_t hal_clkcfg_reset;
 extern const halclkcfg_t hal_clkcfg_default;
 
 #if HAL_USE_ADC || HAL_USE_DAC || HAL_USE_I2C || HAL_USE_SPI ||             \
-    defined(__DOXYGEN__)
+    HAL_USE_UART || defined(__DOXYGEN__)
 #include "stm32_dma3.h"
 #endif
 

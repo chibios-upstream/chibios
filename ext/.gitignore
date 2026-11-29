@@ -1,6 +1,10 @@
+FreeRTOS-Kernel/
 fatfs/
 littlefs/
 lwip/
 wolfssl/
 pico-sdk*/
 *.zip
+zephyr/
+zephyr-venv/
+threadx/

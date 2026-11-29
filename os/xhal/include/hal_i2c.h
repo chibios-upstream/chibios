@@ -201,6 +201,10 @@ typedef struct hal_i2c_config I2CConfig;
 /* Inclusion of LLD header.*/
 #include "hal_i2c_lld.h"
 
+#if !defined(I2C_LLD_SUPPORTS_STOP_DETECTION)
+#error "I2C_LLD_SUPPORTS_STOP_DETECTION not defined in I2C LLD driver"
+#endif
+
 /**
  * @brief       Driver configuration structure.
  */
@@ -290,11 +294,7 @@ struct hal_i2c_driver {
 #endif /* HAL_USE_MUTUAL_EXCLUSION == TRUE */
 #if (HAL_USE_REGISTRY == TRUE) || defined (__DOXYGEN__)
   /**
-   * @brief       Driver identifier.
-   */
-  unsigned int              id;
-  /**
-   * @brief       Driver name.
+   * @brief       Driver name, @p NULL if not registered.
    */
   const char                *name;
   /**
@@ -459,6 +459,9 @@ static inline void __i2c_wakeup_isr(void *ip, msg_t msg) {
 
 /**
  * @brief       Signals I2C transfer completion.
+ * @note        Low level drivers defining @p I2C_LLD_SUPPORTS_STOP_DETECTION
+ *              as @p TRUE invoke it only once the closing STOP of the transfer
+ *              has completed and the bus is free.
  *
  * @param[in,out] ip            Pointer to a @p hal_i2c_driver_c instance.
  *
@@ -473,6 +476,9 @@ static inline void __i2c_complete_isr(void *ip) {
 
 /**
  * @brief       Signals I2C transfer error.
+ * @note        Low level drivers defining @p I2C_LLD_SUPPORTS_STOP_DETECTION
+ *              as @p TRUE invoke it only once the closing STOP of the transfer
+ *              has completed and the bus is free.
  *
  * @param[in,out] ip            Pointer to a @p hal_i2c_driver_c instance.
  *

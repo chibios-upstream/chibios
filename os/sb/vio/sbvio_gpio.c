@@ -17,7 +17,7 @@
 */
 
 /**
- * @file    sb/vhal/sbvio_gpio.c
+ * @file    sb/vio/sbvio_gpio.c
  * @brief   ARM SandBox host Virtual GPIO code.
  *
  * @addtogroup ARM_SANDBOX_HOST_VIO_GPIO
@@ -82,19 +82,22 @@ void sb_fastc_vio_gpio(sb_class_t *sbp, struct port_extctx *ectxp) {
     case SB_VGPIO_SET:
       if ((unitp->permissions & VIO_GPIO_PERM_WRITE) != 0U) {
         uint32_t val = palReadGroup(unitp->port, unitp->mask, unitp->offset);
-        palWriteGroup(unitp->port, unitp->mask, unitp->offset, ectxp->r1 | val);
+        palWriteGroup(unitp->port, unitp->mask, unitp->offset,
+                      ectxp->r1 | val);
       }
       break;
     case SB_VGPIO_CLEAR:
       if ((unitp->permissions & VIO_GPIO_PERM_WRITE) != 0U) {
         uint32_t val = palReadGroup(unitp->port, unitp->mask, unitp->offset);
-        palWriteGroup(unitp->port, unitp->mask, unitp->offset, val & ~ectxp->r1);
+        palWriteGroup(unitp->port, unitp->mask, unitp->offset,
+                      val & ~ectxp->r1);
       }
       break;
     case SB_VGPIO_TOGGLE:
       if ((unitp->permissions & VIO_GPIO_PERM_WRITE) != 0U) {
         uint32_t val = palReadGroup(unitp->port, unitp->mask, unitp->offset);
-        palWriteGroup(unitp->port, unitp->mask, unitp->offset, ectxp->r1 ^ val);
+        palWriteGroup(unitp->port, unitp->mask, unitp->offset,
+                      ectxp->r1 ^ val);
       }
       break;
     case SB_VGPIO_READLATCH:
@@ -123,6 +126,9 @@ void sb_fastc_vio_gpio(sb_class_t *sbp, struct port_extctx *ectxp) {
     }
   }
 }
+
+/* Handlers bound to their codes.*/
+SB_SVC_HANDLER(SB_FASTC_VIO_VGPIO, sb_fastc_vio_gpio);
 
 #endif /* VIO_CFG_ENABLE_GPIO == TRUE */
 

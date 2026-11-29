@@ -31,25 +31,6 @@
 /* Module constants.                                                         */
 /*===========================================================================*/
 
-/**
- * @name    Standard API handlers
- * @{
- */
-#define SB_SVC1_HANDLER         sb_fastc_get_systime
-#define SB_SVC2_HANDLER         sb_fastc_get_frequency
-#define SB_SVC3_HANDLER         sb_fastc_broadcast_flags
-
-#define SB_SVC129_HANDLER       sb_sysc_exit
-#define SB_SVC130_HANDLER       sb_sysc_sleep
-#define SB_SVC131_HANDLER       sb_sysc_sleep_until_windowed
-#define SB_SVC132_HANDLER       sb_sysc_wait_message
-#define SB_SVC133_HANDLER       sb_sysc_reply_message
-#define SB_SVC134_HANDLER       sb_sysc_wait_one_timeout
-#define SB_SVC135_HANDLER       sb_sysc_wait_any_timeout
-#define SB_SVC136_HANDLER       sb_sysc_wait_all_timeout
-#define SB_SVC138_HANDLER       sb_sysc_loadelf
-/** @} */
-
 /*===========================================================================*/
 /* Module pre-compile time settings.                                         */
 /*===========================================================================*/
@@ -96,12 +77,16 @@ struct sb_apiblock {
 #ifdef __cplusplus
 extern "C" {
 #endif
+  void sb_fastc_nop(sb_class_t *sbp, struct port_extctx *ectxp);
   void sb_fastc_get_systime(sb_class_t *sbp, struct port_extctx *ectxp);
   void sb_fastc_get_frequency(sb_class_t *sbp, struct port_extctx *ectxp);
+  void sb_fastc_get_pid(sb_class_t *sbp, struct port_extctx *ectxp);
   void sb_fastc_broadcast_flags(sb_class_t *sbp, struct port_extctx *ectxp);
+  void sb_sysc_nop(sb_class_t *sbp, struct port_extctx *ectxp);
   void sb_sysc_exit(sb_class_t *sbp, struct port_extctx *ectxp);
   void sb_sysc_sleep(sb_class_t *sbp, struct port_extctx *ectxp);
-  void sb_sysc_sleep_until_windowed(sb_class_t *sbp, struct port_extctx *ectxp);
+  void sb_sysc_sleep_until_windowed(sb_class_t *sbp,
+                                    struct port_extctx *ectxp);
   void sb_sysc_wait_message(sb_class_t *sbp, struct port_extctx *ectxp);
   void sb_sysc_reply_message(sb_class_t *sbp, struct port_extctx *ectxp);
   void sb_sysc_wait_one_timeout(sb_class_t *sbp, struct port_extctx *ectxp);

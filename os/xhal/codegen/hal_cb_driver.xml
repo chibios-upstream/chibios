@@ -48,6 +48,53 @@ do {
   }
 } while (false)]]></implementation>
         </macro>
+        <macro name="__cbdrv_invoke_cb_i">
+          <brief>Callback invocation, lock held.</brief>
+          <note>Invoked from ISR context with the system lock held, the lock is
+          released during the callback execution. The callback pointer is
+          sampled under the lock, a concurrent change from another core does
+          not affect the invocation.</note>
+          <param name="self" dir="both">Pointer to driver instance.</param>
+          <notapi />
+          <implementation><![CDATA[
+do {
+  drv_cb_t cbdrv_cb = (self)->cb;
+  if (cbdrv_cb != NULL) {
+    chSysUnlockFromISR();
+    cbdrv_cb(self);
+    chSysLockFromISR();
+  }
+} while (false)]]></implementation>
+        </macro>
+        <macro name="__cbdrv_invoke_cb_with_transition_i">
+          <brief>Callback invocation with state transitions management, lock held.</brief>
+          <note>Invoked from ISR context with the system lock held, the lock is
+          released during the callback execution. The callback pointer is
+          sampled under the lock, a concurrent change from another core does
+          not affect the invocation. The final transition only happens if the
+          state is still @p cbstate, a state change made by another context
+          during the callback is kept.</note>
+          <param name="self" dir="both">Pointer to driver instance.</param>
+          <param name="cbstate" dir="in">Driver state during callback execution.</param>
+          <param name="endstate" dir="in">Driver state after callback return.</param>
+          <notapi />
+          <implementation><![CDATA[
+do {
+  drv_cb_t cbdrv_cb = (self)->cb;
+  if (cbdrv_cb != NULL) {
+    (self)->state = (cbstate);
+    chSysUnlockFromISR();
+    cbdrv_cb(self);
+    chSysLockFromISR();
+    if ((self)->state == (cbstate)) {
+      (self)->state = (endstate);
+    }
+  }
+  else {
+    (self)->state = (endstate);
+  }
+} while (false)]]></implementation>
+        </macro>
         <macro name="__cbdrv_invoke_half_cb">
           <brief>Callback invocation with @p HAL_DRV_STATE_HALF transient state.</brief>
           <note>After invoking the callback the driver is returned to the
@@ -84,13 +131,13 @@ __cbdrv_invoke_cb_with_transition(self,
         <macro name="__cbdrv_invoke_error_cb">
           <brief>Callback invocation with @p HAL_DRV_STATE_ERROR transient state.</brief>
           <note>After invoking the callback the driver is returned to the
-            @p HAL_DRV_STATE_ACTIVE state.</note>
+            @p HAL_DRV_STATE_READY state, the failed operation is stopped.</note>
           <param name="self" dir="both">Pointer to driver instance.</param>
           <notapi />
           <implementation><![CDATA[
 __cbdrv_invoke_cb_with_transition(self,
                                   HAL_DRV_STATE_ERROR,
-                                  HAL_DRV_STATE_ACTIVE);]]></implementation>
+                                  HAL_DRV_STATE_READY);]]></implementation>
         </macro>
       </group>
     </macros>

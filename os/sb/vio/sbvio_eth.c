@@ -17,7 +17,7 @@
 */
 
 /**
- * @file    sb/vhal/sbvio_eth.c
+ * @file    sb/vio/sbvio_eth.c
  * @brief   ARM SandBox host Virtual ETH code.
  *
  * @addtogroup ARM_SANDBOX_HOST_VIO_ETH
@@ -29,6 +29,16 @@
 #include "sb.h"
 
 #if (VIO_CFG_ENABLE_ETH == TRUE) || defined(__DOXYGEN__)
+
+/*===========================================================================*/
+/* Module local definitions.                                                 */
+/*===========================================================================*/
+
+/* The ETH VRQ flags are part of the sandbox ABI, they must match the host
+   definitions.*/
+__CH_STATIC_ASSERT(sb_veth_vrq_flags,
+  ((SB_VETH_FL_TX == ETH_FLAGS_TX) &&
+   (SB_VETH_FL_RX == ETH_FLAGS_RX)));
 
 /*===========================================================================*/
 /* Module local functions.                                                   */
@@ -327,6 +337,10 @@ void sb_fastc_vio_eth(sb_class_t *sbp, struct port_extctx *ectxp) {
     }
   }
 }
+
+/* Handlers bound to their codes.*/
+SB_SVC_HANDLER(SB_FASTC_VIO_VETH, sb_fastc_vio_eth);
+SB_SVC_HANDLER(SB_SYSC_VIO_VETH, sb_sysc_vio_eth);
 
 #endif /* VIO_CFG_ENABLE_ETH == TRUE */
 

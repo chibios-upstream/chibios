@@ -17,7 +17,7 @@
 */
 
 /**
- * @file    sb/vhal/sbvio_gpt.h
+ * @file    sb/vio/sbvio_gpt.h
  * @brief   ARM SandBox host Virtual GPT macros and structures.
  *
  * @addtogroup ARM_SANDBOX_HOST_VIO_GPT
@@ -36,16 +36,6 @@
 /*===========================================================================*/
 /* Module constants.                                                         */
 /*===========================================================================*/
-
-/**
- * @brief   Fast API handler for VIO GPT driver.
- */
-#define SB_SVC101_HANDLER       sb_fastc_vio_gpt
-
-/**
- * @brief   API handler for VIO GPT driver.
- */
-#define SB_SVC229_HANDLER       sb_sysc_vio_gpt
 
 /*===========================================================================*/
 /* Module data structures and types.                                         */

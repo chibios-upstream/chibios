@@ -14,6 +14,8 @@
     limitations under the License.
 */
 
+#include <string.h>
+
 #include "ch.h"
 #include "hal.h"
 #include "sb.h"
@@ -85,10 +87,10 @@ static vio_gpt_units_t sb1_gpt_units = {
 static const adc_conversion_groups_t sb1_adc_groups = {
   .grpsnum                     = 2U,
   .grps                        = {
+    /* Linear conversions, software triggered.*/
     [0] = {
       .num_channels            = 2U,
-      .cfgr                    = ADC_CFGR_EXTEN_RISING |
-                                 ADC_CFGR_EXTSEL_SRC(12),
+      .cfgr                    = 0U,
       .cfgr2                   = 0U,
       .tr1                     = ADC_TR_DISABLED,
       .tr2                     = ADC_TR_DISABLED,
@@ -108,6 +110,7 @@ static const adc_conversion_groups_t sb1_adc_groups = {
         0U
       }
     },
+    /* Circular conversions, triggered by the TIM4 TRGO (GPTD4).*/
     [1] = {
       .num_channels            = 2U,
       .cfgr                    = ADC_CFGR_EXTEN_RISING |
@@ -205,6 +208,44 @@ static vio_conf_t vio_config1 = {
 /* SB-related.                                                               */
 /*===========================================================================*/
 
+/*
+ * Application-defined fastcall, returns the sum of R0 and R1.
+ */
+static void tsb_fastc_add(sb_class_t *sbp, struct port_extctx *ectxp) {
+
+  (void)sbp;
+
+  ectxp->r0 = ectxp->r0 + ectxp->r1;
+}
+
+/*
+ * Application-defined syscall, copies a host identification string into
+ * the sandbox buffer at R0 of size R1, returns the string length. The
+ * buffer is in sandbox memory, it must be validated before writing.
+ */
+static void tsb_sysc_host_info(sb_class_t *sbp, struct port_extctx *ectxp) {
+  static const char info[] = "ChibiOS/RT " CH_KERNEL_VERSION " sandbox host";
+  char *buf = (char *)ectxp->r0;
+  size_t size = (size_t)ectxp->r1;
+
+  if (!sb_is_valid_write_range(sbp, buf, size)) {
+    ectxp->r0 = (uint32_t)CH_RET_EFAULT;
+    return;
+  }
+
+  if (size < sizeof (info)) {
+    ectxp->r0 = (uint32_t)CH_RET_ERANGE;
+    return;
+  }
+
+  memcpy(buf, info, sizeof (info));
+  ectxp->r0 = (uint32_t)(sizeof (info) - 1U);
+}
+
+/* Application handlers bound to codes in the application ranges.*/
+SB_SVC_HANDLER(64, tsb_fastc_add);
+SB_SVC_HANDLER(192, tsb_sysc_host_info);
+
 /* Privileged stacks for sandboxes.*/
 static SB_STACK(sbx1stk);
 static SB_STACK(sbx2stk);
@@ -251,16 +292,28 @@ static sb_sync_context_t sb_sync_context;
 
 static void test_vrq_ignored(sb_class_t *sbp) {
   const sb_vrqnum_t nvrq = 31U;
+  const sb_vrqmask_t vrqmask = (sb_vrqmask_t)(1U << nvrq);
   uint32_t flags;
-  sb_vrqmask_t wtmask;
+
+  /* The system block exists from the sandbox start to its finalization,
+     here it is only present while the sandbox is stopping.*/
+  chDbgAssert((sbp->sysblk != NULL) ==
+              (sbGetStateX(sbp) == SB_STATE_STOPPING),
+              "system block lifecycle");
 
   chSysLock();
   flags = sbp->vrq.flags[nvrq];
-  wtmask = sbp->vrq.wtmask;
+
+  /* Clearing the pending bit, so that an accepted trigger is visible.*/
+  if (sbp->sysblk != NULL) {
+    sbp->sysblk->vrq_wtmask &= ~vrqmask;
+  }
+
   sbVRQSetFlagsI(sbp, nvrq, 0xA5A5A5A5U);
   sbVRQTriggerS(sbp, nvrq);
   chDbgAssert(sbp->vrq.flags[nvrq] == flags, "VRQ flags changed");
-  chDbgAssert(sbp->vrq.wtmask == wtmask, "VRQ triggered");
+  chDbgAssert((sbp->sysblk == NULL) ||
+              ((sbp->sysblk->vrq_wtmask & vrqmask) == 0U), "VRQ triggered");
   chSysUnlock();
 }
 
@@ -270,14 +323,14 @@ static void test_vrq_running(sb_class_t *sbp) {
 
   chSysLock();
   sbp->vrq.flags[nvrq] = 0U;
-  sbp->vrq.wtmask &= ~vrqmask;
+  sbp->sysblk->vrq_wtmask &= ~vrqmask;
   sbVRQSetFlagsI(sbp, nvrq, 0xA5A5A5A5U);
   sbVRQTriggerS(sbp, nvrq);
   chDbgAssert(sbp->vrq.flags[nvrq] == 0xA5A5A5A5U,
               "VRQ flags rejected");
-  chDbgAssert((sbp->vrq.wtmask & vrqmask) != 0U, "VRQ rejected");
+  chDbgAssert((sbp->sysblk->vrq_wtmask & vrqmask) != 0U, "VRQ rejected");
   sbp->vrq.flags[nvrq] = 0U;
-  sbp->vrq.wtmask &= ~vrqmask;
+  sbp->sysblk->vrq_wtmask &= ~vrqmask;
   chSysUnlock();
 }
 
@@ -320,7 +373,7 @@ static void stop_sb_worker(void) {
 
   chSysLock();
   flags = sbx1.vrq.flags[31U];
-  wtmask = sbx1.vrq.wtmask;
+  wtmask = sbx1.sysblk->vrq_wtmask;
   chSysUnlock();
 
   chThdTerminate(sb_worker_tp);
@@ -331,7 +384,7 @@ static void stop_sb_worker(void) {
               "sandbox memory not accessible");
   chSysLock();
   chDbgAssert(sbx1.vrq.flags[31U] == flags, "stale worker flags accepted");
-  chDbgAssert(sbx1.vrq.wtmask == wtmask, "stale worker VRQ accepted");
+  chDbgAssert(sbx1.sysblk->vrq_wtmask == wtmask, "stale worker VRQ accepted");
   chSysUnlock();
 }
 
@@ -434,7 +487,14 @@ int main(void) {
 
   sbObjectInit(&sbx1);
   sbSetRegion(&sbx1, 0, STARTUP_FLASH1_BASE, STARTUP_FLASH1_SIZE, SB_REG_IS_CODE);
-  sbSetRegion(&sbx1, 1, STARTUP_RAM1_BASE,   STARTUP_RAM1_SIZE, SB_REG_IS_DATA);
+
+  /* The data region is reduced by 4KiB, the top of the RAM window is a
+     separate coherent (non-cacheable) region required by the zero-copy
+     VIO services, matching the .nocache section placement in the client
+     linker script. Regions must not overlap.*/
+  sbSetRegion(&sbx1, 1, STARTUP_RAM1_BASE, 28U * 1024U, SB_REG_IS_DATA);
+  sbSetRegion(&sbx1, 2, (uint8_t *)0x2001F000U, 4096U,
+              SB_REG_IS_NOCACHE_DATA);
   sbSetVirtualIO(&sbx1, &vio_config1);
 
   /* Lifecycle initialization and failed-start checks.*/

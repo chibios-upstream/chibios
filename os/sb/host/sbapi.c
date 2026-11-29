@@ -27,10 +27,6 @@
 #include "ch.h"
 #include "sb.h"
 
-#if defined(SB_INCLUDE_USERAPI)
-#include "sbuserapi.h"
-#endif
-
 /*===========================================================================*/
 /* Module local definitions.                                                 */
 /*===========================================================================*/
@@ -77,6 +73,13 @@ static thread_t *sb_msg_wait_timeout_s(sysinterval_t timeout) {
 /* Module exported functions.                                                */
 /*===========================================================================*/
 
+void sb_fastc_nop(sb_class_t *sbp, struct port_extctx *ectxp) {
+
+  (void)sbp;
+
+  ectxp->r0 = (uint32_t)CH_RET_SUCCESS;
+}
+
 void sb_fastc_get_systime(sb_class_t *sbp, struct port_extctx *ectxp) {
 
   (void)sbp;
@@ -89,6 +92,18 @@ void sb_fastc_get_frequency(sb_class_t *sbp, struct port_extctx *ectxp) {
   (void)sbp;
 
   ectxp->r0 = (uint32_t)CH_CFG_ST_FREQUENCY;
+}
+
+void sb_fastc_get_pid(sb_class_t *sbp, struct port_extctx *ectxp) {
+
+  ectxp->r0 = (uint32_t)sbp->pid;
+}
+
+void sb_sysc_nop(sb_class_t *sbp, struct port_extctx *ectxp) {
+
+  (void)sbp;
+
+  ectxp->r0 = (uint32_t)CH_RET_SUCCESS;
 }
 
 void sb_sysc_exit(sb_class_t *sbp, struct port_extctx *ectxp) {
@@ -273,7 +288,8 @@ void sb_sysc_loadelf(sb_class_t *sbp, struct port_extctx *ectxp) {
     return;
   }
 
-  if ((sb_check_string(sbp, (void *)fname, VFS_CFG_PATHLEN_MAX + 1) == (size_t)0) ||
+  if ((sb_check_string(sbp, (void *)fname,
+                       VFS_CFG_PATHLEN_MAX + 1) == (size_t)0) ||
        !MEM_IS_ALIGNED(buf, MEM_NATURAL_ALIGN) ||
        !MEM_IS_ALIGNED(size, MEM_NATURAL_ALIGN) ||
        !sb_is_valid_write_range(sbp, buf, size)) {
@@ -281,7 +297,15 @@ void sb_sysc_loadelf(sb_class_t *sbp, struct port_extctx *ectxp) {
   }
   else {
     memory_area_t ma = {buf, size};
-    ectxp->r0 = (uint32_t)sbElfLoadFile(sbGetRoot(sbp), fname, &ma);
+    const sb_memory_region_t *ncrp;
+
+    /* The coherent data section, if present in the image, is mapped onto
+       the discoverable non-cacheable region, images requiring it are
+       rejected if no such region is configured. Note, memory-type regions
+       are zeroed on load, only one loaded image at a time can use coherent
+       data within a sandbox.*/
+    ncrp = sbGetDiscoverableRegion(sbp, SB_REG_ATTR_CACHEABLE, 0U);
+    ectxp->r0 = (uint32_t)sbElfLoadFile(sbGetRoot(sbp), fname, &ma, ncrp);
   }
 #else
   (void)sbp;
@@ -289,5 +313,22 @@ void sb_sysc_loadelf(sb_class_t *sbp, struct port_extctx *ectxp) {
   ectxp->r0 = CH_RET_ENOSYS;
 #endif
 }
+
+/* Handlers bound to their codes.*/
+SB_SVC_HANDLER(SB_FASTC_GET_SYSTIME, sb_fastc_get_systime);
+SB_SVC_HANDLER(SB_FASTC_GET_FREQUENCY, sb_fastc_get_frequency);
+SB_SVC_HANDLER(SB_FASTC_GET_PID, sb_fastc_get_pid);
+SB_SVC_HANDLER(SB_FASTC_EVENT_BROADCAST, sb_fastc_broadcast_flags);
+SB_SVC_HANDLER(SB_FASTC_NOP, sb_fastc_nop);
+SB_SVC_HANDLER(SB_SYSC_EXIT, sb_sysc_exit);
+SB_SVC_HANDLER(SB_SYSC_SLEEP, sb_sysc_sleep);
+SB_SVC_HANDLER(SB_SYSC_SLEEP_UNTIL, sb_sysc_sleep_until_windowed);
+SB_SVC_HANDLER(SB_SYSC_MESSAGE_WAIT, sb_sysc_wait_message);
+SB_SVC_HANDLER(SB_SYSC_MESSAGE_REPLY, sb_sysc_reply_message);
+SB_SVC_HANDLER(SB_SYSC_EVENT_WAIT_ONE, sb_sysc_wait_one_timeout);
+SB_SVC_HANDLER(SB_SYSC_EVENT_WAIT_ANY, sb_sysc_wait_any_timeout);
+SB_SVC_HANDLER(SB_SYSC_EVENT_WAIT_ALL, sb_sysc_wait_all_timeout);
+SB_SVC_HANDLER(SB_SYSC_LOADELF, sb_sysc_loadelf);
+SB_SVC_HANDLER(SB_SYSC_NOP, sb_sysc_nop);
 
 /** @} */

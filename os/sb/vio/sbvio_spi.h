@@ -17,7 +17,7 @@
 */
 
 /**
- * @file    sb/vhal/sbvio_spi.h
+ * @file    sb/vio/sbvio_spi.h
  * @brief   ARM SandBox host Virtual SPI macros and structures.
  *
  * @addtogroup ARM_SANDBOX_HOST_VIO_SPI
@@ -32,16 +32,6 @@
 /*===========================================================================*/
 /* Module constants.                                                         */
 /*===========================================================================*/
-
-/**
- * @brief   Fast API handler for VHAL SPI driver.
- */
-#define SB_SVC98_HANDLER        sb_fastc_vio_spi
-
-/**
- * @brief   API handler for VHAL SPI driver.
- */
-#define SB_SVC226_HANDLER       sb_sysc_vio_spi
 
 /*===========================================================================*/
 /* Module pre-compile time settings.                                         */

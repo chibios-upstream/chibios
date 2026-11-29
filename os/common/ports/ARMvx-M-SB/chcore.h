@@ -123,6 +123,11 @@
 #define PORT_INFO                       "Sandboxed kernel mode"
 /** @} */
 
+/**
+ * @brief   Initial FPSCR value of a thread, IEEE 754 default modes.
+ */
+#define PORT_INITIAL_FPSCR              0U
+
 /*===========================================================================*/
 /* Module pre-compile time settings.                                         */
 /*===========================================================================*/
@@ -152,12 +157,13 @@
 #endif
 
 /**
- * @brief   Makes the system tick a responsibility of the local ST layer.
+ * @brief   Makes the system tick a responsibility of the sandbox port.
  * @details If set to @p TRUE then the sandbox core port owns VRQ0 and
  *          programs the host alarm directly. If set to @p FALSE then the
  *          timer setup is delegated to the local HAL ST implementation.
- * @note    The default is @p TRUE in order to preserve configurations not
- *          using HAL/XHAL ST support.
+ * @note    The default is @p FALSE, the XHAL VIO port provides the ST
+ *          implementation. Configurations not using HAL/XHAL ST support
+ *          must set this option to @p TRUE.
  */
 #if !defined(PORT_USE_LOCAL_SYSTICK) || defined(__DOXYGEN__)
 #define PORT_USE_LOCAL_SYSTICK          FALSE
@@ -215,7 +221,8 @@ struct port_extctx {
 /**
  * @brief   System saved context.
  * @details This structure represents the inner stack frame during a context
- *          switch.
+ *          switch. In FPU builds it includes S16-S31 and FPSCR, S0-S15 are
+ *          saved in the VRQ frame by the host.
  */
 struct port_intctx {
 #if CORTEX_USE_FPU
@@ -235,6 +242,7 @@ struct port_intctx {
   uint32_t      s29;
   uint32_t      s30;
   uint32_t      s31;
+  uint32_t      fpscr;
 #endif /* CORTEX_USE_FPU */
   uint32_t      r4;
   uint32_t      r5;
@@ -345,7 +353,7 @@ struct port_context {
 
 #else
   #define port_switch(ntp, otp) do {                                        \
-    struct port_intctx *r13 = (struct port_intctx *)__get_PSP();            \
+    struct port_intctx *r13 = (struct port_intctx *)__port_get_current_sp();\
     if ((stkline_t *)(void *)(r13 - 1) < (otp)->wabase) {                   \
       chSysHalt("stack overflow");                                          \
     }                                                                       \
@@ -374,6 +382,21 @@ extern "C" {
 /*===========================================================================*/
 /* Module inline functions.                                                  */
 /*===========================================================================*/
+
+/**
+ * @brief   Returns the current stack pointer.
+ * @note    The sandbox runs unprivileged and cannot read PSP using MRS, the
+ *          current stack pointer is read directly.
+ *
+ * @return              The current stack pointer.
+ */
+static inline void *__port_get_current_sp(void) {
+  void *sp;
+
+  __asm volatile ("mov %0, sp" : "=r" (sp));
+
+  return sp;
+}
 
 /**
  * @brief   Returns a word encoding the current interrupts status.
@@ -543,6 +566,9 @@ static inline void port_setup_context(struct port_context *ctxp,
 
   ctxp->sp = (struct port_intctx *)(void *)((uint8_t *)wtop -
                                             sizeof (struct port_intctx));
+#if CORTEX_USE_FPU
+  ctxp->sp->fpscr = PORT_INITIAL_FPSCR;
+#endif
   ctxp->sp->r4 = (uint32_t)pf;
   ctxp->sp->r5 = (uint32_t)arg;
   ctxp->sp->lr = (uint32_t)__port_thread_start;
@@ -569,6 +595,11 @@ static inline rtcnt_t port_rt_get_counter_value(void) {
 #if CH_CFG_ST_TIMEDELTA > 0
 #error "tickless mode not implemented in this port"
 #endif /* CH_CFG_ST_TIMEDELTA > 0 */
+
+/* The system time types are shared with the sandbox API.*/
+#if CH_CFG_ST_RESOLUTION != 32
+#error "this port requires CH_CFG_ST_RESOLUTION set to 32"
+#endif /* CH_CFG_ST_RESOLUTION != 32 */
 
 #endif /* !defined(_FROM_ASM_) */
 

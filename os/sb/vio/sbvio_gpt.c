@@ -17,7 +17,7 @@
 */
 
 /**
- * @file    sb/vhal/sbvio_gpt.c
+ * @file    sb/vio/sbvio_gpt.c
  * @brief   ARM SandBox host Virtual GPT code.
  *
  * @addtogroup ARM_SANDBOX_HOST_VIO_GPT
@@ -29,6 +29,15 @@
 #include <string.h>
 
 #if (VIO_CFG_ENABLE_GPT == TRUE) || defined(__DOXYGEN__)
+
+/*===========================================================================*/
+/* Module local definitions.                                                 */
+/*===========================================================================*/
+
+/* The GPT VRQ flags are part of the sandbox ABI, they must match the host
+   definitions.*/
+__CH_STATIC_ASSERT(sb_vgpt_vrq_flags,
+  (SB_VGPT_FL_PERIOD == (1U << GPT_CONTINUOUS)));
 
 /*===========================================================================*/
 /* Module local functions.                                                   */
@@ -338,6 +347,10 @@ void sb_fastc_vio_gpt(sb_class_t *sbp, struct port_extctx *ectxp) {
     }
   }
 }
+
+/* Handlers bound to their codes.*/
+SB_SVC_HANDLER(SB_FASTC_VIO_VGPT, sb_fastc_vio_gpt);
+SB_SVC_HANDLER(SB_SYSC_VIO_VGPT, sb_sysc_vio_gpt);
 
 #endif /* VIO_CFG_ENABLE_GPT == TRUE */
 

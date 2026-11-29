@@ -1061,8 +1061,10 @@ const hal_usb_config_t *usb_lld_selcfg(hal_usb_driver_c *usbp,
     return usb_lld_setcfg(usbp, &usb_configurations.cfgs[cfgnum]);
   }
 #else
-  (void)usbp;
-  (void)cfgnum;
+  /* Without configurations zero selects the default one.*/
+  if (cfgnum == 0U) {
+    return usb_lld_setcfg(usbp, NULL);
+  }
 #endif
 
   return NULL;
@@ -1169,6 +1171,51 @@ void usb_lld_reset(hal_usb_driver_c *usbp) {
 void usb_lld_set_address(hal_usb_driver_c *usbp) {
 
   usbp->usb->DADDR = (uint32_t)(usbp->address) | USB_DADDR_EF;
+}
+
+/**
+ * @brief   Start of host wake-up procedure.
+ * @details The suspend interrupt stays disabled until the host has resumed
+ *          the bus, two SOFs lock the frame timer, or for at most
+ *          @p STM32_USB_HOST_RESUME_TIMEOUT milliseconds. Some devices raise
+ *          a false suspend when the first SOF arrives late after a remote
+ *          wakeup (errata "ESOF interrupt timing desynchronized after resume
+ *          signaling", G4, L0 and U0). A suspend latched meanwhile is
+ *          discarded only if SOFs are received, if the host did not resume
+ *          the bus it is served when the interrupt is enabled again.
+ * @note    The calling thread waits for the host resume, up to
+ *          @p STM32_USB_HOST_RESUME_TIMEOUT milliseconds.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ *
+ * @notapi
+ */
+void usb_lld_wakeup_host(hal_usb_driver_c *usbp) {
+  unsigned i;
+
+  chSysLock();
+  usbp->usb->CNTR = (usbp->usb->CNTR & ~USB_CNTR_SUSPM) | USB_CNTR_L2RES;
+  chSysUnlock();
+  chThdSleepMilliseconds(STM32_USB_HOST_WAKEUP_DURATION);
+  chSysLock();
+  usbp->usb->CNTR &= ~USB_CNTR_L2RES;
+  chSysUnlock();
+
+  /* Waiting for the host to resume the bus.*/
+  for (i = 0U; i < (unsigned)STM32_USB_HOST_RESUME_TIMEOUT; i++) {
+    if ((usbp->usb->FNR & USB_FNR_LCK) != 0U) {
+      break;
+    }
+    chThdSleepMilliseconds(1);
+  }
+
+  chSysLock();
+  if ((usbp->usb->FNR & USB_FNR_LCK) != 0U) {
+    /* SOFs are received, a latched suspend is a false one.*/
+    usbp->usb->ISTR = ~(uint32_t)USB_ISTR_SUSP;
+  }
+  usbp->usb->CNTR |= USB_CNTR_SUSPM;
+  chSysUnlock();
 }
 
 /**
@@ -1723,6 +1770,15 @@ void usb_lld_clear_in(hal_usb_driver_c *usbp, usbep_t ep) {
  */
 void usb_lld_serve_interrupt(hal_usb_driver_c *usbp) {
   uint32_t istr;
+
+  /* While the driver is stopping no event is served and no callback is
+     invoked, the interrupt sources are disabled so that the interrupt
+     does not fire again before the stop powers the peripheral down.*/
+  if (usbp->state == HAL_DRV_STATE_STOPPING) {
+    usbp->usb->CNTR &= ~(USB_CNTR_CTRM | USB_CNTR_WKUPM | USB_CNTR_SUSPM |
+                         USB_CNTR_RESETM | USB_CNTR_SOFM);
+    return;
+  }
 
   /* Reading interrupt sources and atomically clearing them.*/
   istr = usbp->usb->ISTR;
