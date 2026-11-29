@@ -146,7 +146,9 @@ static void stop2WakeCallback(virtual_timer_t *vtp, void *p) {
 
   timer_wakes++;
   palSetLine(PORTAB_LINE_LED1);
+  chSysLockFromISR();
   chBSemSignalI(&stop2_wake_sem);
+  chSysUnlockFromISR();
 }
 
 /** @brief Uses a disposable console RX edge to return to shallow idle. */
