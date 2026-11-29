@@ -16,7 +16,7 @@
 
 /**
  * @file    main.c
- * @brief   STM32U575 Smart Run Domain and SYSTICKv3 demonstration.
+ * @brief   STM32U5A5 Smart Run Domain and SYSTICKv3 demonstration.
  */
 
 #include "ch.h"
@@ -32,15 +32,18 @@
 #define DEMO_STOP2_INTERVAL               TIME_MS2I(2000)
 #define DEMO_USE_AUTONOMOUS_PROBE         TRUE
 
-#define DEMO_LPDMA_REQ_LPTIM1_UPDATE      13U
+#define DEMO_LPDMA_TRIG_LPTIM1_CH1        8U
 #define DEMO_PROBE_LPGPIO_PIN             0U
-#define DEMO_PROBE_LPTIM_ARR              16383U
+#define DEMO_PROBE_LPTIM_PERIOD          (STM32_LPTIM1CLK / 128U / 2U)
+#define DEMO_PROBE_LPTIM_ARR             (DEMO_PROBE_LPTIM_PERIOD - 1U)
+#define DEMO_PROBE_LPTIM_CCR1            (DEMO_PROBE_LPTIM_PERIOD / 2U)
 
 #define DEMO_RESTORE_CONFIRMED             (1U << 0)
 #define DEMO_RESTORE_FAILED                (1U << 1)
 
 #define DEMO_ST_IRQ_NUMBER                 STM32_LPTIM3_NUMBER
 #define DEMO_TIMESTAMP_INTERVAL            (TIME_MAX_SYSTIME / 2U)
+#define DEMO_CONSOLE_RX                    PAL_LINE(GPIOA, 10U)
 
 #define DEMO_SRAM4_DATA \
   __attribute__((section(".ram3"), aligned(32)))
@@ -88,6 +91,7 @@ static volatile uint32_t timestamp_recoveries;
 static volatile uint32_t timer_wakes;
 static volatile uint32_t stop2_resumes;
 static volatile uint32_t restore_failures;
+static volatile bool console_wake;
 
 /*===========================================================================*/
 /* Local functions.                                                          */
@@ -143,6 +147,20 @@ static void stop2WakeCallback(virtual_timer_t *vtp, void *p) {
   timer_wakes++;
   palSetLine(PORTAB_LINE_LED1);
   chBSemSignalI(&stop2_wake_sem);
+}
+
+/** @brief Uses a disposable console RX edge to return to shallow idle. */
+static void consoleWakeCallback(void *p) {
+
+  (void)p;
+  chSysLockFromISR();
+  if (stop2_armed) {
+    console_wake = true;
+    stop2_armed = false;
+    chVTResetI(&stop2_wake_vt);
+    chBSemSignalI(&stop2_wake_sem);
+  }
+  chSysUnlockFromISR();
 }
 
 /** @brief Writes CCR2 after the preceding asynchronous update completes. */
@@ -226,9 +244,13 @@ static void autonomousProbeStart(void) {
                 DMA_CLLR_USA | DMA_CLLR_UDA | DMA_CLLR_ULL;
   probe_node.CTR1 = (2U << DMA_CTR1_SDW_LOG2_Pos) |
                     (2U << DMA_CTR1_DDW_LOG2_Pos) | DMA_CTR1_SINC;
+  /* Gate each memory-to-memory word with a rising LPTIM1_CH1 edge.
+     Update DMA requests require acknowledging LPTIM1's UE flag and are
+     unsuitable for this list, which writes only LPGPIO1.*/
   probe_node.CTR2 =
-      (DEMO_LPDMA_REQ_LPTIM1_UPDATE << DMA_CTR2_REQSEL_Pos) |
-      DMA_CTR2_DREQ | DMA_CTR2_TCEM_Msk;
+      (DEMO_LPDMA_TRIG_LPTIM1_CH1 << DMA_CTR2_TRIGSEL_Pos) |
+      DMA_CTR2_SWREQ | DMA_CTR2_TRIGPOL_0 | DMA_CTR2_TRIGM |
+      DMA_CTR2_TCEM_Msk;
   probe_node.CBR1 = sizeof probe_words;
   probe_node.CSAR = (uint32_t)&probe_words[0];
   probe_node.CDAR = (uint32_t)&LPGPIO1->BSRR;
@@ -252,18 +274,17 @@ static void autonomousProbeStart(void) {
   LPDMA1_Channel0_NS->CCR = DMA_CCR_EN;
 
   LPTIM1->CR = 0U;
-  LPTIM1->CFGR = 0U;
+  LPTIM1->CFGR = 7U << LPTIM_CFGR_PRESC_Pos;
+  LPTIM1->CCMR1 = LPTIM_CCMR1_CC1E;
   LPTIM1->CR = LPTIM_CR_ENABLE;
-  LPTIM1->ICR = LPTIM_ICR_ARROKCF;
+  LPTIM1->ICR = LPTIM_ICR_ARROKCF | LPTIM_ICR_CMP1OKCF;
   LPTIM1->ARR = DEMO_PROBE_LPTIM_ARR;
   while ((LPTIM1->ISR & LPTIM_ISR_ARROK) == 0U) {
   }
-  LPTIM1->ICR = LPTIM_ICR_ARROKCF | LPTIM_ICR_DIEROKCF |
-                LPTIM_ICR_UECF;
-  LPTIM1->DIER = LPTIM_DIER_UEDE;
-  while ((LPTIM1->ISR & LPTIM_ISR_DIEROK) == 0U) {
+  LPTIM1->CCR1 = DEMO_PROBE_LPTIM_CCR1;
+  while ((LPTIM1->ISR & LPTIM_ISR_CMP1OK) == 0U) {
   }
-  LPTIM1->ICR = LPTIM_ICR_DIEROKCF | LPTIM_ICR_UECF;
+  LPTIM1->ICR = LPTIM_ICR_ARROKCF | LPTIM_ICR_CMP1OKCF;
   LPTIM1->CR |= LPTIM_CR_CNTSTRT;
 }
 #endif
@@ -295,13 +316,26 @@ static void runStop2Cycle(BaseSequentialStream *chp) {
   (void)chEvtWaitAny(EVENT_MASK(0));
   chEvtUnregister(chnGetEventSource(&PORTAB_SD1), &el);
 
+  /* USART1 cannot receive on PCLK2 in STOP2. EXTI observes the same PA10
+     input, allowing a disposable character to wake and hold shallow idle.*/
+  sdStop(&PORTAB_SD1);
+  palSetLineCallback(DEMO_CONSOLE_RX, consoleWakeCallback, NULL);
+  palEnableLineEvent(DEMO_CONSOLE_RX, PAL_EVENT_MODE_FALLING_EDGE);
+
   /* Measure the timed interval without the serial transmission delay.*/
-  start = chVTGetTimeStamp();
-  chVTSet(&stop2_wake_vt, DEMO_STOP2_INTERVAL,
-          stop2WakeCallback, NULL);
+  chSysLock();
+  start = chVTGetTimeStampI();
+  console_wake = false;
+  chVTSetI(&stop2_wake_vt, DEMO_STOP2_INTERVAL,
+           stop2WakeCallback, NULL);
   stop2_armed = true;
-  (void)chBSemWait(&stop2_wake_sem);
+  (void)chBSemWaitS(&stop2_wake_sem);
   stop2_armed = false;
+  chSysUnlock();
+  palDisableLineEvent(DEMO_CONSOLE_RX);
+  SCB->SCR &= ~SCB_SCR_SLEEPDEEP_Msk;
+  PWR->CR1 &= ~PWR_CR1_LPMS_Msk;
+  sdStart(&PORTAB_SD1, NULL);
 
   end = chVTGetTimeStamp();
   elapsed = chTimeStampDiffX(start, end);
@@ -310,6 +344,9 @@ static void runStop2Cycle(BaseSequentialStream *chp) {
 
   chprintf(chp, "STOP2: resumed, timestamp=%08lX%08lX\r\n",
            (unsigned long)end_hi, (unsigned long)end_lo);
+  if (console_wake) {
+    chprintf(chp, "Console wake: holding shallow idle for debug.\r\n");
+  }
   chprintf(chp, "elapsed=%lu ticks (%lu ms), timer-wakes=%lu, "
                 "STOPF=%lu, restore-failures=%lu, timestamp-refreshes=%lu, "
                 "timestamp-recoveries=%lu\r\n",
@@ -410,6 +447,8 @@ void demoStop2KernelIrqPrologueHook(void) {
 int main(void) {
   BaseSequentialStream *chp;
   systimestamp_t initial;
+  msg_t command;
+  bool button;
 
   halInit();
   chSysInit();
@@ -428,7 +467,7 @@ int main(void) {
 #endif
 
   initial = chVTGetTimeStamp();
-  chprintf(chp, "\r\nSTM32U575 SYSTICKv3 Smart Run Domain demo\r\n");
+  chprintf(chp, "\r\nSTM32U5A5 SYSTICKv3 Smart Run Domain demo\r\n");
   chprintf(chp, "ST: LPTIM3/LSE/4, 8192 Hz, 16-bit\r\n");
   chprintf(chp, "timestamp=%08lX%08lX; refresh interval=%lu ticks\r\n",
            (unsigned long)(uint32_t)(initial >> 32),
@@ -437,17 +476,19 @@ int main(void) {
 #if DEMO_USE_AUTONOMOUS_PROBE == TRUE
   chprintf(chp, "PA1: LPTIM1-paced LPDMA/LPGPIO 1 Hz probe active\r\n");
 #endif
-  chprintf(chp, "Press the user button to run the STOP2 test.\r\n");
+  chprintf(chp, "Press USER or send t to test STOP2; any key wakes it.\r\n");
 
   while (true) {
-    if (palReadLine(PORTAB_LINE_BUTTON) == PORTAB_BUTTON_PRESSED) {
+    command = sdGetTimeout(&PORTAB_SD1, TIME_IMMEDIATE);
+    button = palReadLine(PORTAB_LINE_BUTTON) == PORTAB_BUTTON_PRESSED;
+    if (button || (command == 't')) {
       while (palReadLine(PORTAB_LINE_BUTTON) == PORTAB_BUTTON_PRESSED) {
         chThdSleepMilliseconds(20);
       }
 
       DBGMCU->CR &= ~DBGMCU_CR_DBG_STOP;
       runStop2Cycle(chp);
-      chprintf(chp, "Press the user button to run again.\r\n");
+      chprintf(chp, "Press USER or send t to run again.\r\n");
     }
     chThdSleepMilliseconds(20);
   }

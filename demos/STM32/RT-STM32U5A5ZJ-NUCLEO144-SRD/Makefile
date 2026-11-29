@@ -33,14 +33,14 @@ DEPDIR := ./.dep
 include $(CHIBIOS)/os/license/license.mk
 include $(CHIBIOS)/os/common/startup/ARMCMx/compilers/GCC/mk/startup_stm32u5xx.mk
 include $(CHIBIOS)/os/hal/hal.mk
-include $(CHIBIOS)/os/hal/ports/STM32/STM32U5xx/platform.mk
-include $(CHIBIOS)/os/hal/boards/ST_NUCLEO144_U575ZI_Q/board.mk
+include $(CHIBIOS)/os/hal/ports/STM32/STM32U5xx/platform_type2.mk
+include $(CHIBIOS)/os/hal/boards/ST_NUCLEO144_U5A5ZJ_Q/board.mk
 include $(CHIBIOS)/os/hal/osal/rt-nil/osal.mk
 include $(CHIBIOS)/os/rt/rt.mk
 include $(CHIBIOS)/os/common/ports/ARMv8-M-ML-ALT/compilers/GCC/mk/port.mk
 include $(CHIBIOS)/os/hal/lib/streams/streams.mk
 
-LDSCRIPT = $(STARTUPLD)/STM32U575xI.ld
+LDSCRIPT = $(STARTUPLD)/STM32U5A5xJ.ld
 
 CSRC = $(ALLCSRC) \
        $(CONFDIR)/portab.c \
@@ -53,8 +53,9 @@ INCDIR = $(CONFDIR) $(ALLINC)
 CWARN = -Wall -Wextra -Wundef -Wstrict-prototypes -Wcast-align=strict
 CPPWARN = -Wall -Wextra -Wundef
 
-UDEFS = -DSTM32U575xx
-UADEFS = -DSTM32U575xx
+# The idle hooks select STOP2; WFI is required to actually enter it.
+UDEFS = -DSTM32U5A5xx -DPORT_ENABLE_WFI_IDLE=TRUE
+UADEFS = -DSTM32U5A5xx
 UINCDIR =
 ULIBDIR =
 ULIBS =
