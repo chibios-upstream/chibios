@@ -332,6 +332,11 @@ void port_init(os_instance_t *oip) {
   /* The port time conversions assume the default 1MHz tick source.*/
   MTIME_CTRL = (MTIME_CTRL & ~MTIME_CTRL_FULLSPEED) | MTIME_CTRL_EN;
 
+#if !defined(port_rt_get_counter_value)
+  /* The realtime counter is mcycle, which is inhibited at reset.*/
+  __asm__ volatile ("csrc mcountinhibit, %0" : : "r"(MCOUNTINHIBIT_CY));
+#endif
+
 #if CH_CFG_ST_TIMEDELTA == 0
   /* Periodic mode: arm first tick. */
   {
