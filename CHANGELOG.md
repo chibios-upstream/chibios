@@ -68,6 +68,15 @@ reference the bugs of the former SourceForge tracker.
 
 ### Fixed
 
+- [STM32] `DCTL_TCTL()` in the STM32 OTGv1 `stm32_otg.h` was missing its
+  closing parenthesis, so any use of it failed to compile
+  ([#734](https://github.com/chibios-upstream/chibios/pull/734)).
+- [HAL] `chscanf()`: plain `char` arguments of the `<ctype.h>` functions are
+  cast to `unsigned char`, and `STM_RESET` is no longer passed to `isspace()`
+  and `tolower()`: on signed-char targets these read outside the
+  classification table, and a whitespace skipping loop could spin. The OOP
+  `oop_chscanf.c` float parsing also compiles again
+  ([#690](https://github.com/chibios-upstream/chibios/pull/690)).
 - [HAL] STM32 MACv2 and FDCANv2: the units are no longer reset before their
   clocks are enabled; on the dual-core STM32H7 devices the system halted in
   `halInit()` with "peripherals not allocated" when the debug asserts were
