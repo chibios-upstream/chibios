@@ -2,8 +2,8 @@
 # Paths are relative to os/sb/apps. Install paths are relative to the
 # sandbox VFS root.
 
-SBAPP_DEPLOY_APPS := cat chedit cmp cp head hexdump ls msh sbsh sleep stat systime wc
-SBAPP_POSIX_APPS  := cat chedit cmp cp head hexdump ls sbsh sleep stat systime wc
+SBAPP_DEPLOY_APPS := cat chedit cmp cp crash head hello hexdump ls msh sbsh sleep stat systime wc
+SBAPP_POSIX_APPS  := cat chedit cmp cp crash head hello hexdump ls sbsh sleep stat systime wc
 
 SBAPP_DEPLOY_cat_MAKEFILE := make/cat-rambox-deploy.make
 SBAPP_DEPLOY_cat_ARTIFACT := cat.elf
@@ -21,9 +21,17 @@ SBAPP_DEPLOY_cp_MAKEFILE := make/cp-rambox-deploy.make
 SBAPP_DEPLOY_cp_ARTIFACT := cp.elf
 SBAPP_DEPLOY_cp_PATH     := bin/cp.elf
 
+SBAPP_DEPLOY_crash_MAKEFILE := make/crash-rambox-deploy.make
+SBAPP_DEPLOY_crash_ARTIFACT := crash.elf
+SBAPP_DEPLOY_crash_PATH     := bin/crash.elf
+
 SBAPP_DEPLOY_head_MAKEFILE := make/head-rambox-deploy.make
 SBAPP_DEPLOY_head_ARTIFACT := head.elf
 SBAPP_DEPLOY_head_PATH     := bin/head.elf
+
+SBAPP_DEPLOY_hello_MAKEFILE := make/hello-rambox-deploy.make
+SBAPP_DEPLOY_hello_ARTIFACT := hello.elf
+SBAPP_DEPLOY_hello_PATH     := bin/hello.elf
 
 SBAPP_DEPLOY_hexdump_MAKEFILE := make/hexdump-rambox-deploy.make
 SBAPP_DEPLOY_hexdump_ARTIFACT := hexdump.elf

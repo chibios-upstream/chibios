@@ -12,6 +12,10 @@ The maintained command set currently includes:
 - `msh` as the minimal command loader and interactive shell.
 - `sbsh` as the enhanced shell with scripts, quoting, redirection, and
   serialized pipelines.
+- `hello` and `crash` for demonstrations: `hello` prints its arguments,
+  `crash [null|sys|undef]` faults on purpose, through a NULL pointer, a
+  write to an NVIC register or an undefined instruction, terminating its
+  sandbox.
 
 ## Text and terminal output
 
