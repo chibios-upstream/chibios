@@ -190,6 +190,14 @@ applied to a maintenance branch are marked *(backported to 21.11.6)*.
   an application thread loops on `msdServe()`, `msdMediumChangedI()` reports a
   medium change, and `USB_USE_EP0_THREAD == FALSE` is required
   ([#428](https://github.com/chibios-upstream/chibios/pull/428)).
+- [HAL] Serial over USB per-instance CDC line settings, optional with
+  `SERIAL_USB_USE_LINE_CONTROL` (default `FALSE`): each SDU keeps its own
+  line coding and DTR/RTS state, CDC requests are routed by the new
+  `control_if` configuration field, `sduGetLineState()` and
+  `sduGetLineStateI()` return a snapshot, and changes are reported with
+  `SDU_*` channel flags and an optional callback.
+  `USB_USE_EP0_THREAD == FALSE` is required
+  ([#730](https://github.com/chibios-upstream/chibios/pull/730)).
 - [HAL] WSPI status polling (classic and XHAL): `wspiPollStatusTimeout()`
   reads a status register until `(status & mask) == match` or a timeout
   expires, in hardware on STM32 OCTOSPIv2/v3 and through a generic fallback
@@ -1183,6 +1191,10 @@ applied to a maintenance branch are marked *(backported to 21.11.6)*.
   [#432](https://github.com/chibios-upstream/chibios/pull/432),
   [#450](https://github.com/chibios-upstream/chibios/pull/450))
   *(backported to 21.11.6)*.
+- [HAL] USB driver: a control write whose data stage was shorter than the
+  request's `wLength` was acknowledged and its handler completed with a
+  partial buffer; endpoint zero is now stalled instead
+  ([#730](https://github.com/chibios-upstream/chibios/pull/730)).
 - [HAL] `sdcConnect()` asked MMC/eMMC cards for their relative card address
   (RCA) with CMD3 as it does with SD cards, but MMC/eMMC cards expect the
   host to assign it; MMC cards are now assigned RCA 2, SD cards are unchanged
