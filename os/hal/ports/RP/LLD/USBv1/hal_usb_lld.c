@@ -248,9 +248,55 @@ static uint16_t usb_buffer_next_offset(USBDriver *usbp, uint16_t size, bool is_d
 }
 
 /**
- * @brief   Reset endpoint 0.
+ * @brief   Reset endpoint 0 on a SETUP packet.
+ * @details A SETUP packet starts a new control transfer and ends the one
+ *          in progress, if any. The controller clears the stall of
+ *          endpoint zero by itself, it does not take back a buffer that
+ *          has been made available to it: a reply that the host has not
+ *          collected, or a reception still waiting for its packet, would
+ *          be used for the first packet of the new transfer. Such buffers
+ *          are revoked here, with the completions they may have produced.
+ * @note    The buffer controls can be modified safely only after the
+ *          controller has acknowledged the abort of the endpoint, as in
+ *          @p usb_lld_disable_endpoints(). The abort is not used on
+ *          RP2040, where RP2040-E2 makes it unusable on RP2040B0 and
+ *          RP2040B1: there the buffer controls are cleared without the
+ *          acknowledge.
  */
 static void reset_ep0(USBDriver *usbp) {
+  const uint32_t available = USB_BUFFER_BUFFER0_AVAILABLE |
+                             USB_BUFFER_BUFFER1_AVAILABLE;
+
+  if (((BUF_CTRL(0).IN | BUF_CTRL(0).OUT) & available) != 0U) {
+#if defined(RP2350)
+    uint32_t start = TIMER0->TIMERAWL;
+
+    /* Bounded wait, the acknowledge comes when the endpoint is idle.*/
+    USB->SET.ABORT = USB_EP_ABORT_EP0_IN | USB_EP_ABORT_EP0_OUT;
+    while ((USB->ABORTDONE & (USB_EP_ABORT_EP0_IN | USB_EP_ABORT_EP0_OUT)) !=
+           (USB_EP_ABORT_EP0_IN | USB_EP_ABORT_EP0_OUT)) {
+      if ((uint32_t)(TIMER0->TIMERAWL - start) > 1000U) {
+        break;
+      }
+    }
+#endif
+    BUF_CTRL(0).IN  = 0U;
+    BUF_CTRL(0).OUT = 0U;
+    USB->CLR.BUFSTATUS = USB_BUFF_STATUS_EP0_IN | USB_BUFF_STATUS_EP0_OUT;
+#if defined(RP2350)
+    /* The abort requests are released before the done flags are
+       acknowledged, as in usb_lld_disable_endpoints().*/
+    USB->CLR.ABORT = USB_EP_ABORT_EP0_IN | USB_EP_ABORT_EP0_OUT;
+    USB->CLR.ABORTDONE = USB_EP_ABORT_EP0_IN | USB_EP_ABORT_EP0_OUT;
+#endif
+  }
+  else {
+    /* A buffer used up after the SETUP packet was received, before this
+       handler ran, has gone into the new transfer: its completion is not
+       one the upper layer expects.*/
+    USB->CLR.BUFSTATUS = USB_BUFF_STATUS_EP0_IN | USB_BUFF_STATUS_EP0_OUT;
+  }
+
   usbp->epc[0]->out_state->next_pid = 1U;
   usbp->epc[0]->in_state->next_pid = 1U;
 }
