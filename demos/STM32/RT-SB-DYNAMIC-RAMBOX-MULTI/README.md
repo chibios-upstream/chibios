@@ -122,9 +122,10 @@ inside the exported region.
 
 ## File systems and TTY checks
 
-`/bin` is a read-only ROMFS containing all 13 current deployable apps:
-`cat`, `chedit`, `cmp`, `cp`, `head`, `hexdump`, `ls`, `msh`, `sbsh`,
-`sleep`, `stat`, `systime` and `wc` (each with an `.elf` suffix).
+`/bin` is a read-only ROMFS containing all 15 current deployable apps:
+`cat`, `chedit`, `cmp`, `cp`, `crash`, `head`, `hello`, `hexdump`, `ls`,
+`msh`, `sbsh`, `sleep`, `stat`, `systime` and `wc` (each with an `.elf`
+suffix).
 `/dev` exposes `ttyS0` and `null`. There is no writable file system;
 commands which create or modify files cannot do so in `/bin`.
 
