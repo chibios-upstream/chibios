@@ -535,19 +535,39 @@ static void usb_lld_serve_interrupt(USBDriver *usbp) {
    * pre-reset snapshot are equally stale, so the handler stops here;
    * anything still genuinely pending re-enters the interrupt. */
   if (ints & USB_INTS_BUS_RESET) {
-    USB->CLR.SIESTATUS = USB_SIE_STATUS_BUS_RESET;
+    uint32_t stale;
 
     /* Suspend/resume causes captured in this snapshot predate the reset
-       and are discarded. SETUP_REC is deliberately preserved: when
-       interrupt service was delayed past the end of the reset condition
-       the same snapshot can already hold the first genuine SETUP of the
-       fresh bus, and discarding it would force a host retry. The sticky
-       flag makes the handler re-enter after the reset processing and
-       serve that SETUP against clean state; a stale pre-reset SETUP
-       handled the same way is harmless because a new SETUP always
-       supersedes EP0 state. */
-    USB->CLR.SIESTATUS = USB_SIE_STATUS_SUSPENDED |
-                         USB_SIE_STATUS_RESUME;
+       and are discarded. */
+    stale = USB_SIE_STATUS_SUSPENDED | USB_SIE_STATUS_RESUME;
+
+    /* A SETUP can be pending together with the reset when the interrupt
+       service was delayed. One received after the reset is the first
+       SETUP of the fresh bus: SETUP_REC is left set, the handler
+       re-enters after the reset processing and serves it against clean
+       state, discarding it would force a host retry. One received before
+       the reset must not be served: the request would be executed, and
+       its reply left in the endpoint zero buffer for the next transfer,
+       in a device that the host has just reset. The two status bits do
+       not tell the order, the SETUP is known to predate the reset in two
+       cases:
+       - The device still has a non-zero address. The address is cleared
+         by usb_lld_reset() only, the controller keeps it across a bus
+         reset, and a host addresses a device at zero after a reset, so
+         that SETUP was accepted at the old address.
+       - The bus is still in the reset condition, no packet can have
+         followed the reset yet.
+       What is left is a reset that is over, pending in a device at
+       address zero. There the SETUP is served, it is normally the first
+       one of the enumeration; a stale one cannot be told apart there and
+       is served too. */
+    if (((USB->DEVADDRCTRL & USB_ADDR_ENDP0_ADDRESS_Msk) != 0U) ||
+        ((USB->SIESTATUS & USB_SIE_STATUS_LINE_STATE_Msk) == 0U)) {
+      stale |= USB_SIE_STATUS_SETUP_REC;
+    }
+
+    USB->CLR.SIESTATUS = USB_SIE_STATUS_BUS_RESET;
+    USB->CLR.SIESTATUS = stale;
 
     _usb_reset(usbp);
     return;
