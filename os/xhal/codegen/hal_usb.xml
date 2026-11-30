@@ -1504,27 +1504,26 @@ if (self->ep0setup != 0U) {
 }
 
 msg = chThdSuspendTimeoutS(&self->ep0thread, TIME_INFINITE);
-if ((msg == MSG_OK) &&
-    ((self->ep0setup == 0U) ||
-     (self->state == HAL_DRV_STATE_STOP) ||
-     (self->state == HAL_DRV_STATE_STOPPING))) {
+if (msg == MSG_OK) {
+  if ((self->ep0setup != 0U) &&
+      (self->state != HAL_DRV_STATE_STOP) &&
+      (self->state != HAL_DRV_STATE_STOPPING)) {
+    self->ep0setup = 0U;
+    ep0_take_request_i(self);
+    chSysUnlock();
+    return MSG_OK;
+  }
   /* A bus reset, a suspend, a fault or a stop served after the SETUP made
      this thread ready, and before it ran, has discarded that SETUP. A stop
      in progress may not have withdrawn it yet.*/
   msg = (self->state == USB_ERROR) ? HAL_RET_HW_FAILURE : MSG_RESET;
 }
-if (msg == MSG_OK) {
-  self->ep0setup = 0U;
-  ep0_take_request_i(self);
-}
-else {
-  self->ep0reset = 0U;
-  /* The state is checked, not the message: after a restart a stale
-     failure must not unconfigure the new session.*/
-  if (self->state == USB_ERROR) {
-    usb_unconfigure_services_i(self);
-    chSchRescheduleS();
-  }
+self->ep0reset = 0U;
+/* The state is checked, not the message: after a restart a stale
+   failure must not unconfigure the new session.*/
+if (self->state == USB_ERROR) {
+  usb_unconfigure_services_i(self);
+  chSchRescheduleS();
 }
 chSysUnlock();
 
