@@ -117,6 +117,7 @@ static hal_usb_service_c *usbbnd_get_ep_owner(hal_usb_binder_c *binderp,
 
 static bool usbbnd_service_conflict(const hal_usb_service_info_t *ap,
                                     const hal_usb_service_info_t *bp) {
+
   if (usbbnd_if_conflict(ap, bp)) {
     return true;
   }
@@ -136,6 +137,7 @@ static bool usbbnd_service_conflict(const hal_usb_service_info_t *ap,
  * @iclass
  */
 static void usb_post_events_i(hal_usb_driver_c *usbp, usbeventflags_t flags) {
+
   chDbgCheckClassI();
 
   if (usbp->state != USB_ERROR) {
@@ -153,6 +155,7 @@ static void usb_post_events_i(hal_usb_driver_c *usbp, usbeventflags_t flags) {
  * @iclass
  */
 static void usb_unconfigure_services_i(hal_usb_driver_c *usbp) {
+
   chDbgCheckClassI();
 
   if (usbp->svcconfigured) {
@@ -173,6 +176,7 @@ static void usb_unconfigure_services_i(hal_usb_driver_c *usbp) {
  * @iclass
  */
 static void usb_unconfigure_device_i(hal_usb_driver_c *usbp) {
+
   chDbgCheckClassI();
 
   usbDisableEndpointsI(usbp);
@@ -194,6 +198,7 @@ static void usb_unconfigure_device_i(hal_usb_driver_c *usbp) {
  * @iclass
  */
 static void setup_reset_i(hal_usb_driver_c *usbp) {
+
   chDbgCheckClassI();
 
   usbp->receiving &= ~1U;
@@ -213,6 +218,7 @@ static void setup_reset_i(hal_usb_driver_c *usbp) {
  * @iclass
  */
 static void setup_error_i(hal_usb_driver_c *usbp) {
+
   chDbgCheckClassI();
 
   usb_lld_stall_in(usbp, 0U);
@@ -226,10 +232,12 @@ static void setup_error_i(hal_usb_driver_c *usbp) {
 }
 
 static void ep0_resume_waiter_i(hal_usb_driver_c *usbp, msg_t msg) {
+
   chThdResumeI(&usbp->ep0thread, msg);
 }
 
 static void ep0_signal_reset_i(hal_usb_driver_c *usbp) {
+
   usbp->ep0setup = 0U;
   usbp->ep0reset = 1U;
   usbp->ep0endcb = NULL;
@@ -238,6 +246,7 @@ static void ep0_signal_reset_i(hal_usb_driver_c *usbp) {
 }
 
 static void ep0_signal_setup_i(hal_usb_driver_c *usbp, msg_t msg) {
+
   usbp->ep0setup = 1U;
   usbp->ep0reset = 0U;
   usbp->ep0endcb = NULL;
@@ -246,11 +255,13 @@ static void ep0_signal_setup_i(hal_usb_driver_c *usbp, msg_t msg) {
 }
 
 static void ep0_take_request_i(hal_usb_driver_c *usbp) {
+
   memcpy(usbp->ep0req, usbp->setup, sizeof (usbp->ep0req));
   usbp->ep0rseq = usbp->ep0seq;
 }
 
 static bool ep0_is_current_i(hal_usb_driver_c *usbp) {
+
   if ((usbp->state == HAL_DRV_STATE_UNINIT) ||
       (usbp->state == HAL_DRV_STATE_STOP) ||
       (usbp->state == HAL_DRV_STATE_STARTING) ||
@@ -279,6 +290,7 @@ static bool ep0_is_current_i(hal_usb_driver_c *usbp) {
  * @iclass
  */
 static bool ep0_accept_no_data_i(hal_usb_driver_c *usbp) {
+
   chDbgCheckClassI();
 
   if (!ep0_is_current_i(usbp)) {
@@ -293,6 +305,7 @@ static bool ep0_accept_no_data_i(hal_usb_driver_c *usbp) {
 }
 
 static void set_address(hal_usb_driver_c *usbp) {
+
   chSysLockFromISR();
   /* Bus events must not undo the lifecycle transition made by drvStop().*/
   if ((usbp->state == HAL_DRV_STATE_READY) || (usbp->state == USB_SELECTED)) {
@@ -308,6 +321,7 @@ static void set_address(hal_usb_driver_c *usbp) {
 }
 
 static void set_test_mode(hal_usb_driver_c *usbp) {
+
   chSysLockFromISR();
   /* The request is the one whose status stage has just completed, a SETUP
      or a reset would have removed this callback.*/
@@ -984,6 +998,7 @@ msg_t usbBinderSetup(void *ip, bool *handledp) {
  * @init
  */
 void usbInit(void) {
+
   usb_lld_init();
 }
 
@@ -1096,6 +1111,7 @@ void _usb_reset(hal_usb_driver_c *usbp) {
  * @notapi
  */
 void _usb_suspend(hal_usb_driver_c *usbp) {
+
   if ((usbp->state != HAL_DRV_STATE_STOPPING) &&
       (usbp->state != USB_SUSPENDED) && (usbp->state != USB_ERROR)) {
 #if USB_USE_SYNCHRONIZATION == TRUE
@@ -1138,6 +1154,7 @@ void _usb_suspend(hal_usb_driver_c *usbp) {
  * @notapi
  */
 void _usb_wakeup(hal_usb_driver_c *usbp) {
+
   if (usbp->state == USB_SUSPENDED) {
     usbp->state = usbp->saved_state;
     chSysLockFromISR();
@@ -1239,6 +1256,7 @@ void _usb_ep0in(hal_usb_driver_c *usbp, usbep_t ep) {
  * @notapi
  */
 void _usb_ep0out(hal_usb_driver_c *usbp, usbep_t ep) {
+
   chDbgAssert(ep == 0U, "EP not zero");
 
   switch (usbp->ep0state) {
@@ -1340,6 +1358,7 @@ void __usbsvc_dispose_impl(void *ip) {
  */
 msg_t __usbsvc_bind_impl(void *ip, struct hal_usb_binder *binderp) {
   hal_usb_service_c *self = (hal_usb_service_c *)ip;
+
   (void)self;
   (void)binderp;
 
@@ -1354,6 +1373,7 @@ msg_t __usbsvc_bind_impl(void *ip, struct hal_usb_binder *binderp) {
  */
 void __usbsvc_unbind_impl(void *ip) {
   hal_usb_service_c *self = (hal_usb_service_c *)ip;
+
   (void)self;
 }
 
@@ -1365,6 +1385,7 @@ void __usbsvc_unbind_impl(void *ip) {
  */
 void __usbsvc_reset_impl(void *ip) {
   hal_usb_service_c *self = (hal_usb_service_c *)ip;
+
   (void)self;
 }
 
@@ -1376,6 +1397,7 @@ void __usbsvc_reset_impl(void *ip) {
  */
 void __usbsvc_configure_impl(void *ip) {
   hal_usb_service_c *self = (hal_usb_service_c *)ip;
+
   (void)self;
 }
 
@@ -1387,6 +1409,7 @@ void __usbsvc_configure_impl(void *ip) {
  */
 void __usbsvc_unconfigure_impl(void *ip) {
   hal_usb_service_c *self = (hal_usb_service_c *)ip;
+
   (void)self;
 }
 
@@ -1398,6 +1421,7 @@ void __usbsvc_unconfigure_impl(void *ip) {
  */
 void __usbsvc_suspend_impl(void *ip) {
   hal_usb_service_c *self = (hal_usb_service_c *)ip;
+
   (void)self;
 }
 
@@ -1409,6 +1433,7 @@ void __usbsvc_suspend_impl(void *ip) {
  */
 void __usbsvc_wakeup_impl(void *ip) {
   hal_usb_service_c *self = (hal_usb_service_c *)ip;
+
   (void)self;
 }
 
@@ -1420,6 +1445,7 @@ void __usbsvc_wakeup_impl(void *ip) {
  */
 void __usbsvc_sof_impl(void *ip) {
   hal_usb_service_c *self = (hal_usb_service_c *)ip;
+
   (void)self;
 }
 
@@ -1432,6 +1458,7 @@ void __usbsvc_sof_impl(void *ip) {
  */
 void __usbsvc_in_impl(void *ip, usbep_t ep) {
   hal_usb_service_c *self = (hal_usb_service_c *)ip;
+
   (void)self;
   (void)ep;
 }
@@ -1445,6 +1472,7 @@ void __usbsvc_in_impl(void *ip, usbep_t ep) {
  */
 void __usbsvc_out_impl(void *ip, usbep_t ep) {
   hal_usb_service_c *self = (hal_usb_service_c *)ip;
+
   (void)self;
   (void)ep;
 }
@@ -1460,6 +1488,7 @@ void __usbsvc_out_impl(void *ip, usbep_t ep) {
  */
 bool __usbsvc_clear_halt_impl(void *ip, usbep_t ep, bool in) {
   hal_usb_service_c *self = (hal_usb_service_c *)ip;
+
   (void)self;
   (void)ep;
   (void)in;
@@ -1477,6 +1506,7 @@ bool __usbsvc_clear_halt_impl(void *ip, usbep_t ep, bool in) {
  */
 void __usbsvc_halt_cleared_impl(void *ip, usbep_t ep, bool in) {
   hal_usb_service_c *self = (hal_usb_service_c *)ip;
+
   (void)self;
   (void)ep;
   (void)in;
@@ -1492,6 +1522,7 @@ void __usbsvc_halt_cleared_impl(void *ip, usbep_t ep, bool in) {
  */
 msg_t __usbsvc_setup_impl(void *ip, bool *handledp) {
   hal_usb_service_c *self = (hal_usb_service_c *)ip;
+
   (void)self;
   if (handledp != NULL) {
     *handledp = false;
@@ -1561,6 +1592,7 @@ void __usbbnd_dispose_impl(void *ip) {
  */
 msg_t __usbbnd_bind_impl(void *ip, hal_usb_driver_c *usbp) {
   hal_usb_binder_c *self = (hal_usb_binder_c *)ip;
+
   (void)self;
   (void)usbp;
 
@@ -1575,6 +1607,7 @@ msg_t __usbbnd_bind_impl(void *ip, hal_usb_driver_c *usbp) {
  */
 void __usbbnd_unbind_impl(void *ip) {
   hal_usb_binder_c *self = (hal_usb_binder_c *)ip;
+
   (void)self;
 }
 
@@ -1592,6 +1625,7 @@ const usb_descriptor_t *__usbbnd_get_descriptor_impl(void *ip, uint8_t dtype,
                                                      uint8_t dindex,
                                                      uint16_t lang) {
   hal_usb_binder_c *self = (hal_usb_binder_c *)ip;
+
   (void)self;
   (void)dtype;
   (void)dindex;
@@ -1946,6 +1980,7 @@ void __usb_stop_impl(void *ip, driver_state_t prevstate) {
  */
 const void *__usb_setcfg_impl(void *ip, const void *config) {
   hal_usb_driver_c *self = (hal_usb_driver_c *)ip;
+
   if ((self->state == USB_SELECTED) ||
       (self->state == USB_ACTIVE) ||
       (self->state == USB_SUSPENDED)) {
@@ -1965,6 +2000,7 @@ const void *__usb_setcfg_impl(void *ip, const void *config) {
  */
 const void *__usb_selcfg_impl(void *ip, unsigned cfgnum) {
   hal_usb_driver_c *self = (hal_usb_driver_c *)ip;
+
   if ((self->state == USB_SELECTED) ||
       (self->state == USB_ACTIVE) ||
       (self->state == USB_SUSPENDED)) {
@@ -2070,6 +2106,7 @@ msg_t usbUnbind(void *ip) {
  */
 void usbConnectBus(void *ip) {
   hal_usb_driver_c *self = (hal_usb_driver_c *)ip;
+
   chDbgCheck(self != NULL);
   chDbgAssert(self->binder != NULL, "no binder");
 
@@ -2087,6 +2124,7 @@ void usbConnectBus(void *ip) {
  */
 void usbDisconnectBus(void *ip) {
   hal_usb_driver_c *self = (hal_usb_driver_c *)ip;
+
   chDbgCheck(self != NULL);
 
   usb_lld_disconnect_bus(self);
@@ -2103,6 +2141,7 @@ void usbDisconnectBus(void *ip) {
  */
 void usbInitEndpointI(void *ip, usbep_t ep, const USBEndpointConfig *epcp) {
   hal_usb_driver_c *self = (hal_usb_driver_c *)ip;
+
   chDbgCheckClassI();
   chDbgCheck((self != NULL) && (epcp != NULL) &&
                (ep <= (usbep_t)USB_MAX_ENDPOINTS));
@@ -2171,6 +2210,7 @@ void usbDisableEndpointsI(void *ip) {
  */
 void usbReadSetupI(void *ip, usbep_t ep, uint8_t *buf) {
   hal_usb_driver_c *self = (hal_usb_driver_c *)ip;
+
   chDbgCheckClassI();
   chDbgCheck((self != NULL) && (buf != NULL) &&
                (ep <= (usbep_t)USB_MAX_ENDPOINTS));
@@ -2428,6 +2468,7 @@ msg_t usbEp0WaitSetup(void *ip) {
  */
 msg_t usbEp0Reply(void *ip, const uint8_t *buf, size_t n) {
   hal_usb_driver_c *self = (hal_usb_driver_c *)ip;
+
   chDbgCheck(self != NULL);
 
   return ep0_reply_or_ack(self, buf, n);
@@ -2451,6 +2492,7 @@ msg_t usbEp0Reply(void *ip, const uint8_t *buf, size_t n) {
  */
 msg_t usbEp0Receive(void *ip, uint8_t *buf, size_t n) {
   hal_usb_driver_c *self = (hal_usb_driver_c *)ip;
+
   chDbgCheck(self != NULL);
 
   return ep0_receive_or_status(self, buf, n);
@@ -2466,6 +2508,7 @@ msg_t usbEp0Receive(void *ip, uint8_t *buf, size_t n) {
  */
 msg_t usbEp0Acknowledge(void *ip) {
   hal_usb_driver_c *self = (hal_usb_driver_c *)ip;
+
   chDbgCheck(self != NULL);
 
   return ep0_receive_or_status(self, NULL, 0U);
@@ -2480,6 +2523,7 @@ msg_t usbEp0Acknowledge(void *ip) {
  */
 void usbEp0Stall(void *ip) {
   hal_usb_driver_c *self = (hal_usb_driver_c *)ip;
+
   chDbgCheck(self != NULL);
 
   chSysLock();
@@ -2513,6 +2557,7 @@ void usbEp0Stall(void *ip) {
  */
 const uint8_t *usbEp0GetRequestX(void *ip) {
   hal_usb_driver_c *self = (hal_usb_driver_c *)ip;
+
   return self->ep0req;
 }
 
@@ -2533,6 +2578,7 @@ const uint8_t *usbEp0GetRequestX(void *ip) {
  */
 bool usbEp0IsCurrentI(void *ip) {
   hal_usb_driver_c *self = (hal_usb_driver_c *)ip;
+
   chDbgCheckClassI();
 
   return ep0_is_current_i(self);
@@ -2855,6 +2901,7 @@ msg_t usbEp0HandleStandardRequest(void *ip, bool *handledp) {
  */
 bool usbStallReceiveI(void *ip, usbep_t ep) {
   hal_usb_driver_c *self = (hal_usb_driver_c *)ip;
+
   chDbgCheckClassI();
   chDbgCheck((self != NULL) && (ep <= (usbep_t)USB_MAX_ENDPOINTS));
 
@@ -2879,6 +2926,7 @@ bool usbStallReceiveI(void *ip, usbep_t ep) {
  */
 bool usbStallTransmitI(void *ip, usbep_t ep) {
   hal_usb_driver_c *self = (hal_usb_driver_c *)ip;
+
   chDbgCheckClassI();
   chDbgCheck((self != NULL) && (ep <= (usbep_t)USB_MAX_ENDPOINTS));
 
@@ -2902,6 +2950,7 @@ bool usbStallTransmitI(void *ip, usbep_t ep) {
  */
 void usbWakeupHost(void *ip) {
   hal_usb_driver_c *self = (hal_usb_driver_c *)ip;
+
   chDbgCheck(self != NULL);
 
   if ((self->state == USB_SUSPENDED) && ((self->status & 2U) != 0U)) {
