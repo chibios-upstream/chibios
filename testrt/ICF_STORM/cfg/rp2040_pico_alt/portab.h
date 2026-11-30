@@ -53,6 +53,14 @@
 #define PORTAB_IRQ_LOW_PRIORITY     3U
 #define PORTAB_IRQ_HIGH_PRIORITY    1U
 
+/*
+ * Code of the two OS-aware handlers, the functions identical code folding
+ * acts on: with this port, the handlers themselves, called by the common
+ * dispatcher.
+ */
+#define PORTAB_IRQ_A_CODE           VectorA8
+#define PORTAB_IRQ_B_CODE           VectorAC
+
 /*===========================================================================*/
 /* Module pre-compile time settings.                                         */
 /*===========================================================================*/

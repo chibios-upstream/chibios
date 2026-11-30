@@ -46,6 +46,9 @@
  *          The IRQ priorities are swapped on every phase, so each handler
  *          is the nested one in half of the phases, whichever of the two is
  *          folded.
+ *          Before the phases, a further check verifies that one handler has
+ *          been folded into a call thunk to the other, the case the test is
+ *          made for.
  * @note    The handlers are defined in this module, with the board vector
  *          names and IRQ numbers from @p portab.h, so that their common
  *          body is expanded in both before the compiler compares them.
@@ -56,9 +59,13 @@
  *          happens in optimized builds (@p -O2, @p -Os) while their bodies
  *          stay identical. With @p CORTEX_ALTERNATE_SWITCH the assertion in
  *          @p PORT_CHECK_IRQ_PRIORITY() embeds @p __func__, so assertions
- *          must stay disabled. Check the image: one handler (on the standard
- *          port one @p __port_irq_body_ function) is an 8-byte thunk calling
- *          the other, see @p arm-none-eabi-nm @p -S.
+ *          must stay disabled. The folding check decodes the first
+ *          instructions of the two functions named by @p PORTAB_IRQ_A_CODE
+ *          and @p PORTAB_IRQ_B_CODE in @p portab.h, the handlers or, on a
+ *          port with per-handler trampolines, their bodies: a push of LR
+ *          followed by a BL to the other function is a call thunk. An alias
+ *          or a tail branch would not disturb LR and is not reported as a
+ *          fold.
  *
  * @addtogroup ICF_STORM
  * @{
@@ -76,6 +83,12 @@
 /*===========================================================================*/
 /* Module local definitions.                                                 */
 /*===========================================================================*/
+
+/*
+ * Name of a function as a string, after macro expansion.
+ */
+#define ICF_NAME2(s)                        #s
+#define ICF_NAME(s)                         ICF_NAME2(s)
 
 /*===========================================================================*/
 /* Module exported variables.                                                */
@@ -193,6 +206,40 @@ static inline void serve(void) {
 }
 
 /*
+ * Returns true if the code at @p fn starts with a call thunk to @p target:
+ * a push of LR followed by a BL to the target, the form a folded function
+ * takes when it keeps its own address.
+ */
+static bool is_call_thunk(uintptr_t fn, uintptr_t target) {
+  const uint16_t *p = (const uint16_t *)(fn & ~(uintptr_t)1U);
+  uint32_t s, i1, i2, offset;
+
+  /* PUSH, T1 encoding, with LR in the register list.*/
+  if ((p[0] & 0xFF00U) != 0xB500U) {
+    return false;
+  }
+
+  /* BL, T1 encoding, first and second halfword.*/
+  if (((p[1] & 0xF800U) != 0xF000U) || ((p[2] & 0xD000U) != 0xD000U)) {
+    return false;
+  }
+
+  /* Offset SignExtend(S:I1:I2:imm10:imm11:'0'), with I1 = NOT(J1 EOR S) and
+     I2 = NOT(J2 EOR S), relative to the address of the BL plus 4.*/
+  s  = ((uint32_t)p[1] >> 10) & 1U;
+  i1 = ~((((uint32_t)p[2] >> 13) & 1U) ^ s) & 1U;
+  i2 = ~((((uint32_t)p[2] >> 11) & 1U) ^ s) & 1U;
+  offset = (i1 << 23) | (i2 << 22) | (((uint32_t)p[1] & 0x3FFU) << 12) |
+           (((uint32_t)p[2] & 0x7FFU) << 1);
+  if (s != 0U) {
+    offset |= 0xFF000000U;
+  }
+
+  return ((uintptr_t)&p[1] + 4U + (uintptr_t)offset) ==
+         (target & ~(uintptr_t)1U);
+}
+
+/*
  * Woken by the handlers, its priority is above the trigger thread.
  */
 static THD_FUNCTION(waiter_thread, arg) {
@@ -202,6 +249,9 @@ static THD_FUNCTION(waiter_thread, arg) {
 
   while (true) {
     (void)chSemWait(&sem);
+    if (chThdShouldTerminateX()) {
+      break;
+    }
     served++;
   }
 }
@@ -214,7 +264,7 @@ static THD_FUNCTION(canary_thread, arg) {
   (void)arg;
   chRegSetThreadName("canary");
 
-  while (true) {
+  while (!chThdShouldTerminateX()) {
     canary++;
   }
 }
@@ -270,8 +320,13 @@ static void report(const char *name, unsigned phase, bool ok) {
   else {
     fail_count++;
   }
-  chprintf(config->out, "  [%s] phase %u: %s\r\n",
-           ok ? "PASS" : "FAIL", phase, name);
+  if (phase == 0U) {
+    chprintf(config->out, "  [%s] %s\r\n", ok ? "PASS" : "FAIL", name);
+  }
+  else {
+    chprintf(config->out, "  [%s] phase %u: %s\r\n",
+             ok ? "PASS" : "FAIL", phase, name);
+  }
 }
 
 static void execute_phase(unsigned phase) {
@@ -289,6 +344,12 @@ static void execute_phase(unsigned phase) {
     outer = PORTAB_IRQ_B_NUMBER;
     inner = PORTAB_IRQ_A_NUMBER;
   }
+
+  /* The priorities are changed only while the two IRQs are disabled, the
+     ARMv6-M NVIC does not support changing the priority of an enabled
+     interrupt.*/
+  nvicDisableVector(PORTAB_IRQ_A_NUMBER);
+  nvicDisableVector(PORTAB_IRQ_B_NUMBER);
   nvicEnableVector(outer, PORTAB_IRQ_LOW_PRIORITY);
   nvicEnableVector(inner, PORTAB_IRQ_HIGH_PRIORITY);
   outer_mask = 1U << outer;
@@ -304,9 +365,10 @@ static void execute_phase(unsigned phase) {
   tp = chThdCreateStatic(trigger_wa, sizeof trigger_wa, NORMALPRIO - 2,
                          trigger_thread, NULL);
 
-  /* Waking up every millisecond, the system tick interrupt lands at any
-     point of the handlers and of the context switches, also nested into
-     the outer handler.*/
+  /* Waking up every millisecond, the system tick interrupt also lands
+     inside the outer handler, which it preempts, and between the handlers
+     and the context switches. It cannot preempt the nested handler or a
+     critical zone.*/
   for (i = 0U; i < (unsigned)ICF_STORM_CFG_PHASE_TIME; i++) {
     chThdSleepMilliseconds(1);
   }
@@ -372,15 +434,18 @@ CH_FAST_IRQ_HANDLER(PORTAB_IRQ_FAST_HANDLER) {
  * @api
  */
 void icf_storm_execute(const icf_storm_config_t *cfg) {
+  thread_t *waiter_tp, *canary_tp;
+  uintptr_t a, b;
+  bool folded;
   unsigned i;
 
   config = cfg;
 
   chSemObjectInit(&sem, (cnt_t)0);
-  (void)chThdCreateStatic(waiter_wa, sizeof waiter_wa, NORMALPRIO - 1,
-                          waiter_thread, NULL);
-  (void)chThdCreateStatic(canary_wa, sizeof canary_wa, NORMALPRIO - 3,
-                          canary_thread, NULL);
+  waiter_tp = chThdCreateStatic(waiter_wa, sizeof waiter_wa, NORMALPRIO - 1,
+                                waiter_thread, NULL);
+  canary_tp = chThdCreateStatic(canary_wa, sizeof canary_wa, NORMALPRIO - 3,
+                                canary_thread, NULL);
 
   /* Printing environment information.*/
   chprintf(cfg->out, "\r\n*** ChibiOS/RT ICF-STORM nested identical handlers"
@@ -409,6 +474,27 @@ void icf_storm_execute(const icf_storm_config_t *cfg) {
   chprintf(cfg->out, "*** Phase time:   %d mS\r\n\r\n",
            ICF_STORM_CFG_PHASE_TIME);
 
+  /* The phases cover the defect only if one OS-aware handler has been
+     folded into a call thunk to the other.*/
+  a = (uintptr_t)PORTAB_IRQ_A_CODE;
+  b = (uintptr_t)PORTAB_IRQ_B_CODE;
+  folded = true;
+  if (is_call_thunk(b, a)) {
+    chprintf(cfg->out, "Folding: %s calls %s\r\n",
+             ICF_NAME(PORTAB_IRQ_B_CODE), ICF_NAME(PORTAB_IRQ_A_CODE));
+  }
+  else if (is_call_thunk(a, b)) {
+    chprintf(cfg->out, "Folding: %s calls %s\r\n",
+             ICF_NAME(PORTAB_IRQ_A_CODE), ICF_NAME(PORTAB_IRQ_B_CODE));
+  }
+  else {
+    chprintf(cfg->out, "Folding: none, %s and %s are not a call thunk\r\n",
+             ICF_NAME(PORTAB_IRQ_A_CODE), ICF_NAME(PORTAB_IRQ_B_CODE));
+    folded = false;
+  }
+  report("one handler folded into a call thunk to the other", 0U, folded);
+  chprintf(cfg->out, "\r\n");
+
   nvicEnableVector(PORTAB_IRQ_FAST_NUMBER, PORTAB_IRQ_LOW_PRIORITY);
 
   for (i = 1U; i <= (unsigned)ICF_STORM_CFG_PHASES; i++) {
@@ -417,6 +503,13 @@ void icf_storm_execute(const icf_storm_config_t *cfg) {
   nvicDisableVector(PORTAB_IRQ_A_NUMBER);
   nvicDisableVector(PORTAB_IRQ_B_NUMBER);
   nvicDisableVector(PORTAB_IRQ_FAST_NUMBER);
+
+  /* The helper threads end, the waiter is woken one last time.*/
+  chThdTerminate(waiter_tp);
+  chThdTerminate(canary_tp);
+  chSemSignal(&sem);
+  (void)chThdWait(waiter_tp);
+  (void)chThdWait(canary_tp);
 
   chprintf(cfg->out, "\r\n  Results: %u pass, %u fail\r\n",
            pass_count, fail_count);

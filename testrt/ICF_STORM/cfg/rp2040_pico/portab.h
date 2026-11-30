@@ -53,6 +53,14 @@
 #define PORTAB_IRQ_LOW_PRIORITY     3U
 #define PORTAB_IRQ_HIGH_PRIORITY    1U
 
+/*
+ * Code of the two OS-aware handlers, the functions identical code folding
+ * acts on: with this port, the handler bodies the vector trampolines jump
+ * to.
+ */
+#define PORTAB_IRQ_A_CODE           __port_irq_body_VectorA8
+#define PORTAB_IRQ_B_CODE           __port_irq_body_VectorAC
+
 /*===========================================================================*/
 /* Module pre-compile time settings.                                         */
 /*===========================================================================*/
