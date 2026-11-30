@@ -125,7 +125,7 @@
         <description>Selects the MSIK frequency range.</description>
       </config>
       <config name="MSIK_STOP_ENABLE" type="bool" default="FALSE">
-        <description>Keeps MSIK enabled for autonomous peripherals in Stop 0, Stop 1, and Stop 2 modes.</description>
+        <description>Keeps MSIK enabled for autonomous peripherals in Stop 0, Stop 1, and Stop 2 modes. An enabled MSIK must not exceed 24 MHz when this option is TRUE.</description>
       </config>
       <config name="MSIBIAS" type="set"
               default="RCC_ICSCR1_MSIBIAS_CONTINUOUS"
@@ -179,6 +179,7 @@
     <limit-set>
       <limit name="HSECLK" min="yes" max="yes" />
       <limit name="LSECLK" min="yes" max="yes" />
+      <limit name="MSIKCLK" min="no" max="yes" />
       <limit name="PLLIN" min="yes" max="yes" />
       <limit name="PLLVCO" min="yes" max="yes" />
       <limit name="PLLP" min="yes" max="yes" />
@@ -219,6 +220,10 @@
         <limit name="LSECLK">
           <case when="defined(STM32_LSE_BYPASS)" min="5000" max="40000" />
           <default min="32768" max="32768" />
+        </limit>
+        <limit name="MSIKCLK">
+          <case when="STM32_CFG_MSIK_STOP_ENABLE == TRUE" max="24000000" />
+          <default max="48000000" />
         </limit>
         <limit name="PLLIN" min="4000000" max="16000000" />
         <limit name="PLLVCO" min="128000000" max="544000000" />
@@ -310,6 +315,10 @@
           <case when="defined(STM32_LSE_BYPASS)" min="5000" max="40000" />
           <default min="32768" max="32768" />
         </limit>
+        <limit name="MSIKCLK">
+          <case when="STM32_CFG_MSIK_STOP_ENABLE == TRUE" max="24000000" />
+          <default max="48000000" />
+        </limit>
         <limit name="PLLIN" min="4000000" max="16000000" />
         <limit name="PLLVCO" min="128000000" max="544000000" />
         <limit name="PLLP" min="1000000" max="110000000" />
@@ -398,6 +407,10 @@
           <case when="defined(STM32_LSE_BYPASS)" min="5000" max="40000" />
           <default min="32768" max="32768" />
         </limit>
+        <limit name="MSIKCLK">
+          <case when="STM32_CFG_MSIK_STOP_ENABLE == TRUE" max="24000000" />
+          <default max="48000000" />
+        </limit>
         <limit name="PLLIN" min="4000000" max="16000000" />
         <limit name="PLLVCO" min="128000000" max="330000000" />
         <limit name="PLLP" min="1000000" max="55000000" />
@@ -485,6 +498,10 @@
         <limit name="LSECLK">
           <case when="defined(STM32_LSE_BYPASS)" min="5000" max="40000" />
           <default min="32768" max="32768" />
+        </limit>
+        <limit name="MSIKCLK">
+          <case when="STM32_CFG_MSIK_STOP_ENABLE == TRUE" max="24000000" />
+          <default max="48000000" />
         </limit>
         <limit name="PLLIN" min="0" max="0" />
         <limit name="PLLVCO" min="0" max="0" />
@@ -693,6 +710,7 @@
       <description>MSI kernel oscillator</description>
       <bits target="CR" enabled="(RCC_CR_MSIKON | ((STM32_CFG_MSIK_STOP_ENABLE == TRUE) ? RCC_CR_MSIKERON : 0U))" disabled="0U" />
       <bits target="ICSCR1" enabled="(RCC_ICSCR1_MSIRGSEL_ICSCR1 | STM32_CFG_MSIBIAS)" disabled="0U" />
+      <limits ref="MSIKCLK" />
       <derived input="MSIKDIV" frequency="%I%" />
     </clock>
     <clock point="PLL1IN" enable="auto" dynamic="yes" private="true">
