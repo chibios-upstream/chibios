@@ -1536,6 +1536,11 @@ applied to a maintenance branch are marked *(backported to 21.11.6)*.
   ([#249](https://github.com/chibios-upstream/chibios/pull/249)), and a
   RAM-resident remote-panic halt that no longer calls into flash at `-O0`
   ([#556](https://github.com/chibios-upstream/chibios/pull/556)).
+- [RP] RP2040 and RP2350 SMP (classic and XHAL): a debugger reset, which
+  does not reset SIO, could leave the kernel spinlock claimed and hang the
+  next boot in `__port_smp_init()`. `start_core1()` now releases all the
+  SIO spinlocks while core 1 is held in reset
+  ([#724](https://github.com/chibios-upstream/chibios/pull/724)).
 - [RT] Initial SMP kernel-lock ownership is now established at startup
   ([#241](https://github.com/chibios-upstream/chibios/pull/241)), and explicit
   thread affinity is validated
