@@ -904,7 +904,8 @@ applied to a maintenance branch are marked *(backported to 21.11.6)*.
   and `tolower()`: on signed-char targets these read outside the
   classification table, and a whitespace skipping loop could spin. The OOP
   `oop_chscanf.c` float parsing also compiles again
-  ([#690](https://github.com/chibios-upstream/chibios/pull/690)).
+  ([#690](https://github.com/chibios-upstream/chibios/pull/690))
+  *(backported to 21.11.6)*.
 - [BUILD] The build rules searched every prerequisite in the source paths: a
   project compiling a file from a directory holding another build, like the
   NIL alternate port fixtures, resolved its `.dep` and `build` directories to
@@ -1211,7 +1212,8 @@ applied to a maintenance branch are marked *(backported to 21.11.6)*.
   *(backported to 21.11.6)*.
 - [STM32] `DCTL_TCTL()` in the STM32 OTGv1 `stm32_otg.h` was missing its
   closing parenthesis, so any use of it failed to compile
-  ([#734](https://github.com/chibios-upstream/chibios/pull/734)).
+  ([#734](https://github.com/chibios-upstream/chibios/pull/734))
+  *(backported to 21.11.6)*.
 - [STM32] On STM32C051, C071, C091 and C092 with `STM32_CLOCK_DYNAMIC`
   (classic and XHAL), `halClockSwitchMode()` ignored the `RCC_CR` `SYSDIV`
   divider, overstating the clock points used for baud rates, timers, timeouts,
