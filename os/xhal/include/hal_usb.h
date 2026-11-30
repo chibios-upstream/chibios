@@ -1413,6 +1413,7 @@ static inline hal_usb_service_c *usbServiceObjectInit(void *ip,
                                                       const hal_usb_service_info_t *infop,
                                                       const struct hal_usb_service_vmt *vmt) {
   hal_usb_service_c *self = (hal_usb_service_c *)ip;
+
   self = __usbsvc_objinit_impl(self, vmt);
   self->info = infop;
 
@@ -1430,6 +1431,7 @@ static inline hal_usb_service_c *usbServiceObjectInit(void *ip,
 CC_FORCE_INLINE
 static inline hal_usb_binder_c *usbServiceGetBinderX(void *ip) {
   hal_usb_service_c *self = (hal_usb_service_c *)ip;
+
   return (hal_usb_binder_c *)self->binder;
 }
 
@@ -1444,6 +1446,7 @@ static inline hal_usb_binder_c *usbServiceGetBinderX(void *ip) {
 CC_FORCE_INLINE
 static inline const hal_usb_service_info_t *usbServiceGetInfoX(void *ip) {
   hal_usb_service_c *self = (hal_usb_service_c *)ip;
+
   return self->info;
 }
 
@@ -1458,6 +1461,7 @@ static inline const hal_usb_service_info_t *usbServiceGetInfoX(void *ip) {
 CC_FORCE_INLINE
 static inline void usbServiceSetArgumentX(void *ip, void *arg) {
   hal_usb_service_c *self = (hal_usb_service_c *)ip;
+
   self->arg = arg;
 }
 
@@ -1472,6 +1476,7 @@ static inline void usbServiceSetArgumentX(void *ip, void *arg) {
 CC_FORCE_INLINE
 static inline void *usbServiceGetArgumentX(void *ip) {
   hal_usb_service_c *self = (hal_usb_service_c *)ip;
+
   return self->arg;
 }
 
@@ -1512,6 +1517,7 @@ static inline bool usbServiceOwnsInterfaceX(void *ip, uint8_t ifn) {
 CC_FORCE_INLINE
 static inline bool usbServiceOwnsInEndpointX(void *ip, usbep_t ep) {
   hal_usb_service_c *self = (hal_usb_service_c *)ip;
+
   if ((self->info == NULL) || (ep > (usbep_t)15U)) {
     return false;
   }
@@ -1532,6 +1538,7 @@ static inline bool usbServiceOwnsInEndpointX(void *ip, usbep_t ep) {
 CC_FORCE_INLINE
 static inline bool usbServiceOwnsOutEndpointX(void *ip, usbep_t ep) {
   hal_usb_service_c *self = (hal_usb_service_c *)ip;
+
   if ((self->info == NULL) || (ep > (usbep_t)15U)) {
     return false;
   }
@@ -1740,6 +1747,7 @@ CC_FORCE_INLINE
 static inline hal_usb_binder_c *usbBinderObjectInit(void *ip,
                                                     const struct hal_usb_binder_vmt *vmt) {
   hal_usb_binder_c *self = (hal_usb_binder_c *)ip;
+
   return __usbbnd_objinit_impl(self, vmt);
 }
 
@@ -1754,6 +1762,7 @@ static inline hal_usb_binder_c *usbBinderObjectInit(void *ip,
 CC_FORCE_INLINE
 static inline hal_usb_driver_c *usbBinderGetDriverX(void *ip) {
   hal_usb_binder_c *self = (hal_usb_binder_c *)ip;
+
   return self->usbp;
 }
 
@@ -1768,6 +1777,7 @@ static inline hal_usb_driver_c *usbBinderGetDriverX(void *ip) {
 CC_FORCE_INLINE
 static inline hal_usb_service_c *usbBinderGetFirstServiceX(void *ip) {
   hal_usb_binder_c *self = (hal_usb_binder_c *)ip;
+
   return self->services;
 }
 
@@ -1782,6 +1792,7 @@ static inline hal_usb_service_c *usbBinderGetFirstServiceX(void *ip) {
 CC_FORCE_INLINE
 static inline unsigned usbBinderGetServicesNumX(void *ip) {
   hal_usb_binder_c *self = (hal_usb_binder_c *)ip;
+
   return self->services_num;
 }
 
@@ -1796,6 +1807,7 @@ static inline unsigned usbBinderGetServicesNumX(void *ip) {
 CC_FORCE_INLINE
 static inline void usbBinderSetArgumentX(void *ip, void *arg) {
   hal_usb_binder_c *self = (hal_usb_binder_c *)ip;
+
   self->arg = arg;
 }
 
@@ -1810,6 +1822,7 @@ static inline void usbBinderSetArgumentX(void *ip, void *arg) {
 CC_FORCE_INLINE
 static inline void *usbBinderGetArgumentX(void *ip) {
   hal_usb_binder_c *self = (hal_usb_binder_c *)ip;
+
   return self->arg;
 }
 /** @} */
@@ -1850,6 +1863,7 @@ static inline hal_usb_driver_c *usbObjectInit(hal_usb_driver_c *self) {
 CC_FORCE_INLINE
 static inline usbstate_t usbGetDriverStateX(void *ip) {
   hal_usb_driver_c *self = (hal_usb_driver_c *)ip;
+
   return (usbstate_t)self->state;
 }
 
@@ -1864,6 +1878,7 @@ static inline usbstate_t usbGetDriverStateX(void *ip) {
 CC_FORCE_INLINE
 static inline hal_usb_binder_c *usbGetBinderX(void *ip) {
   hal_usb_driver_c *self = (hal_usb_driver_c *)ip;
+
   return self->binder;
 }
 
@@ -1878,6 +1893,7 @@ static inline hal_usb_binder_c *usbGetBinderX(void *ip) {
 CC_FORCE_INLINE
 static inline usbeventflags_t usbGetEventsX(void *ip) {
   hal_usb_driver_c *self = (hal_usb_driver_c *)ip;
+
   return self->events;
 }
 
@@ -1919,6 +1935,7 @@ static inline usbeventflags_t usbGetAndClearEventsX(void *ip,
 CC_FORCE_INLINE
 static inline uint16_t usbGetFrameNumberX(void *ip) {
   hal_usb_driver_c *self = (hal_usb_driver_c *)ip;
+
   (void)self;
   return usb_lld_get_frame_number(self);
 }
@@ -1935,6 +1952,7 @@ static inline uint16_t usbGetFrameNumberX(void *ip) {
 CC_FORCE_INLINE
 static inline size_t usbGetReceiveTransactionSizeX(void *ip, usbep_t ep) {
   hal_usb_driver_c *self = (hal_usb_driver_c *)ip;
+
   return usb_lld_get_transaction_size(self, ep);
 }
 /** @} */
