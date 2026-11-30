@@ -1041,6 +1041,12 @@ static bool hal_lld_clock_check_tree(const halclkcfg_t *ccp) {
     n = (ccp->rcc_icscr1 & RCC_ICSCR1_MSIKRANGE_Msk) >>
         RCC_ICSCR1_MSIKRANGE_Pos;
     msikclk = hal_lld_get_msi_frequency(n);
+
+    /* Autonomous peripherals cannot use MSIK above 24MHz in Stop modes. */
+    if (((ccp->rcc_cr & RCC_CR_MSIKERON) != 0U) &&
+        (msikclk > 24000000U)) {
+      return true;
+    }
   }
 
   if ((ccp->rcc_bdcr & RCC_BDCR_LSEON) != 0U) {
@@ -1310,7 +1316,8 @@ static bool hal_lld_clock_check_retained(const halclkcfg_t *ccp) {
   const uint32_t static_cr_mask =
     STM32_RCC_CR_CFG_MASK & ~(oscillator_enable_mask | pll_enable_mask);
   const uint32_t static_icscr1_mask =
-    STM32_RCC_ICSCR1_CFG_MASK & ~RCC_ICSCR1_MSISRANGE_Msk;
+    STM32_RCC_ICSCR1_CFG_MASK &
+    ~(RCC_ICSCR1_MSISRANGE_Msk | RCC_ICSCR1_MSIKRANGE_Msk);
   const uint32_t static_cfgr1_mask =
     STM32_RCC_CFGR1_CFG_MASK & ~RCC_CFGR1_SW_Msk;
 
@@ -1355,7 +1362,7 @@ static bool hal_lld_clock_check_retained(const halclkcfg_t *ccp) {
  * @brief   Resumes the current clock configuration after Stop 0, 1 or 2.
  * @details Registers retained by Stop are validated and not rewritten. Only
  *          voltage scaling, stopped oscillators, the booster, the Stop-limited
- *          MSIS range, PLLs and the system clock source are restored.
+ *          MSIS/MSIK ranges, PLLs and the system clock source are restored.
  * @note    The caller must keep interrupts masked until this function returns.
  * @note    A failure may leave the clock state partially restored. The caller
  *          must recover the clock state before interrupts are unmasked.
@@ -1415,7 +1422,9 @@ bool hal_lld_clock_resume(void) {
   if ((ccp->rcc_cr & RCC_CR_MSISON) != 0U) {
     wtmask |= RCC_CR_MSISRDY;
   }
-  if ((ccp->rcc_cr & RCC_CR_MSIKON) != 0U) {
+  /* STOPKERWUCK can also start MSIK when it is unused in RUN. Wait before
+     restoring its range even if the saved configuration leaves it off. */
+  if ((RCC->CR & RCC_CR_MSIKON) != 0U) {
     wtmask |= RCC_CR_MSIKRDY;
   }
   if ((ccp->rcc_cr & RCC_CR_HSION) != 0U) {
@@ -1450,8 +1459,9 @@ bool hal_lld_clock_resume(void) {
     }
   }
 
-  /* Stop can limit the MSIS range. MSIK range and shared control fields are
-     retained and were validated above. */
+  /* Stop can limit both MSI ranges. Shared control fields are retained
+     and were validated above. Restore MSIS first and update the timeout
+     timebase before waiting for MSIK. */
   if ((RCC->ICSCR1 & RCC_ICSCR1_MSISRANGE_Msk) !=
       (ccp->rcc_icscr1 & RCC_ICSCR1_MSISRANGE_Msk)) {
     halRegMaskedWrite32X(&RCC->ICSCR1,
@@ -1470,6 +1480,21 @@ bool hal_lld_clock_resume(void) {
       return true;
     }
     hal_lld_set_coreclock(hclk);
+  }
+
+  if ((RCC->ICSCR1 & RCC_ICSCR1_MSIKRANGE_Msk) !=
+      (ccp->rcc_icscr1 & RCC_ICSCR1_MSIKRANGE_Msk)) {
+    halRegMaskedWrite32X(&RCC->ICSCR1,
+                         RCC_ICSCR1_MSIKRANGE_Msk,
+                         ccp->rcc_icscr1 & RCC_ICSCR1_MSIKRANGE_Msk,
+                         true);
+    if (((RCC->CR & RCC_CR_MSIKON) != 0U) &&
+        halRegWaitAllSet32X(&RCC->CR,
+                            RCC_CR_MSIKRDY,
+                            STM32_CFG_OSCILLATORS_STARTUP_TIME,
+                            NULL)) {
+      return true;
+    }
   }
 
   /* PLL configuration is retained, only their enable state is lost. */
