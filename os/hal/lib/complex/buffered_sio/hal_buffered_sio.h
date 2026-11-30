@@ -90,7 +90,7 @@ struct BufferedSIODriverVMT {
 #define __buffered_sio_driver_data                                          \
   __buffered_serial_data                                                    \
   SIODriver             *siop;                                              \
-  bsiorxreadycb_t        rx_ready_cb;                                        \
+  bsiorxreadycb_t       rx_ready_cb;                                        \
   void                  *rx_ready_arg;                                      \
   size_t                rx_stop_watermark;                                  \
   size_t                rx_resume_watermark;                                \
@@ -290,7 +290,7 @@ extern "C" {
   msg_t bsioStart(BufferedSIODriver *bsiop, const BufferedSIOConfig *config);
 #if (BSIO_USE_RX_FLOW_CONTROL == TRUE) || defined(__DOXYGEN__)
   msg_t bsioSetRXFlowControl(BufferedSIODriver *bsiop, bsiorxreadycb_t cb,
-                            void *arg, size_t stop, size_t resume);
+                             void *arg, size_t stop, size_t resume);
 #endif
   void bsioStop(BufferedSIODriver *bsiop);
 #ifdef __cplusplus

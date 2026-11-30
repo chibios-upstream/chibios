@@ -317,7 +317,7 @@ void bsioObjectInit(BufferedSIODriver *bsiop, SIODriver *siop,
  * @api
  */
 msg_t bsioSetRXFlowControl(BufferedSIODriver *bsiop, bsiorxreadycb_t cb,
-                          void *arg, size_t stop, size_t resume) {
+                           void *arg, size_t stop, size_t resume) {
 
   osalDbgCheck(bsiop != NULL);
   osalSysLock();
