@@ -3256,8 +3256,12 @@ chSysUnlockFromISR();]]></implementation>
         <implementation><![CDATA[
 chSysLockFromISR();
 /* The request is the one whose status stage has just completed, a SETUP
-   or a reset would have removed this callback.*/
-usb_lld_set_test_mode(usbp, usbp->ep0req[5]);
+   or a reset would have removed this callback. A stop removes it too, but
+   after the state has changed: the driver is not accessed for a request
+   that a stop in progress has replaced.*/
+if (ep0_is_current_i(usbp)) {
+  usb_lld_set_test_mode(usbp, usbp->ep0req[5]);
+}
 chSysUnlockFromISR();]]></implementation>
       </function>
       <function name="ep0_reply_or_ack" ctype="msg_t">
