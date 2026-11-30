@@ -316,6 +316,13 @@ applied to a maintenance branch are marked *(backported to 21.11.6)*.
 - [STM32] FDCAN timestamp counter (`TSCC`) configuration, exposed and
   programmed in configuration mode across classic FDCANv1/FDCANv2 and XHAL
   FDCANv1 ([#237](https://github.com/chibios-upstream/chibios/pull/237)).
+- [STM32] FDCANv2 (STM32H7) configurable Message RAM layout: the element
+  counts of each area are set for all the instances with
+  `STM32_CAN_FDCAN_<area>_NBR` or for one instance with
+  `STM32_CAN_FDCAN<n>_<area>_NBR` in `mcuconf.h`; the enabled instances are
+  packed in the shared 10 KB Message RAM, the layout is checked at build
+  time and the defaults keep the previous allocation
+  ([#700](https://github.com/chibios-upstream/chibios/pull/700)).
 - [STM32] Configurable oscillator startup timeouts:
   `STM32_CFG_OSCILLATORS_STARTUP_TIME` is the deadline of the oscillators
   started together on STM32C0, G0, G4, H5, U3 and U5 (classic and XHAL),
