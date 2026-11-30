@@ -1209,6 +1209,9 @@ applied to a maintenance branch are marked *(backported to 21.11.6)*.
   `STM32_HCLK` (classic and XHAL), based on a patch by Bob Anderson
   ([#486](https://github.com/chibios-upstream/chibios/pull/486))
   *(backported to 21.11.6)*.
+- [STM32] `DCTL_TCTL()` in the STM32 OTGv1 `stm32_otg.h` was missing its
+  closing parenthesis, so any use of it failed to compile
+  ([#734](https://github.com/chibios-upstream/chibios/pull/734)).
 - [STM32] On STM32C051, C071, C091 and C092 with `STM32_CLOCK_DYNAMIC`
   (classic and XHAL), `halClockSwitchMode()` ignored the `RCC_CR` `SYSDIV`
   divider, overstating the clock points used for baud rates, timers, timeouts,
