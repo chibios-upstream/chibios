@@ -578,6 +578,7 @@ self->prev   = NULL;]]></implementation>
               </param>
               <return>The operation status.</return>
               <implementation><![CDATA[
+
 (void)self;
 (void)binderp;
 
@@ -586,12 +587,14 @@ return HAL_RET_SUCCESS;]]></implementation>
             <method name="usbServiceOnUnbind" shortname="unbind" ctype="void">
               <brief>Service-specific unbind hook.</brief>
               <implementation><![CDATA[
+
 (void)self;]]></implementation>
             </method>
             <method name="usbServiceOnResetI" shortname="reset" ctype="void">
               <brief>Service-specific reset notification hook.</brief>
               <iclass />
               <implementation><![CDATA[
+
 (void)self;]]></implementation>
             </method>
             <method name="usbServiceOnConfigureI" shortname="configure"
@@ -599,6 +602,7 @@ return HAL_RET_SUCCESS;]]></implementation>
               <brief>Service-specific configure notification hook.</brief>
               <iclass />
               <implementation><![CDATA[
+
 (void)self;]]></implementation>
             </method>
             <method name="usbServiceOnUnconfigureI" shortname="unconfigure"
@@ -610,6 +614,7 @@ return HAL_RET_SUCCESS;]]></implementation>
                 restarted.</note>
               <iclass />
               <implementation><![CDATA[
+
 (void)self;]]></implementation>
             </method>
             <method name="usbServiceOnSuspendI" shortname="suspend"
@@ -617,6 +622,7 @@ return HAL_RET_SUCCESS;]]></implementation>
               <brief>Service-specific suspend notification hook.</brief>
               <iclass />
               <implementation><![CDATA[
+
 (void)self;]]></implementation>
             </method>
             <method name="usbServiceOnWakeupI" shortname="wakeup"
@@ -624,12 +630,14 @@ return HAL_RET_SUCCESS;]]></implementation>
               <brief>Service-specific wake-up notification hook.</brief>
               <iclass />
               <implementation><![CDATA[
+
 (void)self;]]></implementation>
             </method>
             <method name="usbServiceOnSOFI" shortname="sof" ctype="void">
               <brief>Service-specific SOF notification hook.</brief>
               <iclass />
               <implementation><![CDATA[
+
 (void)self;]]></implementation>
             </method>
             <method name="usbServiceOnInI" shortname="in" ctype="void">
@@ -637,6 +645,7 @@ return HAL_RET_SUCCESS;]]></implementation>
               <param name="ep" ctype="usbep_t" dir="in">Endpoint number.</param>
               <iclass />
               <implementation><![CDATA[
+
 (void)self;
 (void)ep;]]></implementation>
             </method>
@@ -645,6 +654,7 @@ return HAL_RET_SUCCESS;]]></implementation>
               <param name="ep" ctype="usbep_t" dir="in">Endpoint number.</param>
               <iclass />
               <implementation><![CDATA[
+
 (void)self;
 (void)ep;]]></implementation>
             </method>
@@ -663,6 +673,7 @@ return HAL_RET_SUCCESS;]]></implementation>
               <return>@p true to keep the endpoint halted.</return>
               <iclass />
               <implementation><![CDATA[
+
 (void)self;
 (void)ep;
 (void)in;
@@ -681,6 +692,7 @@ return false;]]></implementation>
               </param>
               <iclass />
               <implementation><![CDATA[
+
 (void)self;
 (void)ep;
 (void)in;]]></implementation>
@@ -692,6 +704,7 @@ return false;]]></implementation>
               </param>
               <return>The operation status.</return>
               <implementation><![CDATA[
+
 (void)self;
 if (handledp != NULL) {
   *handledp = false;
@@ -716,6 +729,7 @@ return HAL_RET_SUCCESS;]]></implementation>
               <return>Pointer to the initialized object.</return>
               <objinit />
               <implementation><![CDATA[
+
 self = __usbsvc_objinit_impl(self, vmt);
 self->info = infop;
 
@@ -727,6 +741,7 @@ return self;]]></implementation>
               <return>The bound binder or @p NULL.</return>
               <xclass />
               <implementation><![CDATA[
+
 return (hal_usb_binder_c *)self->binder;]]></implementation>
             </method>
             <method name="usbServiceGetInfoX"
@@ -735,6 +750,7 @@ return (hal_usb_binder_c *)self->binder;]]></implementation>
               <return>Pointer to the immutable metadata.</return>
               <xclass />
               <implementation><![CDATA[
+
 return self->info;]]></implementation>
             </method>
             <method name="usbServiceSetArgumentX" ctype="void">
@@ -744,6 +760,7 @@ return self->info;]]></implementation>
               </param>
               <xclass />
               <implementation><![CDATA[
+
 self->arg = arg;]]></implementation>
             </method>
             <method name="usbServiceGetArgumentX" ctype="void *">
@@ -751,6 +768,7 @@ self->arg = arg;]]></implementation>
               <return>The application-defined argument.</return>
               <xclass />
               <implementation><![CDATA[
+
 return self->arg;]]></implementation>
             </method>
             <method name="usbServiceOwnsInterfaceX" ctype="bool">
@@ -781,6 +799,7 @@ return ((unsigned)ifn >= base) && ((unsigned)ifn < limit);]]></implementation>
               <return>Ownership result.</return>
               <xclass />
               <implementation><![CDATA[
+
 if ((self->info == NULL) || (ep > (usbep_t)15U)) {
   return false;
 }
@@ -795,6 +814,7 @@ return (bool)((self->info->in_ep_mask &
               <return>Ownership result.</return>
               <xclass />
               <implementation><![CDATA[
+
 if ((self->info == NULL) || (ep > (usbep_t)15U)) {
   return false;
 }
@@ -852,6 +872,7 @@ self->arg          = NULL;]]></implementation>
               </param>
               <return>The operation status.</return>
               <implementation><![CDATA[
+
 (void)self;
 (void)usbp;
 
@@ -860,6 +881,7 @@ return HAL_RET_SUCCESS;]]></implementation>
             <method name="usbBinderOnUnbind" shortname="unbind" ctype="void">
               <brief>Binder-specific unbind hook.</brief>
               <implementation><![CDATA[
+
 (void)self;]]></implementation>
             </method>
             <method name="usbBinderOnGetDescriptor" shortname="get_descriptor"
@@ -870,6 +892,7 @@ return HAL_RET_SUCCESS;]]></implementation>
               <param name="lang" ctype="uint16_t" dir="in">Language identifier.</param>
               <return>Descriptor lookup result.</return>
               <implementation><![CDATA[
+
 (void)self;
 (void)dtype;
 (void)dindex;
@@ -1027,6 +1050,7 @@ return usbServiceSetup(servicep, handledp);]]></implementation>
               <return>Pointer to the initialized object.</return>
               <objinit />
               <implementation><![CDATA[
+
 return __usbbnd_objinit_impl(self, vmt);]]></implementation>
             </method>
             <method name="usbBinderGetDriverX" ctype="hal_usb_driver_c *">
@@ -1034,6 +1058,7 @@ return __usbbnd_objinit_impl(self, vmt);]]></implementation>
               <return>The bound USB driver or @p NULL.</return>
               <xclass />
               <implementation><![CDATA[
+
 return self->usbp;]]></implementation>
             </method>
             <method name="usbBinderGetFirstServiceX"
@@ -1042,6 +1067,7 @@ return self->usbp;]]></implementation>
               <return>Pointer to the first service or @p NULL.</return>
               <xclass />
               <implementation><![CDATA[
+
 return self->services;]]></implementation>
             </method>
             <method name="usbBinderGetServicesNumX" ctype="unsigned">
@@ -1049,6 +1075,7 @@ return self->services;]]></implementation>
               <return>The number of registered services.</return>
               <xclass />
               <implementation><![CDATA[
+
 return self->services_num;]]></implementation>
             </method>
             <method name="usbBinderSetArgumentX" ctype="void">
@@ -1058,6 +1085,7 @@ return self->services_num;]]></implementation>
               </param>
               <xclass />
               <implementation><![CDATA[
+
 self->arg = arg;]]></implementation>
             </method>
             <method name="usbBinderGetArgumentX" ctype="void *">
@@ -1065,6 +1093,7 @@ self->arg = arg;]]></implementation>
               <return>The application-defined argument.</return>
               <xclass />
               <implementation><![CDATA[
+
 return self->arg;]]></implementation>
             </method>
           </inline>
@@ -1256,6 +1285,7 @@ return HAL_RET_SUCCESS;]]></implementation>
               <brief>Connects the USB device to the bus.</brief>
               <api />
               <implementation><![CDATA[
+
 chDbgCheck(self != NULL);
 chDbgAssert(self->binder != NULL, "no binder");
 
@@ -1267,6 +1297,7 @@ if (self->state != USB_ERROR) {
               <brief>Disconnects the USB device from the bus.</brief>
               <api />
               <implementation><![CDATA[
+
 chDbgCheck(self != NULL);
 
 usb_lld_disconnect_bus(self);]]></implementation>
@@ -1279,6 +1310,7 @@ usb_lld_disconnect_bus(self);]]></implementation>
               </param>
               <iclass />
               <implementation><![CDATA[
+
 chDbgCheckClassI();
 chDbgCheck((self != NULL) && (epcp != NULL) &&
              (ep <= (usbep_t)USB_MAX_ENDPOINTS));
@@ -1337,6 +1369,7 @@ usb_lld_disable_endpoints(self);]]></implementation>
               </param>
               <iclass />
               <implementation><![CDATA[
+
 chDbgCheckClassI();
 chDbgCheck((self != NULL) && (buf != NULL) &&
              (ep <= (usbep_t)USB_MAX_ENDPOINTS));
@@ -1562,6 +1595,7 @@ return msg;]]></implementation>
               <return>The operation status.</return>
               <api />
               <implementation><![CDATA[
+
 chDbgCheck(self != NULL);
 
 return ep0_reply_or_ack(self, buf, n);]]></implementation>
@@ -1579,6 +1613,7 @@ return ep0_reply_or_ack(self, buf, n);]]></implementation>
               <return>The operation status.</return>
               <api />
               <implementation><![CDATA[
+
 chDbgCheck(self != NULL);
 
 return ep0_receive_or_status(self, buf, n);]]></implementation>
@@ -1588,6 +1623,7 @@ return ep0_receive_or_status(self, buf, n);]]></implementation>
               <return>The operation status.</return>
               <api />
               <implementation><![CDATA[
+
 chDbgCheck(self != NULL);
 
 return ep0_receive_or_status(self, NULL, 0U);]]></implementation>
@@ -1596,6 +1632,7 @@ return ep0_receive_or_status(self, NULL, 0U);]]></implementation>
               <brief>Stalls endpoint zero.</brief>
               <api />
               <implementation><![CDATA[
+
 chDbgCheck(self != NULL);
 
 chSysLock();
@@ -1623,6 +1660,7 @@ chSysUnlock();]]></implementation>
               <return>Pointer to the request bytes.</return>
               <xclass />
               <implementation><![CDATA[
+
 return self->ep0req;]]></implementation>
             </method>
             <method name="usbEp0IsCurrentI" ctype="bool">
@@ -1637,6 +1675,7 @@ return self->ep0req;]]></implementation>
               <retval value="true">The request is still current.</retval>
               <iclass />
               <implementation><![CDATA[
+
 chDbgCheckClassI();
 
 return ep0_is_current_i(self);]]></implementation>
@@ -1948,6 +1987,7 @@ return msg;]]></implementation>
               <return>@p true if the endpoint is busy and was not stalled.</return>
               <iclass />
               <implementation><![CDATA[
+
 chDbgCheckClassI();
 chDbgCheck((self != NULL) && (ep <= (usbep_t)USB_MAX_ENDPOINTS));
 
@@ -1965,6 +2005,7 @@ return false;]]></implementation>
               <return>@p true if the endpoint is busy and was not stalled.</return>
               <iclass />
               <implementation><![CDATA[
+
 chDbgCheckClassI();
 chDbgCheck((self != NULL) && (ep <= (usbep_t)USB_MAX_ENDPOINTS));
 
@@ -1982,6 +2023,7 @@ return false;]]></implementation>
                 host enabled the remote wake-up feature.</note>
               <api />
               <implementation><![CDATA[
+
 chDbgCheck(self != NULL);
 
 if ((self->state == USB_SUSPENDED) && ((self->status & 2U) != 0U)) {
@@ -1995,6 +2037,7 @@ if ((self->state == USB_SUSPENDED) && ((self->status & 2U) != 0U)) {
               <return>The current USB driver state.</return>
               <xclass />
               <implementation><![CDATA[
+
 return (usbstate_t)self->state;]]></implementation>
             </method>
             <method name="usbGetBinderX" ctype="hal_usb_binder_c *">
@@ -2002,6 +2045,7 @@ return (usbstate_t)self->state;]]></implementation>
               <return>The current USB binder or @p NULL.</return>
               <xclass />
               <implementation><![CDATA[
+
 return self->binder;]]></implementation>
             </method>
             <method name="usbGetEventsX" ctype="usbeventflags_t">
@@ -2009,6 +2053,7 @@ return self->binder;]]></implementation>
               <return>The current cached event flags.</return>
               <xclass />
               <implementation><![CDATA[
+
 return self->events;]]></implementation>
             </method>
             <method name="usbGetAndClearEventsX" ctype="usbeventflags_t">
@@ -2038,6 +2083,7 @@ return flags;]]></implementation>
               <return>The current USB frame number, in the range 0 to 2047.</return>
               <xclass />
               <implementation><![CDATA[
+
 (void)self;
 return usb_lld_get_frame_number(self);]]></implementation>
             </method>
@@ -2047,6 +2093,7 @@ return usb_lld_get_frame_number(self);]]></implementation>
               <return>The received size.</return>
               <xclass />
               <implementation><![CDATA[
+
 return usb_lld_get_transaction_size(self, ep);]]></implementation>
             </method>
           </inline>
@@ -2147,6 +2194,7 @@ if (binderp != NULL) {
             </method>
             <method shortname="setcfg">
               <implementation><![CDATA[
+
 if ((self->state == USB_SELECTED) ||
     (self->state == USB_ACTIVE) ||
     (self->state == USB_SUSPENDED)) {
@@ -2158,6 +2206,7 @@ return (const void *)usb_lld_setcfg(self,
             </method>
             <method shortname="selcfg">
               <implementation><![CDATA[
+
 if ((self->state == USB_SELECTED) ||
     (self->state == USB_ACTIVE) ||
     (self->state == USB_SUSPENDED)) {
@@ -2714,6 +2763,7 @@ return usbBinderOnSetup(self, handledp);]]></implementation>
         <brief>USB Driver initialization.</brief>
         <init />
         <implementation><![CDATA[
+
 usb_lld_init();]]></implementation>
       </function>
       <function name="_usb_error_i" ctype="void">
@@ -2820,6 +2870,7 @@ for (i = 0U; i <= (unsigned)USB_MAX_ENDPOINTS; i++) {
         </param>
         <notapi />
         <implementation><![CDATA[
+
 if ((usbp->state != HAL_DRV_STATE_STOPPING) &&
     (usbp->state != USB_SUSPENDED) && (usbp->state != USB_ERROR)) {
 #if USB_USE_SYNCHRONIZATION == TRUE
@@ -2860,6 +2911,7 @@ if ((usbp->state != HAL_DRV_STATE_STOPPING) &&
         </param>
         <notapi />
         <implementation><![CDATA[
+
 if (usbp->state == USB_SUSPENDED) {
   usbp->state = usbp->saved_state;
   chSysLockFromISR();
@@ -2955,6 +3007,7 @@ default:
         <param name="ep" ctype="usbep_t" dir="in">Endpoint number.</param>
         <notapi />
         <implementation><![CDATA[
+
 chDbgAssert(ep == 0U, "EP not zero");
 
 switch (usbp->ep0state) {
@@ -3070,6 +3123,7 @@ return NULL;]]></implementation>
         <param name="ap" ctype="const hal_usb_service_info_t *" dir="in"></param>
         <param name="bp" ctype="const hal_usb_service_info_t *" dir="in"></param>
         <implementation><![CDATA[
+
 if (usbbnd_if_conflict(ap, bp)) {
   return true;
 }
@@ -3089,6 +3143,7 @@ return ((ap->in_ep_mask | ap->out_ep_mask) &
         </param>
         <iclass />
         <implementation><![CDATA[
+
 chDbgCheckClassI();
 
 if (usbp->state != USB_ERROR) {
@@ -3105,6 +3160,7 @@ if (usbp->state != USB_ERROR) {
         </param>
         <iclass />
         <implementation><![CDATA[
+
 chDbgCheckClassI();
 
 if (usbp->svcconfigured) {
@@ -3123,6 +3179,7 @@ if (usbp->svcconfigured) {
         </param>
         <iclass />
         <implementation><![CDATA[
+
 chDbgCheckClassI();
 
 usbDisableEndpointsI(usbp);
@@ -3142,6 +3199,7 @@ if (usbp->state != USB_ERROR) {
         </param>
         <iclass />
         <implementation><![CDATA[
+
 chDbgCheckClassI();
 
 usbp->receiving &= ~1U;
@@ -3159,6 +3217,7 @@ usbp->ep0state = USB_EP0_STP_WAITING;]]></implementation>
         </param>
         <iclass />
         <implementation><![CDATA[
+
 chDbgCheckClassI();
 
 usb_lld_stall_in(usbp, 0U);
@@ -3174,11 +3233,13 @@ usbp->ep0state = USB_EP0_ERROR;]]></implementation>
         <param name="usbp" ctype="hal_usb_driver_c *" dir="both"></param>
         <param name="msg" ctype="msg_t" dir="in"></param>
         <implementation><![CDATA[
+
 chThdResumeI(&usbp->ep0thread, msg);]]></implementation>
       </function>
       <function name="ep0_signal_reset_i" ctype="void">
         <param name="usbp" ctype="hal_usb_driver_c *" dir="both"></param>
         <implementation><![CDATA[
+
 usbp->ep0setup = 0U;
 usbp->ep0reset = 1U;
 usbp->ep0endcb = NULL;
@@ -3189,6 +3250,7 @@ ep0_resume_waiter_i(usbp, MSG_RESET);]]></implementation>
         <param name="usbp" ctype="hal_usb_driver_c *" dir="both"></param>
         <param name="msg" ctype="msg_t" dir="in"></param>
         <implementation><![CDATA[
+
 usbp->ep0setup = 1U;
 usbp->ep0reset = 0U;
 usbp->ep0endcb = NULL;
@@ -3198,12 +3260,14 @@ ep0_resume_waiter_i(usbp, msg);]]></implementation>
       <function name="ep0_take_request_i" ctype="void">
         <param name="usbp" ctype="hal_usb_driver_c *" dir="both"></param>
         <implementation><![CDATA[
+
 memcpy(usbp->ep0req, usbp->setup, sizeof (usbp->ep0req));
 usbp->ep0rseq = usbp->ep0seq;]]></implementation>
       </function>
       <function name="ep0_is_current_i" ctype="bool">
         <param name="usbp" ctype="hal_usb_driver_c *" dir="in"></param>
         <implementation><![CDATA[
+
 if ((usbp->state == HAL_DRV_STATE_UNINIT) ||
     (usbp->state == HAL_DRV_STATE_STOP) ||
     (usbp->state == HAL_DRV_STATE_STARTING) ||
@@ -3231,6 +3295,7 @@ return usbp->ep0rseq == usbp->ep0seq;]]></implementation>
         </retval>
         <iclass />
         <implementation><![CDATA[
+
 chDbgCheckClassI();
 
 if (!ep0_is_current_i(usbp)) {
@@ -3246,6 +3311,7 @@ return true;]]></implementation>
       <function name="set_address" ctype="void">
         <param name="usbp" ctype="hal_usb_driver_c *" dir="both"></param>
         <implementation><![CDATA[
+
 chSysLockFromISR();
 /* Bus events must not undo the lifecycle transition made by drvStop().*/
 if ((usbp->state == HAL_DRV_STATE_READY) || (usbp->state == USB_SELECTED)) {
@@ -3262,6 +3328,7 @@ chSysUnlockFromISR();]]></implementation>
       <function name="set_test_mode" ctype="void">
         <param name="usbp" ctype="hal_usb_driver_c *" dir="both"></param>
         <implementation><![CDATA[
+
 chSysLockFromISR();
 /* The request is the one whose status stage has just completed, a SETUP
    or a reset would have removed this callback.*/
