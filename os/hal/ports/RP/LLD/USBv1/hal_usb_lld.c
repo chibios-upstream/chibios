@@ -555,14 +555,15 @@ static void usb_lld_serve_interrupt(USBDriver *usbp) {
          by usb_lld_reset() only, the controller keeps it across a bus
          reset, and a host addresses a device at zero after a reset, so
          that SETUP was accepted at the old address.
-       - The bus is still in the reset condition, no packet can have
-         followed the reset yet.
+       - The bus is still in the reset condition, SE0 in the line
+         state: no packet can have followed the reset yet.
        What is left is a reset that is over, pending in a device at
        address zero. There the SETUP is served, it is normally the first
        one of the enumeration; a stale one cannot be told apart there and
        is served too. */
     if (((USB->DEVADDRCTRL & USB_ADDR_ENDP0_ADDRESS_Msk) != 0U) ||
-        ((USB->SIESTATUS & USB_SIE_STATUS_LINE_STATE_Msk) == 0U)) {
+        ((USB->SIESTATUS & USB_SIE_STATUS_LINE_STATE_Msk) ==
+         USB_SIE_STATUS_LINE_STATE_SE0)) {
       stale |= USB_SIE_STATUS_SETUP_REC;
     }
 
