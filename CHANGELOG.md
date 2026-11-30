@@ -8,6 +8,12 @@ applied to a maintenance branch are marked *(backported to 21.11.6)*.
 
 ### Added
 
+- [STM32] RT-STM32-LWIP-FATFS-USB-HTTPS: NUCLEO-H755ZI target, SDMMC1 on
+  the Zio connector CN8
+  ([#704](https://github.com/chibios-upstream/chibios/pull/704)).
+- [STM32] RT-STM32-LWIP: NUCLEO-H755ZI targets, classic HAL and XHAL, with
+  the Ethernet buffers in SRAM3 under the nocache MPU region
+  ([#703](https://github.com/chibios-upstream/chibios/pull/703)).
 - [STM32] UART driver on the GPDMA devices (STM32H5, U5, U3 and C5), where
   `HAL_USE_UART` did not build: the USARTv3 driver gets a GPDMA path, with
   the `STM32_UART_<port>_RX_DMA3_CHANNEL` and `_TX_DMA3_CHANNEL` settings
@@ -434,7 +440,8 @@ applied to a maintenance branch are marked *(backported to 21.11.6)*.
   clock-rounding system halt
   ([#17](https://github.com/chibios-upstream/chibios/pull/17)). The STM32U0
   and STM32U3 device configurations set the tolerance to 0.5%
-  ([#18](https://github.com/chibios-upstream/chibios/pull/18)).
+  ([#18](https://github.com/chibios-upstream/chibios/pull/18))
+  *(backported to 21.11.6)*.
 - [STM32] STM32G4xx: added FSMC RCC macros, IRQ vector definitions and registry
   switch for the FMC-capable devices (G473/G483/G474/G484), in all four G4
   port copies ([#14](https://github.com/chibios-upstream/chibios/pull/14))
@@ -539,6 +546,19 @@ applied to a maintenance branch are marked *(backported to 21.11.6)*.
 
 ### Changed
 
+- [EXT] wolfSSL updated from 4.0.0 to 5.9.4, now licensed under the GPLv3.
+  The bindings enable TLS 1.3 and the TLS 1.2 extensions current clients
+  require, and the `sslconn_*` API moves from `wolfssl_chibios.h` to the new
+  `wolfssl_sslconn.h`. The HTTPS demo gets a new certificate, the previous
+  one expired in 2019
+  ([#704](https://github.com/chibios-upstream/chibios/pull/704)).
+- [EXT] lwIP updated from 2.1.2 to 2.2.1. The httpd FatFS, POSIX and VFS
+  bindings need `LWIP_HTTPD_FILE_EXTENSION` enabled in `lwipopts.h`, the
+  `pextension` field they use is optional in 2.2. With DHCP the offered
+  address now goes through address conflict detection, the interface gets
+  its address some seconds later; `LWIP_DHCP_DOES_ACD_CHECK` set to 0
+  skips the check
+  ([#702](https://github.com/chibios-upstream/chibios/pull/702)).
 - [EXT] LittleFS updated from 2.10.1 to 2.11.3, same on-disk version and
   API; the `lfs_config.h` bindings get the upstream fix of the byte order
   helpers
@@ -550,7 +570,8 @@ applied to a maintenance branch are marked *(backported to 21.11.6)*.
   new and `FF_SYNC_t` is removed. With `FF_FS_REENTRANT` the bindings
   implement `ff_mutex_create()`, `ff_mutex_delete()`, `ff_mutex_take()` and
   `ff_mutex_give()`
-  ([#697](https://github.com/chibios-upstream/chibios/pull/697)).
+  ([#697](https://github.com/chibios-upstream/chibios/pull/697))
+  *(backported to 21.11.6, CVE fixes only)*.
 - [VFS] LittleFS driver: removing, renaming or replacing by a rename an
   open file, and removing or replacing an open directory, return `EBUSY`
   instead of detaching the open handles and losing their writes
@@ -819,11 +840,13 @@ applied to a maintenance branch are marked *(backported to 21.11.6)*.
   sources ([#27](https://github.com/chibios-upstream/chibios/pull/27)),
   os/various sources
   ([#29](https://github.com/chibios-upstream/chibios/pull/29)) and os/hal/lib
-  sources ([#30](https://github.com/chibios-upstream/chibios/pull/30)).
+  sources ([#30](https://github.com/chibios-upstream/chibios/pull/30))
+  *(backported to 21.11.6, #20, #27, #29 and #30 only)*.
 - [BUILD] `tools/style/stylecheck.py` no longer reports two false positives:
   `#endif /* defined(X) */` guard comments and operators/commas inside string
   literals; strictly more permissive
-  ([#28](https://github.com/chibios-upstream/chibios/pull/28)).
+  ([#28](https://github.com/chibios-upstream/chibios/pull/28))
+  *(backported to 21.11.6)*.
 - [OSLIB] Memory areas functions in OSLIB addressed for portability.
 - [NIL] Implemented a better `chThdSleepUntil()` in NIL using the same logic used
   in the RT implementation.
@@ -860,6 +883,15 @@ applied to a maintenance branch are marked *(backported to 21.11.6)*.
 
 ### Fixed
 
+- [EXT] wolfSSL bindings: received data was kept in a buffer shared by all
+  connections, and the netconn leaked when a handshake failed
+  ([#704](https://github.com/chibios-upstream/chibios/pull/704)).
+- [HAL] STM32 MACv2 and FDCANv2: the units are no longer reset before
+  their clocks are enabled; on the dual-core STM32H7 devices the system
+  halted in `halInit()` with "peripherals not allocated" when the debug
+  asserts were enabled
+  ([#701](https://github.com/chibios-upstream/chibios/pull/701))
+  *(backported to 21.11.6)*.
 - [HAL] `chscanf()`: plain `char` arguments of the `<ctype.h>` functions are
   cast to `unsigned char`, and `STM_RESET` is no longer passed to `isspace()`
   and `tolower()`: on signed-char targets these read outside the
@@ -1631,47 +1663,55 @@ applied to a maintenance branch are marked *(backported to 21.11.6)*.
   bit 30), so the guard was always false and the RTC register interface was
   unclocked. Enabled via `rccEnableAPB1R1(RCC_APB1ENR1_RTCAPBEN)` on
   STM32U3xx (HAL + XHAL). HW-verified on NUCLEO-U385RG
-  ([#31](https://github.com/chibios-upstream/chibios/pull/31)).
+  ([#31](https://github.com/chibios-upstream/chibios/pull/31))
+  *(backported to 21.11.6)*.
 - [STM32] STM32U3 and STM32U5 RTC drivers operated on the wrong EXTI lines. The ports
   defined `STM32_RTC_GLOBAL_EXTI=17` / `STM32_RTC_TAMP_EXTI=19` (copied from
   STM32H5) and enabled/cleared them, but on U3/U5 those lines are COMP1 and
   VDDUSB (RM0487 Table 131 / RM0456 Table 187) and the RTC has no EXTI line
   at all (RTC interrupts go directly to the NVIC). The RTC EXTI enable/clear
   are now no-ops on both families (HAL and XHAL ports)
-  ([#31](https://github.com/chibios-upstream/chibios/pull/31)).
+  ([#31](https://github.com/chibios-upstream/chibios/pull/31))
+  *(backported to 21.11.6, STM32U3 only)*.
 - [STM32] The STM32F303 mcuconf template was missing its I2S driver settings section,
   so regenerating an F303 configuration silently dropped the I2S settings;
   the section was restored and all templated mcuconf/xmcuconf configurations
   were regenerated against their templates
-  ([#19](https://github.com/chibios-upstream/chibios/pull/19)).
+  ([#19](https://github.com/chibios-upstream/chibios/pull/19))
+  *(backported to 21.11.6)*.
 - [STM32] STM32L4+/L4Rxx clock point name table (`CLK_POINT_NAMES`) had a comma
   misplaced inside the "PLLSAI2R" string literal, so adjacent string literals
   were concatenated and the table held one entry fewer than
   `CLK_ARRAY_SIZE`; clock point names from PLLSAI2R onward were shifted and
   the last was `NULL`. The comma is moved outside the string (HAL and XHAL
-  ports) ([#21](https://github.com/chibios-upstream/chibios/pull/21)).
+  ports) ([#21](https://github.com/chibios-upstream/chibios/pull/21))
+  *(backported to 21.11.6)*.
 - [STM32] STM32U0xx RTC alarm/tamper interrupt could halt the system on the first
   event (assertions enabled): `rtc_lld_serve_interrupt()` cleared the
   RTC/TAMP EXTI lines, which are direct event inputs on STM32U0 (no EXTI
   pending bit) and tripped the `extiClearGroup1()` fixed-lines assertion. The
   clear now masks out the direct lines (HAL and XHAL ports). Same defect as
   the STM32H5 fix in #15
-  ([#16](https://github.com/chibios-upstream/chibios/pull/16)).
+  ([#16](https://github.com/chibios-upstream/chibios/pull/16))
+  *(backported to 21.11.6)*.
 - [STM32] STM32H5xx RTC alarm/tamper interrupt caused a system halt on the first
   event: `rtc_lld_serve_interrupt()` cleared the RTC/TAMP EXTI lines, which
   are direct event inputs on STM32H5 (no EXTI pending bit) and tripped the
   `extiClearGroup1()` fixed-lines assertion. The clear now masks out the
   direct lines (HAL and XHAL ports) (forum bug report,
-  [#15](https://github.com/chibios-upstream/chibios/pull/15)).
+  [#15](https://github.com/chibios-upstream/chibios/pull/15))
+  *(backported to 21.11.6)*.
 - [STM32] OTG1 on STM32H7 kept its ULPI clock gate at the reset-enabled state,
   preventing sleep mode entry/exit when the driver is active (forum bug
   report, [#13](https://github.com/chibios-upstream/chibios/pull/13)).
 - [STM32] Missing SPI2 RCC macros and DMAMUX identifiers in the STM32C0xx HAL and
   XHAL ports, SPI2 was unusable on the devices that have it (forum bug
-  report, [#12](https://github.com/chibios-upstream/chibios/pull/12)).
+  report, [#12](https://github.com/chibios-upstream/chibios/pull/12))
+  *(backported to 21.11.6)*.
 - [STM32] Missing `STM32_ADC_ADC2_IRQ_HOOK` invocations in the STM32 ADCv6 and ADCv7
   drivers (forum bug report,
-  [#11](https://github.com/chibios-upstream/chibios/pull/11)).
+  [#11](https://github.com/chibios-upstream/chibios/pull/11))
+  *(backported to 21.11.6)*.
 - [RT] RT: `chThdCreateFromMemoryPool()` rejected valid fixed memory pools due to
   an overly strict alignment assertion
   ([#3](https://github.com/chibios-upstream/chibios/pull/3))
@@ -1680,7 +1720,8 @@ applied to a maintenance branch are marked *(backported to 21.11.6)*.
   *(backported to 21.11.6)*.
 - [NIL] NIL: fixed wrong alignment check in `chThdCreateI()` (bug #1306)
   *(backported to 21.11.6)*.
-- [HAL] DACv1 trigger mask sized for 3 or 4 bit trigger source identifiers.
+- [HAL] DACv1 trigger mask sized for 3 or 4 bit trigger source identifiers
+  *(backported to 21.11.6)*.
 - [HAL] MFS: write verification when the source aliases the shared
   non-cacheable buffer, `MFS_CFG_STRONG_CHECKING` honoured during mount scans,
   and duplicate transaction erases no longer corrupt the used space accounting
