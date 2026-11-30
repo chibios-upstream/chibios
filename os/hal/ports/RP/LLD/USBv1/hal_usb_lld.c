@@ -271,7 +271,13 @@ static void reset_ep0(USBDriver *usbp) {
 #if defined(RP2350)
     uint32_t start = TIMER0->TIMERAWL;
 
-    /* Bounded wait, the acknowledge comes when the endpoint is idle.*/
+    /* Bounded wait, the acknowledge comes when the endpoint is idle.
+       With the abort requested the controller answers NAK to every new
+       access to the endpoint, so only a transaction already in progress
+       can delay the acknowledge, and for much less than the bound. If it
+       does not come the buffers are taken back anyway, as in
+       usb_lld_disable_endpoints(): left available, they would be sent
+       in the new transfer, which is what this function prevents.*/
     USB->SET.ABORT = USB_EP_ABORT_EP0_IN | USB_EP_ABORT_EP0_OUT;
     while ((USB->ABORTDONE & (USB_EP_ABORT_EP0_IN | USB_EP_ABORT_EP0_OUT)) !=
            (USB_EP_ABORT_EP0_IN | USB_EP_ABORT_EP0_OUT)) {
