@@ -60,10 +60,14 @@
                  STM32_CAN_FDCAN1_RF0_NBR, STM32_CAN_FDCAN1_RF1_NBR,        \
                  STM32_CAN_FDCAN1_RB_NBR, STM32_CAN_FDCAN1_TEF_NBR,         \
                  STM32_CAN_FDCAN1_TB_NBR, STM32_CAN_FDCAN1_TM_NBR)
-#if !FDCAN_RAM_CONFIG_VALID(STM32_CAN_FDCAN1_FLS_NBR, STM32_CAN_FDCAN1_FLE_NBR, \
-                            STM32_CAN_FDCAN1_RF0_NBR, STM32_CAN_FDCAN1_RF1_NBR, \
-                            STM32_CAN_FDCAN1_RB_NBR, STM32_CAN_FDCAN1_TEF_NBR, \
-                            STM32_CAN_FDCAN1_TB_NBR, STM32_CAN_FDCAN1_TM_NBR)
+#if !FDCAN_RAM_CONFIG_VALID(STM32_CAN_FDCAN1_FLS_NBR,                       \
+                            STM32_CAN_FDCAN1_FLE_NBR,                       \
+                            STM32_CAN_FDCAN1_RF0_NBR,                       \
+                            STM32_CAN_FDCAN1_RF1_NBR,                       \
+                            STM32_CAN_FDCAN1_RB_NBR,                        \
+                            STM32_CAN_FDCAN1_TEF_NBR,                       \
+                            STM32_CAN_FDCAN1_TB_NBR,                        \
+                            STM32_CAN_FDCAN1_TM_NBR)
 #error "invalid FDCAN1 Message RAM configuration"
 #endif
 #else
@@ -76,10 +80,14 @@
                  STM32_CAN_FDCAN2_RF0_NBR, STM32_CAN_FDCAN2_RF1_NBR,        \
                  STM32_CAN_FDCAN2_RB_NBR, STM32_CAN_FDCAN2_TEF_NBR,         \
                  STM32_CAN_FDCAN2_TB_NBR, STM32_CAN_FDCAN2_TM_NBR)
-#if !FDCAN_RAM_CONFIG_VALID(STM32_CAN_FDCAN2_FLS_NBR, STM32_CAN_FDCAN2_FLE_NBR, \
-                            STM32_CAN_FDCAN2_RF0_NBR, STM32_CAN_FDCAN2_RF1_NBR, \
-                            STM32_CAN_FDCAN2_RB_NBR, STM32_CAN_FDCAN2_TEF_NBR, \
-                            STM32_CAN_FDCAN2_TB_NBR, STM32_CAN_FDCAN2_TM_NBR)
+#if !FDCAN_RAM_CONFIG_VALID(STM32_CAN_FDCAN2_FLS_NBR,                       \
+                            STM32_CAN_FDCAN2_FLE_NBR,                       \
+                            STM32_CAN_FDCAN2_RF0_NBR,                       \
+                            STM32_CAN_FDCAN2_RF1_NBR,                       \
+                            STM32_CAN_FDCAN2_RB_NBR,                        \
+                            STM32_CAN_FDCAN2_TEF_NBR,                       \
+                            STM32_CAN_FDCAN2_TB_NBR,                        \
+                            STM32_CAN_FDCAN2_TM_NBR)
 #error "invalid FDCAN2 Message RAM configuration"
 #endif
 #else
@@ -92,10 +100,14 @@
                  STM32_CAN_FDCAN3_RF0_NBR, STM32_CAN_FDCAN3_RF1_NBR,        \
                  STM32_CAN_FDCAN3_RB_NBR, STM32_CAN_FDCAN3_TEF_NBR,         \
                  STM32_CAN_FDCAN3_TB_NBR, STM32_CAN_FDCAN3_TM_NBR)
-#if !FDCAN_RAM_CONFIG_VALID(STM32_CAN_FDCAN3_FLS_NBR, STM32_CAN_FDCAN3_FLE_NBR, \
-                            STM32_CAN_FDCAN3_RF0_NBR, STM32_CAN_FDCAN3_RF1_NBR, \
-                            STM32_CAN_FDCAN3_RB_NBR, STM32_CAN_FDCAN3_TEF_NBR, \
-                            STM32_CAN_FDCAN3_TB_NBR, STM32_CAN_FDCAN3_TM_NBR)
+#if !FDCAN_RAM_CONFIG_VALID(STM32_CAN_FDCAN3_FLS_NBR,                       \
+                            STM32_CAN_FDCAN3_FLE_NBR,                       \
+                            STM32_CAN_FDCAN3_RF0_NBR,                       \
+                            STM32_CAN_FDCAN3_RF1_NBR,                       \
+                            STM32_CAN_FDCAN3_RB_NBR,                        \
+                            STM32_CAN_FDCAN3_TEF_NBR,                       \
+                            STM32_CAN_FDCAN3_TB_NBR,                        \
+                            STM32_CAN_FDCAN3_TM_NBR)
 #error "invalid FDCAN3 Message RAM configuration"
 #endif
 #else
