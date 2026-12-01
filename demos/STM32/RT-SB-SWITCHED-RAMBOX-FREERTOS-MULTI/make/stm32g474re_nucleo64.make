@@ -241,6 +241,14 @@ sandboxes: $(SB2_BIN)
 
 all: sandboxes
 
+# The sandbox project is cleaned together with the host.
+.PHONY: clean-sandboxes
+clean-sandboxes:
+	+$(MAKE) --no-print-directory -C $(SB2_PROJECT) -f $(SB2_MAKE)         \
+	         $(call SB_DIRS,$(SB2_MAKE)) clean
+
+clean: clean-sandboxes
+
 # Single image for drag-and-drop programming through the ST-LINK USB drive:
 # the host image from the flash base, the SB2 image at its slot base, the
 # gap filled with 0xFF. Only objcopy is used, so it works on any build host.
