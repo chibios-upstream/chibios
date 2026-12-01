@@ -877,10 +877,11 @@ static void i2c_probe_bus(void) {
 
 /*
  * Starts EPWM0 with a 1500 us pulse on output A and 1200 us on output B,
- * and ECAP0 with 1500 us, all at 50 Hz. The pads, the module power and the
- * clocks come from the Linux device tree, see board.h: without them the
- * registers are programmed but no pin moves. The heartbeat thread enables
- * the channels again every second.
+ * and ECAP0 with 1500 us, all at 50 Hz. The channels are enabled once, and
+ * only on an instance that started. The pads, the module power and the
+ * clocks come from the A53 side, and no Linux user may drive the modules
+ * while the firmware owns them, see board.h: without the clocks the
+ * registers are programmed but no pin moves.
  */
 static void pwm_probe_servo(void) {
   msg_t msg;
@@ -923,11 +924,6 @@ static THD_FUNCTION(heartbeat, arg) {
   while (true) {
     trace_printf("heartbeat %u t=%u ms\n", n, (unsigned)chVTGetSystemTimeX());
     console_write("heartbeat\r\n");
-    /* Writing the channels again reasserts the registers that Linux may
-       have reprogrammed, see the PWMv1 hal_pwm_lld.c file header.*/
-    pwmEnableChannel(&PWMD1, 0U, 1500U);
-    pwmEnableChannel(&PWMD1, 1U, 1200U);
-    pwmEnableChannel(&PWMD3, 0U, PWM_ECAP0_WIDTH_1500US);
     n++;
     chThdSleepMilliseconds(1000);
   }
