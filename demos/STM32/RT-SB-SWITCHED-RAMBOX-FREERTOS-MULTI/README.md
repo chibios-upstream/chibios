@@ -113,8 +113,10 @@ The host is built with `-Og` and the kernel debug checks enabled.
 `-O2` and the kernel state checker, checks and assertions disabled, under
 `build/<target>-benchmark/`. The sandbox image is the same in both builds.
 
-`make clean` cleans the host only. The SB2 image is cleaned from its own
-project, the commands with `make -C ../../../os/sb/apps clean`.
+`make clean` cleans the host and the SB2 image, the `/bin` commands are
+cleaned with `make -C ../../../os/sb/apps clean`. The SB2 image is shared
+with RT-SB-SWITCHED-XSHELL-FREERTOS-MULTI, which builds the same slot, the
+next build of either demo creates it again.
 
 ## Flashing and debugging
 
