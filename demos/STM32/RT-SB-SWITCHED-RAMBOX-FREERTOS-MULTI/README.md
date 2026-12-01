@@ -111,18 +111,33 @@ The host is built with `-Og` and the kernel debug checks enabled.
 `make clean` cleans the host only. The SB2 image is cleaned from its own
 project, the commands with `make -C ../../../os/sb/apps clean`.
 
-## Flashing
+## Flashing and debugging
 
-Both images are flashed using OpenOCD, for example on the G474 target:
+The launch configurations under `debug/` connect to an OpenOCD server
+started separately on `localhost:3333`:
+
+- `(<target>)(OpenOCD, Flash and Run)`: erases the SB2 slot, loads the SB2
+  image and the host image, debugs the host.
+- `(<target>)(OpenOCD, Just Run)`: debugs the host without loading.
+- `(SB2)` variants: same, using the symbols of the FreeRTOS sandbox image,
+  execution stops at the sandbox `main()`.
+
+SB1 has no launch configurations: its shell and commands are loaded from
+`/bin` at run time, there is no image to flash.
+
+The SB2 image is located relative to the project location using
+`${workspace_loc:/RT-SB-SWITCHED-RAMBOX-FREERTOS-MULTI}`, no paths need to
+be edited. Build the target first, the configurations do not build the
+sandbox project separately.
+
+Without the IDE both images can be flashed using OpenOCD, for example on
+the G474 target:
 
 ```sh
 openocd -f board/st_nucleo_g4.cfg \
   -c "program build/stm32g474re_nucleo64/ch.elf verify" \
   -c "program ../../various/SB-CLIENT-FREERTOS/build/128k-08060000-16k-2001C000/sb.elf verify reset exit"
 ```
-
-For debugging, load the symbols of the SB2 image to debug the FreeRTOS
-sandbox, the host ones otherwise.
 
 ## STM32G474RE Nucleo-64
 
@@ -165,5 +180,6 @@ callbacks. Provide a linker
 script defining the host regions, the SB1 RAM region and the SB2 regions,
 then select the SB2 image matching those regions in the `sandboxes` rule of
 the target makefile and the `/bin` commands fitting the host flash in
-`ROMFS_APPS`. Add a build configuration in `.cproject`. The top-level
-Makefile discovers target `.make` files automatically.
+`ROMFS_APPS`. Add a build configuration in `.cproject` and the launch
+configurations under `debug/`. The top-level Makefile discovers target
+`.make` files automatically.
