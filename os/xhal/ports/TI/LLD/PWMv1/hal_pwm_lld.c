@@ -22,15 +22,13 @@
  *
  *          eHRPWM (EPWM0 -> PWMD1, EPWM1 -> PWMD2): each instance has two
  *          outputs (A, B) sharing a time base but independent compares.
- *          CMPCTL, TBPRD, TBCTL and AQCTLA/AQCTLB are reasserted on every
- *          @p pwm_lld_enable_channel() call, not just once at start. On
- *          this SoC Linux binds the same modules (pwm-tiehrpwm) and
- *          programs these registers when it enables an output, possibly
- *          after this driver has started. With registers written only
- *          once the last writer owns the output, and a commanded width
- *          takes effect for one period and is then lost. TBCTR is never
- *          written: zeroing the counter mid-period stretches or truncates
- *          the period in flight.
+ *          The time base (TBCTL, TBPRD), the compare control (CMPCTL), the
+ *          action qualifiers (AQCTLA/AQCTLB) and the reload mode of the
+ *          software force (AQSFRC) are programmed by the start and by a
+ *          live reconfiguration, TBPRD also by @p pwm_lld_change_period().
+ *          Enabling a channel writes its compare and releases its software
+ *          force, nothing else. TBCTR is never written: zeroing the counter
+ *          mid-period stretches or truncates the period in flight.
  *
  *          eCAP in APWM mode (ECAP0/1/2 -> PWMD3/4/5): a different IP,
  *          one output per instance, no prescaler (fck fixed at
@@ -39,18 +37,17 @@
  *          shadow values loaded into CAP1/CAP2 at the next period
  *          boundary. Writing only the shadow pair deadlocks if the active
  *          CAP1 was left at 0: TSCTR never reaches a boundary to load
- *          from. A (re)configuration therefore writes the active pair as
- *          well, and only the shadow pair is written afterwards.
- *          CAP1/CAP2 are not known to be glitch-free to rewrite while
- *          running, so @p pwm_lld_enable_channel() does not reassert them
- *          the way it does eHRPWM's TBPRD: only ECCTL2 (mode-control
- *          bits, safe to rewrite any number of times) is reasserted on
- *          every call, and only the CAP4 shadow compare carries the new
- *          width.
+ *          from. A (re)configuration therefore writes the APWM mode
+ *          (ECCTL2) and the active pair as well. Afterwards only the shadow
+ *          pair is written: CAP3 by @p pwm_lld_change_period(), CAP4 by
+ *          enabling and disabling the channel.
  *
- *          The module power, the functional clocks, the eHRPWM time-base
- *          clock gate and the pads are not handled by this driver, see
- *          the T3_GEM_O1 board.h.
+ *          The driver owns the module exclusively: while it is started no
+ *          other agent may program the module, on this SoC no Linux user
+ *          of pwm-tiehrpwm or pwm-tiecap may drive it. The module power,
+ *          the functional clocks, the eHRPWM time-base clock gate and the
+ *          pads are not handled by this driver, they are set up by the A53
+ *          side before the driver is started, see the T3_GEM_O1 board.h.
  *
  * @addtogroup PWM
  * @{
@@ -253,35 +250,23 @@ static uint16_t epwm_cmp(hal_pwm_driver_c *pwmp, pwmcnt_t width) {
 }
 
 /**
- * @brief   Reasserts the shared time-base and one channel's action
- *          qualifier, then releases that channel's software force.
- * @details See the file header: Linux's pwm-tiehrpwm driver can rewrite
- *          these same registers at any point. Called from
- *          @p pwm_lld_apply_config() (start and live reconfiguration) and
- *          every @p pwm_lld_enable_channel() (steady-state reassertion),
- *          for the channel being changed.
- *
- *          TBPRD is written with one count less than @p pwmp->period,
- *          after the @p epwm_rescale() rescaling, see @p epwm_tbprd().
+ * @brief   Releases the software force of an eHRPWM channel.
+ * @details The output follows its action qualifier again, from the next
+ *          TBCLK cycle, see @p pwm_lld_apply_config().
  *
  * @param[in] pwmp      pointer to the @p hal_pwm_driver_c object
  * @param[in] channel   0 for output A, 1 for output B
  */
-static void epwm_reassert(hal_pwm_driver_c *pwmp, pwmchannel_t channel) {
+static void epwm_release(hal_pwm_driver_c *pwmp, pwmchannel_t channel) {
   uint16_t force = epwm_rd16(pwmp, EPWM_AQCSFRC);
 
-  epwm_wr16(pwmp, EPWM_CMPCTL, EPWM_CMPCTL_SHADOW_LOAD_ZERO);
-  epwm_wr16(pwmp, EPWM_TBPRD, epwm_tbprd(pwmp, pwmp->period));
-  epwm_wr16(pwmp, EPWM_TBCTL, EPWM_TBCTL_CTRMODE_UP | pwmp->tbctl_presc);
-
   if (channel == 0U) {
-    epwm_wr16(pwmp, EPWM_AQCTLA, EPWM_AQCTLA_UP_PWM);
-    epwm_wr16(pwmp, EPWM_AQCSFRC, force & ~EPWM_AQCSFRC_CSFA_MASK);
+    force = force & ~EPWM_AQCSFRC_CSFA_MASK;
   }
   else {
-    epwm_wr16(pwmp, EPWM_AQCTLB, EPWM_AQCTLB_UP_PWM);
-    epwm_wr16(pwmp, EPWM_AQCSFRC, force & ~EPWM_AQCSFRC_CSFB_MASK);
+    force = force & ~EPWM_AQCSFRC_CSFB_MASK;
   }
+  epwm_wr16(pwmp, EPWM_AQCSFRC, force);
 }
 
 /**
@@ -330,16 +315,11 @@ static inline uint16_t ecap_rd16(hal_pwm_driver_c *pwmp, uint32_t off) {
 
 /**
  * @brief   Puts the eCAP into APWM mode, active high, free-running.
- * @details Only mode-control bits -- safe to call any number of times,
- *          unlike a rewrite of CAP1-4. Called from
- *          @p pwm_lld_apply_config() and every
- *          @p pwm_lld_enable_channel(), mirroring eHRPWM's TBCTL
- *          reassertion for the same reason (Linux's pwm-tiecap driver can
- *          rewrite ECCTL2 at any point).
+ * @details Only the mode-control bits of ECCTL2 are changed.
  *
  * @param[in] pwmp      pointer to the @p hal_pwm_driver_c object
  */
-static void ecap_reassert_mode(hal_pwm_driver_c *pwmp) {
+static void ecap_set_apwm_mode(hal_pwm_driver_c *pwmp) {
   uint16_t ecctl2 = ecap_rd16(pwmp, ECAP_ECCTL2);
 
   ecctl2 |= (ECAP_ECCTL2_APWM_MODE | ECAP_ECCTL2_SYNC_SEL_DISA |
@@ -441,11 +421,13 @@ static bool pwm_lld_is_valid_config(hal_pwm_driver_c *pwmp,
 /**
  * @brief   Programs an instance with a validated configuration.
  * @details Used by @p pwm_lld_start() and, in the READY state, by
- *          @p pwm_lld_setcfg(). Enabled outputs restart at a zero width
- *          and disabled outputs are driven low: the channels do not
- *          survive a reconfiguration. On eCAP the active pair CAP1/CAP2
- *          is written together with the shadow pair CAP3/CAP4, see the
- *          file header; an eCAP left out of APWM mode is not touched.
+ *          @p pwm_lld_setcfg(). The registers the channel operations rely
+ *          on are programmed here and nowhere else, see the file header.
+ *          Enabled outputs restart at a zero width and disabled outputs
+ *          are driven low: the channels do not survive a reconfiguration.
+ *          On eCAP the active pair CAP1/CAP2 is written together with the
+ *          shadow pair CAP3/CAP4; an eCAP left out of APWM mode is not
+ *          touched.
  * @pre     The configuration has been validated by
  *          @p pwm_lld_is_valid_config().
  *
@@ -470,7 +452,7 @@ static void pwm_lld_apply_config(hal_pwm_driver_c *pwmp,
          if CAP1 was left at 0, there would be no period boundary for the
          shadow to load from. TSCTR runs from zero to CAP1 included, the
          period registers hold one count less than the period.*/
-      ecap_reassert_mode(pwmp);
+      ecap_set_apwm_mode(pwmp);
       ecap_wr32(pwmp, ECAP_CAP1, pwmp->period - 1U);
       ecap_wr32(pwmp, ECAP_CAP2, 0U);
       ecap_wr32(pwmp, ECAP_CAP3, pwmp->period - 1U);
@@ -484,11 +466,27 @@ static void pwm_lld_apply_config(hal_pwm_driver_c *pwmp,
   else {
     (void)epwm_find_prescale(config->frequency, &pwmp->tbctl_presc,
                              &pwmp->actual_tbclk);
+
+    /* Shared time base, TBPRD holds one count less than the period, see
+       epwm_tbprd(). The software forces take effect at once rather than
+       at the next counter zero, which a stopped counter never reaches.*/
+    epwm_wr16(pwmp, EPWM_CMPCTL, EPWM_CMPCTL_SHADOW_LOAD_ZERO);
+    epwm_wr16(pwmp, EPWM_AQSFRC, EPWM_AQSFRC_RLDCSF_IMMEDIATE);
+    epwm_wr16(pwmp, EPWM_TBPRD, epwm_tbprd(pwmp, pwmp->period));
+    epwm_wr16(pwmp, EPWM_TBCTL, EPWM_TBCTL_CTRMODE_UP | pwmp->tbctl_presc);
+
     for (ch = 0U; ch < PWM_CHANNELS; ch++) {
       if ((config->channels[ch].mode & PWM_OUTPUT_MASK) ==
           PWM_OUTPUT_ACTIVE_HIGH) {
-        epwm_reassert(pwmp, ch);
-        epwm_wr16(pwmp, ch == 0U ? EPWM_CMPA : EPWM_CMPB, 0U);
+        if (ch == 0U) {
+          epwm_wr16(pwmp, EPWM_AQCTLA, EPWM_AQCTLA_UP_PWM);
+          epwm_wr16(pwmp, EPWM_CMPA, 0U);
+        }
+        else {
+          epwm_wr16(pwmp, EPWM_AQCTLB, EPWM_AQCTLB_UP_PWM);
+          epwm_wr16(pwmp, EPWM_CMPB, 0U);
+        }
+        epwm_release(pwmp, ch);
       }
       else {
         epwm_force_low(pwmp, ch);
@@ -570,7 +568,8 @@ msg_t pwm_lld_start(hal_pwm_driver_c *pwmp) {
 
 /**
  * @brief   Deactivates the PWM peripheral.
- * @details For eHRPWM: forces both outputs low and freezes the counter.
+ * @details For eHRPWM: forces both outputs low, at once, and freezes the
+ *          counter.
  *          For eCAP: leaves APWM mode set (there is no freeze-equivalent
  *          documented for this IP) but zeroes the shadow compare, so the
  *          output goes low at the next period boundary.
@@ -666,12 +665,9 @@ void pwm_lld_set_callback(hal_pwm_driver_c *pwmp, drv_cb_t cb) {
 /**
  * @brief   Changes the period of the PWM peripheral.
  * @details eHRPWM: takes effect at the next counter zero via TBPRD's
- *          shadow-load-at-zero mode; the class layer has already stored
- *          the period in @p pwmp->period, from which every following
- *          @p pwm_lld_enable_channel() reasserts TBPRD. eCAP: only the
- *          shadow period (CAP3) is written, loading at the next boundary
- *          -- the active CAP1 is only written by a (re)configuration, see
- *          the file header.
+ *          shadow-load-at-zero mode. eCAP: only the shadow period (CAP3)
+ *          is written, loading at the next boundary -- the active CAP1 is
+ *          only written by a (re)configuration, see the file header.
  * @pre     The period fits the hardware, see
  *          @p pwm_lld_is_valid_config(). Periods out of range fail a
  *          debug assertion.
@@ -694,11 +690,11 @@ void pwm_lld_change_period(hal_pwm_driver_c *pwmp, pwmcnt_t period) {
 
 /**
  * @brief   Enables a PWM channel.
- * @details eHRPWM: reasserts the shared time base and this channel's
- *          action qualifier before writing the new duty -- see the file
- *          header. eCAP: reasserts only ECCTL2 (mode bits), then writes
- *          the shadow compare (CAP4); the active CAP1/CAP2 pair is only
- *          written by a (re)configuration.
+ * @details eHRPWM: writes the channel's compare, loaded at the next
+ *          counter zero, and releases its software force. eCAP: writes the
+ *          shadow compare (CAP4); the active CAP1/CAP2 pair is only
+ *          written by a (re)configuration. The other registers are
+ *          programmed by @p pwm_lld_apply_config().
  * @note    An output disabled in the configuration is not driven, the
  *          call has no effect on it.
  * @note    eHRPWM widths beyond the 16-bit compare are saturated, see
@@ -722,13 +718,12 @@ void pwm_lld_enable_channel(hal_pwm_driver_c *pwmp,
   }
 
   if (pwmp->is_ecap) {
-    ecap_reassert_mode(pwmp);
     ecap_wr32(pwmp, ECAP_CAP4, (uint32_t)width);
   }
   else {
-    epwm_reassert(pwmp, channel);
     epwm_wr16(pwmp, channel == 0U ? EPWM_CMPA : EPWM_CMPB,
               epwm_cmp(pwmp, width));
+    epwm_release(pwmp, channel);
   }
 }
 

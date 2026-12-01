@@ -49,6 +49,10 @@
  *          one channel.
  *          No interrupt is served: configurations with enabled events are
  *          rejected and no callback is ever invoked.
+ *          The driver owns the module exclusively while it is started, no
+ *          Linux user may drive it. The module power, the functional
+ *          clocks, the eHRPWM time-base clock gate and the pads are set up
+ *          by the A53 side before the start, see hal_pwm_lld.c.
  *
  * @addtogroup PWM
  * @{
@@ -80,13 +84,14 @@
 #define EPWM_CMPB               0x14U   /* Counter-compare B (15:0).          */
 #define EPWM_AQCTLA             0x16U   /* Action qualifier, output A.        */
 #define EPWM_AQCTLB             0x18U   /* Action qualifier, output B.        */
+#define EPWM_AQSFRC             0x1AU   /* Action qualifier software force.   */
 #define EPWM_AQCSFRC            0x1CU   /* Continuous software force.         */
 
 /* CMPCTL fields: LOADAMODE[1:0], LOADBMODE[3:2], SHDWAMODE[4], SHDWBMODE[6].
    All-zero = shadow mode for both compares, loading into the active register
    at CTR=ZERO. That is also the reset value, but this driver programs it
-   explicitly rather than inheriting whatever Linux's pwm-tiehrpwm driver
-   last left in it.*/
+   explicitly rather than inheriting whatever the previous owner of the
+   module left in it.*/
 #define EPWM_CMPCTL_SHADOW_LOAD_ZERO    0x0000U
 
 /* TBCTL fields.*/
@@ -102,6 +107,10 @@
 /* Same for output B: set HIGH at ZERO (ZRO[1:0]=2), clear LOW on the
    up-count CMPB match (CBU[9:8]=1) -> 0x0102.*/
 #define EPWM_AQCTLB_UP_PWM              ((2U << 0) | (1U << 8))
+
+/* AQSFRC field RLDCSF[7:6]: when a write to AQCSFRC takes effect. 3 is at
+   once, the reset value 0 defers it to the next counter zero.*/
+#define EPWM_AQSFRC_RLDCSF_IMMEDIATE    (3U << 6)
 
 /* AQCSFRC continuous software force fields: CSFA[1:0], CSFB[3:2].*/
 #define EPWM_AQCSFRC_CSFA_MASK          0x0003U
