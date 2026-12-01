@@ -88,6 +88,11 @@ under the client project's `build/<slot>/` directory. The sandbox project
 always uses its own configuration and build directories, also when the
 host ones are overridden on the command line.
 
+The build also creates `build/<target>/demo.bin`, a single image with the
+host from the flash base and the SB2 image at its slot base, the gap filled
+with 0xFF. It is made with `objcopy` only, so it is created on any build
+host.
+
 The `/bin` image is generated in `source/bin_romfs.c` and `bin_romfs.h`,
 shared by all targets. The `mkfs` target rebuilds the commands listed in
 `ROMFS_APPS` in the target makefile and regenerates the image, run it after
@@ -112,6 +117,11 @@ The host is built with `-Og` and the kernel debug checks enabled.
 project, the commands with `make -C ../../../os/sb/apps clean`.
 
 ## Flashing and debugging
+
+The simplest way to program the board is copying `build/<target>/demo.bin`
+onto the ST-LINK USB drive: it programs the host and SB2 together, the
+board restarts when the copy is complete. Programming only the host image
+is not enough, the host stops at startup if SB2 is missing.
 
 The launch configurations under `debug/` connect to an OpenOCD server
 started separately on `localhost:3333`:
@@ -174,12 +184,11 @@ openocd -f board/st_nucleo_g4.cfg \
 Add `make/<target>.make` and a self-contained `cfg/<target>/` with the RT,
 XHAL, MCU, sandbox, VIO, VFS and FatFS configurations plus `portab.c/h`.
 Define the console SIO, its configuration and the LED port and pad in
-`portab.h`, optionally the SB2 serial port SIO as `PORTAB_SIO_SB2` and the
-SD card SPI driver as `PORTAB_MMC_SPI`, with its configurations and
-callbacks. Provide a linker
-script defining the host regions, the SB1 RAM region and the SB2 regions,
-then select the SB2 image matching those regions in the `sandboxes` rule of
-the target makefile and the `/bin` commands fitting the host flash in
-`ROMFS_APPS`. Add a build configuration in `.cproject` and the launch
-configurations under `debug/`. The top-level Makefile discovers target
-`.make` files automatically.
+`portab.h`, optionally the SB2 serial port SIO as `PORTAB_SIO_SB2` and the SD
+card SPI driver as `PORTAB_MMC_SPI`, with its configurations and callbacks.
+Provide a linker script defining the host regions, the SB1 RAM region and the
+SB2 regions, then select the SB2 image matching those regions in the target
+makefile, with its flash base in `SB2_BASE` for `demo.bin`, and the `/bin`
+commands fitting the host flash in `ROMFS_APPS`. Add a build configuration in
+`.cproject` and the launch configurations under `debug/`. The top-level
+Makefile discovers target `.make` files automatically.
