@@ -72,56 +72,56 @@
 
 /* Register offsets, eHRPWM (16-bit registers) *******************************/
 
-#define EPWM_TBCTL               0x00U  /* Time-base control.                  */
-#define EPWM_TBCTR               0x08U  /* Time-base counter.                  */
-#define EPWM_TBPRD               0x0AU  /* Time-base period.                   */
-#define EPWM_CMPCTL              0x0EU  /* Compare control (reset = shadow).   */
-#define EPWM_CMPA                0x12U  /* Counter-compare A (15:0).           */
-#define EPWM_CMPB                0x14U  /* Counter-compare B (15:0).           */
-#define EPWM_AQCTLA              0x16U  /* Action qualifier, output A.         */
-#define EPWM_AQCTLB              0x18U  /* Action qualifier, output B.         */
-#define EPWM_AQCSFRC             0x1CU  /* Continuous software force.          */
+#define EPWM_TBCTL              0x00U   /* Time-base control.                 */
+#define EPWM_TBCTR              0x08U   /* Time-base counter.                 */
+#define EPWM_TBPRD              0x0AU   /* Time-base period.                  */
+#define EPWM_CMPCTL             0x0EU   /* Compare control (reset = shadow).  */
+#define EPWM_CMPA               0x12U   /* Counter-compare A (15:0).          */
+#define EPWM_CMPB               0x14U   /* Counter-compare B (15:0).          */
+#define EPWM_AQCTLA             0x16U   /* Action qualifier, output A.        */
+#define EPWM_AQCTLB             0x18U   /* Action qualifier, output B.        */
+#define EPWM_AQCSFRC            0x1CU   /* Continuous software force.         */
 
 /* CMPCTL fields: LOADAMODE[1:0], LOADBMODE[3:2], SHDWAMODE[4], SHDWBMODE[6].
    All-zero = shadow mode for both compares, loading into the active register
    at CTR=ZERO. That is also the reset value, but this driver programs it
    explicitly rather than inheriting whatever Linux's pwm-tiehrpwm driver
    last left in it.*/
-#define CMPCTL_SHADOW_LOAD_ZERO  0x0000U
+#define EPWM_CMPCTL_SHADOW_LOAD_ZERO    0x0000U
 
 /* TBCTL fields.*/
-#define TBCTL_CTRMODE_UP         (0U << 0)   /* Count up.                     */
-#define TBCTL_CTRMODE_STOP       (3U << 0)   /* Stop-freeze.                  */
-#define TBCTL_HSPCLKDIV_SHIFT    7U
-#define TBCTL_CLKDIV_SHIFT       10U
+#define EPWM_TBCTL_CTRMODE_UP           (0U << 0)   /* Count up.              */
+#define EPWM_TBCTL_CTRMODE_STOP         (3U << 0)   /* Stop-freeze.           */
+#define EPWM_TBCTL_HSPCLKDIV_SHIFT      7U
+#define EPWM_TBCTL_CLKDIV_SHIFT         10U
 
 /* Action qualifier value for up-count PWM on output A: set HIGH at ZERO
    (ZRO[1:0]=2), clear LOW on the up-count CMPA match (CAU[5:4]=1) -> 0x0012.*/
-#define AQCTLA_UP_PWM            ((2U << 0) | (1U << 4))
+#define EPWM_AQCTLA_UP_PWM              ((2U << 0) | (1U << 4))
 
 /* Same for output B: set HIGH at ZERO (ZRO[1:0]=2), clear LOW on the
    up-count CMPB match (CBU[9:8]=1) -> 0x0102.*/
-#define AQCTLB_UP_PWM            ((2U << 0) | (1U << 8))
+#define EPWM_AQCTLB_UP_PWM              ((2U << 0) | (1U << 8))
 
 /* AQCSFRC continuous software force fields: CSFA[1:0], CSFB[3:2].*/
-#define AQCSFRC_CSFA_MASK        0x0003U
-#define AQCSFRC_CSFA_LOW         0x0001U
-#define AQCSFRC_CSFB_MASK        0x000CU
-#define AQCSFRC_CSFB_LOW         0x0004U
+#define EPWM_AQCSFRC_CSFA_MASK          0x0003U
+#define EPWM_AQCSFRC_CSFA_LOW           0x0001U
+#define EPWM_AQCSFRC_CSFB_MASK          0x000CU
+#define EPWM_AQCSFRC_CSFB_LOW           0x0004U
 
 /* Register offsets and fields, eCAP ******************************************/
 
-#define ECAP_TSCTR               0x00U  /* Time-stamp counter (32-bit).       */
-#define ECAP_CAP1                0x08U  /* APWM active period  (32-bit).      */
-#define ECAP_CAP2                0x0CU  /* APWM active compare (32-bit).      */
-#define ECAP_CAP3                0x10U  /* APWM shadow period  (32-bit).      */
-#define ECAP_CAP4                0x14U  /* APWM shadow compare (32-bit).      */
-#define ECAP_ECCTL2              0x2AU  /* Capture control 2 (16-bit).        */
+#define ECAP_TSCTR              0x00U   /* Time-stamp counter (32-bit).       */
+#define ECAP_CAP1               0x08U   /* APWM active period  (32-bit).      */
+#define ECAP_CAP2               0x0CU   /* APWM active compare (32-bit).      */
+#define ECAP_CAP3               0x10U   /* APWM shadow period  (32-bit).      */
+#define ECAP_CAP4               0x14U   /* APWM shadow compare (32-bit).      */
+#define ECAP_ECCTL2             0x2AU   /* Capture control 2 (16-bit).        */
 
-#define ECCTL2_TSCTR_FREERUN     (1U << 4)
-#define ECCTL2_SYNC_SEL_DISA     ((1U << 6) | (1U << 7))
-#define ECCTL2_APWM_MODE         (1U << 9)
-#define ECCTL2_APWM_POL_LOW      (1U << 10)
+#define ECAP_ECCTL2_TSCTR_FREERUN       (1U << 4)
+#define ECAP_ECCTL2_SYNC_SEL_DISA       ((1U << 6) | (1U << 7))
+#define ECAP_ECCTL2_APWM_MODE           (1U << 9)
+#define ECAP_ECCTL2_APWM_POL_LOW        (1U << 10)
 
 /*===========================================================================*/
 /* Driver pre-compile time settings.                                         */

@@ -174,8 +174,8 @@ static bool epwm_find_prescale(uint32_t frequency, uint16_t *tbctl_presc,
 
       if (err < best_err) {
         best_err = err;
-        best_field = (uint16_t)(((uint16_t)n << TBCTL_HSPCLKDIV_SHIFT) |
-                                ((uint16_t)m << TBCTL_CLKDIV_SHIFT));
+        best_field = (uint16_t)(((uint16_t)n << EPWM_TBCTL_HSPCLKDIV_SHIFT) |
+                                ((uint16_t)m << EPWM_TBCTL_CLKDIV_SHIFT));
         best_tbclk = tbclk;
       }
     }
@@ -270,17 +270,17 @@ static uint16_t epwm_cmp(hal_pwm_driver_c *pwmp, pwmcnt_t width) {
 static void epwm_reassert(hal_pwm_driver_c *pwmp, pwmchannel_t channel) {
   uint16_t force = epwm_rd16(pwmp, EPWM_AQCSFRC);
 
-  epwm_wr16(pwmp, EPWM_CMPCTL, CMPCTL_SHADOW_LOAD_ZERO);
+  epwm_wr16(pwmp, EPWM_CMPCTL, EPWM_CMPCTL_SHADOW_LOAD_ZERO);
   epwm_wr16(pwmp, EPWM_TBPRD, epwm_tbprd(pwmp, pwmp->period));
-  epwm_wr16(pwmp, EPWM_TBCTL, TBCTL_CTRMODE_UP | pwmp->tbctl_presc);
+  epwm_wr16(pwmp, EPWM_TBCTL, EPWM_TBCTL_CTRMODE_UP | pwmp->tbctl_presc);
 
   if (channel == 0U) {
-    epwm_wr16(pwmp, EPWM_AQCTLA, AQCTLA_UP_PWM);
-    epwm_wr16(pwmp, EPWM_AQCSFRC, force & ~AQCSFRC_CSFA_MASK);
+    epwm_wr16(pwmp, EPWM_AQCTLA, EPWM_AQCTLA_UP_PWM);
+    epwm_wr16(pwmp, EPWM_AQCSFRC, force & ~EPWM_AQCSFRC_CSFA_MASK);
   }
   else {
-    epwm_wr16(pwmp, EPWM_AQCTLB, AQCTLB_UP_PWM);
-    epwm_wr16(pwmp, EPWM_AQCSFRC, force & ~AQCSFRC_CSFB_MASK);
+    epwm_wr16(pwmp, EPWM_AQCTLB, EPWM_AQCTLB_UP_PWM);
+    epwm_wr16(pwmp, EPWM_AQCSFRC, force & ~EPWM_AQCSFRC_CSFB_MASK);
   }
 }
 
@@ -294,10 +294,10 @@ static void epwm_force_low(hal_pwm_driver_c *pwmp, pwmchannel_t channel) {
   uint16_t force = epwm_rd16(pwmp, EPWM_AQCSFRC);
 
   if (channel == 0U) {
-    force = (force & ~AQCSFRC_CSFA_MASK) | AQCSFRC_CSFA_LOW;
+    force = (force & ~EPWM_AQCSFRC_CSFA_MASK) | EPWM_AQCSFRC_CSFA_LOW;
   }
   else {
-    force = (force & ~AQCSFRC_CSFB_MASK) | AQCSFRC_CSFB_LOW;
+    force = (force & ~EPWM_AQCSFRC_CSFB_MASK) | EPWM_AQCSFRC_CSFB_LOW;
   }
   epwm_wr16(pwmp, EPWM_AQCSFRC, force);
 }
@@ -342,8 +342,9 @@ static inline uint16_t ecap_rd16(hal_pwm_driver_c *pwmp, uint32_t off) {
 static void ecap_reassert_mode(hal_pwm_driver_c *pwmp) {
   uint16_t ecctl2 = ecap_rd16(pwmp, ECAP_ECCTL2);
 
-  ecctl2 |= (ECCTL2_APWM_MODE | ECCTL2_SYNC_SEL_DISA | ECCTL2_TSCTR_FREERUN);
-  ecctl2 &= ~ECCTL2_APWM_POL_LOW;
+  ecctl2 |= (ECAP_ECCTL2_APWM_MODE | ECAP_ECCTL2_SYNC_SEL_DISA |
+             ECAP_ECCTL2_TSCTR_FREERUN);
+  ecctl2 &= ~ECAP_ECCTL2_APWM_POL_LOW;
   ecap_wr16(pwmp, ECAP_ECCTL2, ecctl2);
 }
 
@@ -475,7 +476,7 @@ static void pwm_lld_apply_config(hal_pwm_driver_c *pwmp,
       ecap_wr32(pwmp, ECAP_CAP3, pwmp->period - 1U);
       ecap_wr32(pwmp, ECAP_CAP4, 0U);
     }
-    else if ((ecap_rd16(pwmp, ECAP_ECCTL2) & ECCTL2_APWM_MODE) != 0U) {
+    else if ((ecap_rd16(pwmp, ECAP_ECCTL2) & ECAP_ECCTL2_APWM_MODE) != 0U) {
       /* Low from the next period boundary.*/
       ecap_wr32(pwmp, ECAP_CAP4, 0U);
     }
@@ -586,7 +587,7 @@ void pwm_lld_stop(hal_pwm_driver_c *pwmp) {
   else {
     epwm_force_low(pwmp, 0U);
     epwm_force_low(pwmp, 1U);
-    epwm_wr16(pwmp, EPWM_TBCTL, TBCTL_CTRMODE_STOP);
+    epwm_wr16(pwmp, EPWM_TBCTL, EPWM_TBCTL_CTRMODE_STOP);
   }
 }
 
