@@ -32,10 +32,17 @@ The SB1 root contains:
   `msh`, `ls`, `cat`, `hello` and `crash` (each with an `.elf` suffix).
 - `/dev`, with `ttyS0` and `null`.
 
-An SD card is optional. If a card is found at startup it is mounted with
-FatFS and becomes the SB1 root, `/bin` and `/dev` are mounted over it. The
-card is only checked at startup, the console reports which root is used.
-Without a card there is no writable file system.
+An SD card is optional. The FatFS volume on the card is the SB1 root, `/bin`
+and `/dev` are mounted over it, the console reports at startup whether the
+card is mounted. Without a card only `/bin` and `/dev` are visible and there
+is no writable file system.
+
+On targets with a card detect line the card can be removed and inserted
+while the demo runs, the console reports each change. On removal the card
+volume is unmounted and only `/bin` and `/dev` remain, files left open on
+the card become invalid. On insertion the card is mounted again and its
+content reappears, the shell keeps running. Targets without a card detect
+line only check for the card at startup.
 
 The shell searches `/bin` then `/usr/bin`, the other commands can be put in
 `/usr/bin` on the card. With the card mounted on the build machine, this
@@ -163,8 +170,8 @@ openocd -f board/st_nucleo_g4.cfg \
   baud, 8N1. A separate USB-serial adapter is required.
 - LED (SB2): the board's green LED on PA5.
 - SD card (optional): a 3.3V SPI card module on SPI2, SCK on PB13, MISO on
-  PB14, MOSI on PB15, CS on PB12, all on the CN10 connector. FAT or exFAT
-  formatted.
+  PB14, MOSI on PB15, CS on PB12, card detect on PB11 (high when a card is
+  inserted), all on the CN10 connector. FAT or exFAT formatted.
 - Memory map, see `ld/stm32g474re_nucleo64.ld`. The SRAM1, SRAM2 and CCM
   SRAM are used as one contiguous 128k block:
 
@@ -188,6 +195,8 @@ XHAL, MCU, sandbox, VIO, VFS and FatFS configurations plus `portab.c/h`.
 Define the console SIO, its configuration and the LED port and pad in
 `portab.h`, optionally the SB2 serial port SIO as `PORTAB_SIO_SB2` and the SD
 card SPI driver as `PORTAB_MMC_SPI`, with its configurations and callbacks.
+With an SD card, define the card detect line as `PORTAB_LINE_SDCD` and its
+inserted level as `PORTAB_SDCD_INSERTED` to enable hot-plug.
 Provide a linker script defining the host regions, the SB1 RAM region and the
 SB2 regions, then select the SB2 image matching those regions in the target
 makefile, with its flash base in `SB2_BASE` for `demo.bin`, and the `/bin`

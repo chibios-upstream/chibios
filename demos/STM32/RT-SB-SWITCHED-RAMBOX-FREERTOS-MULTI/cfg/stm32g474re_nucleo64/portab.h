@@ -41,6 +41,12 @@
    CS on PB12, all on the CN10 connector.*/
 #define PORTAB_MMC_SPI                      SPID2
 
+/* Optional SD card detect switch, PB11 on the CN10 connector, high when a
+   card is inserted. Targets without a card detect line leave these
+   undefined and only check for the card at startup.*/
+#define PORTAB_LINE_SDCD                    PAL_LINE(GPIOB, 11U)
+#define PORTAB_SDCD_INSERTED                PAL_HIGH
+
 #ifdef __cplusplus
 extern "C" {
 #endif
