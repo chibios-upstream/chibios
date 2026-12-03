@@ -105,16 +105,15 @@ static char *fetch_argument(char **pp) {
 #else
     /* Look for white space delimiter.*/
     p = strpbrk(ap, " \t");
+    if (p != NULL) {
+
+      /* Replace the delimiter with a string terminator.*/
+      *p++ = '\0';
+    }
 #endif
   }
 
-  if (p != NULL) {
-#if XSHELL_MULTI_COMMAND_LINE != TRUE
-    /* Replace the delimiter with a string terminator.*/
-    *p++ = '\0';
-#endif
-  }
-  else {
+  if (p == NULL) {
     /* Final one, pointing on the final zero.*/
     p = ap + strlen(ap);
   }
@@ -671,12 +670,14 @@ bool xshellGetLine(xshell_t *xshp, char *line, size_t size) {
       continue;
     }
     if (c == '~' && vt == true) {
-      /* Do delete at cursor.*/
+      /* Do delete at cursor, nothing to delete at end of line.*/
       vt = false;
-      memmove(p, p + 1, strlen(p + 1) + 1);
-      xshell_reset_line(xshp);
-      chprintf(xshp->stream, "%s", line);
-      xshell_move_cursor(xshp, (int)(-strlen(p)));
+      if (*p != '\0') {
+        memmove(p, p + 1, strlen(p + 1) + 1);
+        xshell_reset_line(xshp);
+        chprintf(xshp->stream, "%s", line);
+        xshell_move_cursor(xshp, (int)(-strlen(p)));
+      }
       continue;
     }
     vt = false;
@@ -684,7 +685,7 @@ bool xshellGetLine(xshell_t *xshp, char *line, size_t size) {
     if ((c == CTRL('H')) || (c == 127)) {
       if (p != line) {
         p--;
-        memmove(p, p + 1, strlen(p) + 1);
+        memmove(p, p + 1, strlen(p + 1) + 1);
         xshell_reset_line(xshp);
         chprintf(xshp->stream, "%s", line);
         xshell_move_cursor(xshp, (int)(-strlen(p)));
@@ -768,12 +769,14 @@ bool xshellGetLine(xshell_t *xshp, char *line, size_t size) {
       continue;
     }
     if (c == '~' && vt == true) {
-      /* Do delete at cursor.*/
+      /* Do delete at cursor, nothing to delete at end of line.*/
       vt = false;
-      memmove(p, p + 1, strlen(p + 1) + 1);
-      xshell_reset_line(xshp);
-      chprintf(xshp->stream, "%s", line);
-      xshell_move_cursor(xshp, (int)(-strlen(p)));
+      if (*p != '\0') {
+        memmove(p, p + 1, strlen(p + 1) + 1);
+        xshell_reset_line(xshp);
+        chprintf(xshp->stream, "%s", line);
+        xshell_move_cursor(xshp, (int)(-strlen(p)));
+      }
       continue;
     }
     vt = false;
@@ -788,7 +791,7 @@ bool xshellGetLine(xshell_t *xshp, char *line, size_t size) {
     if ((c == CTRL('H')) || (c == 127)) {
       if (p != line) {
         p--;
-        memmove(p, p + 1, strlen(p) + 1);
+        memmove(p, p + 1, strlen(p + 1) + 1);
         xshell_reset_line(xshp);
         chprintf(xshp->stream, "%s", line);
         xshell_move_cursor(xshp, (int)(-strlen(p)));
@@ -887,40 +890,34 @@ bool xshellGetLine(xshell_t *xshp, char *line, size_t size) {
     if (c < 0x20)
       continue;
 #if XSHELL_LINE_EDITING == TRUE
-    if (p < line + size - 1) {
-      bool at_eol = (*p == '\0');
+    if (*p == '\0') {
 
-      if (xshp->insert_mode) {
-
-        /* Check if cursor at current EOL.*/
-        if (!at_eol) {
-
-          /* This is an insert so move line data and insert new character.*/
-          memmove(p + 1, p, strlen(p) + 1);
-          *p = (char)c;
-
-          /* Redraw line. Cursor will be at end of output.*/
-          xshell_reset_line(xshp);
-          chprintf(xshp->stream, "%s", line);
-
-          /* Restore cursor position.*/
-          xshell_move_cursor(xshp, -strlen(p) + 1);
-        }
-        else {
-
-          /* At end of line so just output and store character.*/
-          streamPut(xshp->stream, c);
-          *p = (char)c;
-        }
-      }
-      else {
-        *p = (char)c;
+      /* At end of line so just output and store character, if there is
+         space left in the buffer.*/
+      if (p < line + size - 1) {
         streamPut(xshp->stream, c);
-      }
-      p++;
-      if (at_eol) {
+        *p++ = (char)c;
         *p = '\0';
       }
+    }
+    else if (!xshp->insert_mode) {
+
+      /* Overwrite mode, replacing the character under the cursor.*/
+      *p++ = (char)c;
+      streamPut(xshp->stream, c);
+    }
+    else if (strlen(line) < size - 1) {
+
+      /* This is an insert so move line data and insert new character.*/
+      memmove(p + 1, p, strlen(p) + 1);
+      *p++ = (char)c;
+
+      /* Redraw line. Cursor will be at end of output.*/
+      xshell_reset_line(xshp);
+      chprintf(xshp->stream, "%s", line);
+
+      /* Restore cursor position, after the inserted character.*/
+      xshell_move_cursor(xshp, (int)(-strlen(p)));
     }
 #else
     if (p < line + size - 1) {
