@@ -26,8 +26,9 @@
  *              driver lifecycle. Stream contexts are defined and managed by
  *              the LLD, which also checks context state. Parameter and
  *              context-state violations are programming errors caught by debug
- *              checks and assertions; return codes report only conditions that
- *              depend on runtime data or on the backend. The driver does not
+ *              checks and assertions; return codes report conditions that
+ *              depend on runtime data, including an output buffer too small
+ *              for the produced data, or on the backend. The driver does not
  *              manage keys: key zero is a volatile transient key and the only
  *              key every driver can load with cryKeyLoad(). Other identifiers
  *              refer to keys the backend provides in an unspecified way, for
@@ -99,7 +100,7 @@
 #define CRY_ERR_AUTH_FAILED                 ((msg_t)-68)
 
 /**
- * @brief       Insufficient capacity for a key- or data-dependent output.
+ * @brief       Insufficient output buffer capacity.
  */
 #define CRY_ERR_BUFFER                      ((msg_t)-69)
 

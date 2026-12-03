@@ -3864,6 +3864,22 @@ test_assert(dofp == NULL, "found");]]></value>
             </step>
             <step>
               <description>
+                <value>Creating a dynamic objects FIFO with a zero object
+                  size, must fail.</value>
+              </description>
+              <tags>
+                <value />
+              </tags>
+              <code>
+                <value><![CDATA[dofp = chFactoryCreateObjectsFIFO("zfifo", 0U, 16U, PORT_NATURAL_ALIGN);
+if (dofp != NULL) {
+  (void) chFactoryReleaseObjectsFIFO(dofp);
+}
+test_assert(dofp == NULL, "created with zero object size");]]></value>
+              </code>
+            </step>
+            <step>
+              <description>
                 <value>Creating a dynamic objects FIFO it must not
                   exists, must succeed.</value>
               </description>

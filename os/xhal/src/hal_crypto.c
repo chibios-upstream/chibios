@@ -586,6 +586,8 @@ msg_t cryMacUpdate(cry_operation_t *op, size_t size, const uint8_t *in) {
  * @param[out]    out_length    Receives the number of bytes produced, or zero
  *                              on failure.
  * @return                      HAL_RET_SUCCESS or a Crypto error code.
+ * @retval CRY_ERR_BUFFER       The produced output does not fit the output
+ *                              buffer.
  *
  * @api
  */
@@ -624,6 +626,8 @@ msg_t cryCipherUpdate(cry_operation_t *op, size_t size, const uint8_t *in,
  * @param[out]    out_length    Receives the number of bytes produced, or zero
  *                              on failure.
  * @return                      HAL_RET_SUCCESS or a Crypto error code.
+ * @retval CRY_ERR_BUFFER       The produced output does not fit the output
+ *                              buffer.
  *
  * @api
  */
@@ -683,6 +687,7 @@ msg_t cryAeadUpdateAAD(cry_operation_t *op, size_t size, const uint8_t *in) {
  * @param[out]    out           Digest output buffer.
  * @param[out]    out_length    Receives the digest size, or zero on failure.
  * @return                      HAL_RET_SUCCESS or a Crypto error code.
+ * @retval CRY_ERR_BUFFER       The digest does not fit the output buffer.
  *
  * @api
  */
@@ -715,6 +720,8 @@ msg_t cryHashFinal(cry_operation_t *op, size_t out_size, uint8_t *out,
  * @param[out]    out_length    Receives the number of bytes produced, or zero
  *                              on failure.
  * @return                      HAL_RET_SUCCESS or a Crypto error code.
+ * @retval CRY_ERR_BUFFER       The produced output does not fit the output
+ *                              buffer.
  *
  * @api
  */
@@ -747,6 +754,7 @@ msg_t cryCipherFinal(cry_operation_t *op, size_t out_size, uint8_t *out,
  * @param[out]    out           Tag output buffer.
  * @param[out]    out_length    Receives the tag size, or zero on failure.
  * @return                      HAL_RET_SUCCESS or a Crypto error code.
+ * @retval CRY_ERR_BUFFER       The tag does not fit the output buffer.
  *
  * @api
  */
@@ -811,6 +819,8 @@ msg_t cryMacVerify(cry_operation_t *op, size_t tag_size, const uint8_t *tag) {
  * @param[in]     tag_size      Tag size selected at Begin, in bytes.
  * @param[out]    tag           Receives the generated tag.
  * @return                      HAL_RET_SUCCESS or a Crypto error code.
+ * @retval CRY_ERR_BUFFER       The produced output does not fit the output
+ *                              buffer.
  *
  * @api
  */
@@ -851,6 +861,8 @@ msg_t cryAeadFinal(cry_operation_t *op, size_t out_size, uint8_t *out,
  * @param[in]     tag           Received tag, or NULL when its size is zero.
  * @return                      HAL_RET_SUCCESS or a Crypto error code.
  * @retval CRY_ERR_AUTH_FAILED  The tag does not authenticate the message.
+ * @retval CRY_ERR_BUFFER       The deferred payload bytes do not fit the
+ *                              output buffer.
  *
  * @api
  */

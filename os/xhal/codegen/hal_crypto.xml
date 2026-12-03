@@ -5,8 +5,9 @@
     The HLD checks call parameters and manages the driver lifecycle. Stream
     contexts are defined and managed by the LLD, which also checks context
     state. Parameter and context-state violations are programming errors caught
-    by debug checks and assertions; return codes report only conditions that
-    depend on runtime data or on the backend. The driver does not manage keys:
+    by debug checks and assertions; return codes report conditions that depend
+    on runtime data, including an output buffer too small for the produced
+    data, or on the backend. The driver does not manage keys:
     key zero is a volatile transient key and the only key every driver can
     load with cryKeyLoad(). Other identifiers refer to keys the backend
     provides in an unspecified way, for example provisioned into an HSM;
@@ -38,7 +39,7 @@
         <define name="CRY_ERR_KEY" value="((msg_t)-66)"><brief>No key with this identifier, or the transient key is not loaded.</brief></define>
         <define name="CRY_ERR_KEY_MISMATCH" value="((msg_t)-67)"><brief>Key is unsuitable for the requested operation.</brief></define>
         <define name="CRY_ERR_AUTH_FAILED" value="((msg_t)-68)"><brief>Authentication or signature verification failed.</brief></define>
-        <define name="CRY_ERR_BUFFER" value="((msg_t)-69)"><brief>Insufficient capacity for a key- or data-dependent output.</brief></define>
+        <define name="CRY_ERR_BUFFER" value="((msg_t)-69)"><brief>Insufficient output buffer capacity.</brief></define>
         <define name="CRY_ERR_ENTROPY" value="((msg_t)-70)"><brief>Random generator failure.</brief></define>
         <define name="CRY_ERR_BUSY" value="((msg_t)-71)"><brief>Requested resource or operation is busy.</brief></define>
         <define name="CRY_ERR_FAILURE" value="((msg_t)-72)"><brief>Backend operation failure.</brief></define>
@@ -785,6 +786,7 @@ return msg;]]></implementation>
         <param name="out" ctype="uint8_t *" dir="out">Output buffer, or NULL when its capacity is zero.</param>
         <param name="out_length" ctype="size_t *" dir="out">Receives the number of bytes produced, or zero on failure.</param>
         <return>HAL_RET_SUCCESS or a Crypto error code.</return>
+        <retval value="CRY_ERR_BUFFER">The produced output does not fit the output buffer.</retval>
         <api/>
         <implementation><![CDATA[
 msg_t msg;
@@ -813,6 +815,7 @@ return msg;]]></implementation>
         <param name="out" ctype="uint8_t *" dir="out">Output buffer, or NULL when its capacity is zero.</param>
         <param name="out_length" ctype="size_t *" dir="out">Receives the number of bytes produced, or zero on failure.</param>
         <return>HAL_RET_SUCCESS or a Crypto error code.</return>
+        <retval value="CRY_ERR_BUFFER">The produced output does not fit the output buffer.</retval>
         <api/>
         <implementation><![CDATA[
 msg_t msg;
@@ -861,6 +864,7 @@ return msg;]]></implementation>
         <param name="out" ctype="uint8_t *" dir="out">Digest output buffer.</param>
         <param name="out_length" ctype="size_t *" dir="out">Receives the digest size, or zero on failure.</param>
         <return>HAL_RET_SUCCESS or a Crypto error code.</return>
+        <retval value="CRY_ERR_BUFFER">The digest does not fit the output buffer.</retval>
         <api/>
         <implementation><![CDATA[
 msg_t msg;
@@ -886,6 +890,7 @@ return msg;]]></implementation>
         <param name="out" ctype="uint8_t *" dir="out">Output buffer, or NULL when its capacity is zero.</param>
         <param name="out_length" ctype="size_t *" dir="out">Receives the number of bytes produced, or zero on failure.</param>
         <return>HAL_RET_SUCCESS or a Crypto error code.</return>
+        <retval value="CRY_ERR_BUFFER">The produced output does not fit the output buffer.</retval>
         <api/>
         <implementation><![CDATA[
 msg_t msg;
@@ -912,6 +917,7 @@ return msg;]]></implementation>
         <param name="out" ctype="uint8_t *" dir="out">Tag output buffer.</param>
         <param name="out_length" ctype="size_t *" dir="out">Receives the tag size, or zero on failure.</param>
         <return>HAL_RET_SUCCESS or a Crypto error code.</return>
+        <retval value="CRY_ERR_BUFFER">The tag does not fit the output buffer.</retval>
         <api/>
         <implementation><![CDATA[
 msg_t msg;
@@ -960,6 +966,7 @@ return msg;]]></implementation>
         <param name="tag_size" ctype="size_t" dir="in">Tag size selected at Begin, in bytes.</param>
         <param name="tag" ctype="uint8_t *" dir="out">Receives the generated tag.</param>
         <return>HAL_RET_SUCCESS or a Crypto error code.</return>
+        <retval value="CRY_ERR_BUFFER">The produced output does not fit the output buffer.</retval>
         <api/>
         <implementation><![CDATA[
 msg_t msg;
@@ -989,6 +996,7 @@ return msg;]]></implementation>
         <param name="tag" ctype="const uint8_t *" dir="in">Received tag, or NULL when its size is zero.</param>
         <return>HAL_RET_SUCCESS or a Crypto error code.</return>
         <retval value="CRY_ERR_AUTH_FAILED">The tag does not authenticate the message.</retval>
+        <retval value="CRY_ERR_BUFFER">The deferred payload bytes do not fit the output buffer.</retval>
         <api/>
         <implementation><![CDATA[
 msg_t msg;
