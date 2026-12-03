@@ -1121,6 +1121,7 @@ msg_t sbSendMessageTimeout(sb_class_t *sbp,
   ctp->u.wtobjp = (void *)&sbp->thread.msgqueue;
   __ch_msg_insert(&sbp->thread.msgqueue, ctp);
   if (sbp->thread.state == CH_STATE_WTMSG) {
+    sbp->thread.u.rdymsg = MSG_OK;
     (void) chSchReadyI(&sbp->thread);
   }
   msg = chSchGoSleepTimeoutS(CH_STATE_SNDMSGQ, timeout);

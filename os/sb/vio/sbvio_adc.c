@@ -189,8 +189,15 @@ void sb_fastc_vio_adc(sb_class_t *sbp, struct port_extctx *ectxp) {
     switch (sub) {
     case SB_VADC_GCERR:
       {
-        ectxp->r0 = (uint32_t)adcGetAndClearErrorsX(unitp->adcp,
-                                                    (adcerror_t)-1);
+        adcerror_t errors;
+
+        /* IRQ-like fastcall: adcGetAndClearErrorsX() locks from this exception
+           context, the IRQ context is established for it.*/
+        CH_IRQ_PROLOGUE();
+        errors = adcGetAndClearErrorsX(unitp->adcp, (adcerror_t)-1);
+        CH_IRQ_EPILOGUE();
+
+        ectxp->r0 = (uint32_t)errors;
         break;
       }
     case SB_VADC_SELCFG:
