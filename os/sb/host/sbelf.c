@@ -96,16 +96,20 @@ static msg_t vfs_read(void *cookie, size_t offset, void *buf, size_t n) {
  *          returns.
  * @note    Sandbox images policy, the image must be linked at virtual
  *          address zero, images linked at other addresses are rejected.
- * @note    The coherent data section is BSS-like, initialized data is not
- *          supported. A memory-type destination region, when used by the
- *          image, is entirely zeroed before loading. A device-type region
- *          is used as a pure addressing overlay, it is never written.
+ * @note    The coherent data section is BSS-like, images with initialized
+ *          data or relocations in it are rejected. A writable memory-type
+ *          destination region, when used by the image, is entirely zeroed
+ *          before loading. Other regions are used as pure addressing
+ *          overlays, they are never written.
  *
  * @param[in] fnp       pointer to the image file node
  * @param[in] map       pointer to the main destination memory area
  * @param[in] ncrp      pointer to the region destination of the coherent
  *                      data section, can be @p NULL if none is available
  * @return              The operation status.
+ * @retval CH_RET_ENOEXEC       if the image is invalid or has initialized
+ *                              data or relocations in the coherent data
+ *                              section.
  * @retval CH_RET_ENOMEM        if the image does not fit the main area or
  *                              requires a coherent data region which is
  *                              not provided or too small.
@@ -118,6 +122,7 @@ msg_t sbElfLoad(vfs_file_node_c *fnp, const memory_area_t *map,
   elf32_area_t areas[2];
   uintptr_t addr;
   size_t ncsize;
+  bool ncclear;
   msg_t ret;
 
   /* Main unnamed load area plus the area bound to the coherent data
@@ -125,9 +130,11 @@ msg_t sbElfLoad(vfs_file_node_c *fnp, const memory_area_t *map,
   areas[0].name      = NULL;
   areas[0].area.base = NULL;
   areas[0].area.size = (size_t)0;
+  areas[0].noload    = false;
   areas[1].name      = SB_ELF_SECTION_NOCACHE;
   areas[1].area.base = NULL;
   areas[1].area.size = (size_t)0;
+  areas[1].noload    = true;
 
   elf32ObjectInit(&el, vfs_read, (void *)fnp, areas, 2U);
 
@@ -137,14 +144,16 @@ msg_t sbElfLoad(vfs_file_node_c *fnp, const memory_area_t *map,
   ncsize = areas[1].area.size;
 
   /* Handling of the coherent data section, if used by the image then a
-     large enough destination region must have been provided. Memory-type
-     regions are entirely zeroed before loading, other types are pure
-     addressing overlays and are not written.*/
+     large enough destination region must have been provided. Writable
+     memory regions are entirely zeroed before loading, other regions are
+     pure addressing overlays and are not written.*/
+  ncclear = false;
   if (ncsize > (size_t)0) {
     if ((ncrp == NULL) || (ncsize > ncrp->area.size)) {
       return CH_RET_ENOMEM;
     }
-    if (sb_reg_is_memory(ncrp)) {
+    ncclear = sb_reg_is_memory(ncrp) && sb_reg_is_writable(ncrp);
+    if (ncclear) {
       memset((void *)ncrp->area.base, 0, ncrp->area.size);
     }
   }
@@ -174,7 +183,7 @@ msg_t sbElfLoad(vfs_file_node_c *fnp, const memory_area_t *map,
 #if defined(__DCACHE_PRESENT) && (__DCACHE_PRESENT == 1U)
   SCB_CleanDCache_by_Addr((uint32_t *)(void *)map->base,
                           (int32_t)map->size);
-  if ((ncsize > (size_t)0) && sb_reg_is_memory(ncrp)) {
+  if (ncclear) {
     SCB_CleanDCache_by_Addr((uint32_t *)(void *)ncrp->area.base,
                             (int32_t)ncrp->area.size);
   }
@@ -264,9 +273,11 @@ msg_t sbElfGetAllocation(vfs_file_node_c *fnp, size_t *sizep,
   areas[0].name      = NULL;
   areas[0].area.base = NULL;
   areas[0].area.size = (size_t)0;
+  areas[0].noload    = false;
   areas[1].name      = SB_ELF_SECTION_NOCACHE;
   areas[1].area.base = NULL;
   areas[1].area.size = (size_t)0;
+  areas[1].noload    = true;
 
   elf32ObjectInit(&el, vfs_read, (void *)fnp, areas, 2U);
 

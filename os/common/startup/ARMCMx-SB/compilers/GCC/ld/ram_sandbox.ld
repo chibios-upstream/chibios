@@ -110,9 +110,10 @@ SECTIONS
        The link address is conventional, the segment is relocated at load
        time, it only needs to be far enough from the main segment, the two
        link windows must never overlap nor be adjacent.
-       Note, this segment is BSS-like, initialized data is not supported,
-       the host zeroes the whole destination region before loading when it
-       is a memory region, device regions are never written.*/
+       Note, this segment is BSS-like, images with initialized data in it
+       are rejected, the host zeroes the whole destination region before
+       loading when it is a writable memory region, other regions are never
+       written.*/
     .nocache 0xC0000000 (NOLOAD) : ALIGN(4)
     {
         __nocache_base__ = .;

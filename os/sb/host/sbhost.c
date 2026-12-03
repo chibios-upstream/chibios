@@ -42,6 +42,18 @@
   *(type *)(void *)(sp) = (type)(p);                                        \
 } while (false)
 
+/* Size of the entry frame, it is pushed below the startup data when the
+   sandbox thread is started and popped on entry in unprivileged mode.*/
+#if CORTEX_USE_FPU == TRUE
+#define ENTRY_FRAME_SIZE        sizeof (struct port_extctx)
+#else
+#define ENTRY_FRAME_SIZE        sizeof (struct port_short_extctx)
+#endif
+
+/* Largest dynamic sandbox area, it keeps the MPU alignment arithmetic
+   within 32 bits.*/
+#define DYNAMIC_SIZE_MAX        ((size_t)0x80000000U)
+
 /* The system block is part of the sandbox ABI, guests reserve exactly
    SB_SYSBLOCK_ALIGN bytes for it at the top of their data region.*/
 __CH_STATIC_ASSERT(sb_sysblock_size,
@@ -393,8 +405,10 @@ static size_t sb_init_environment(sb_class_t *sbp, const memory_area_t *up,
   /* Total pushed data size.*/
   totsize = sysize + envsize + argsize + parsize;
 
-  /* Checking stack allocation.*/
-  if (!chMemIsSpaceWithinX(up, usp, totsize)) {
+  /* Checking stack allocation, the entry frame is temporarily pushed below
+     the parameters when the sandbox thread is started, it must fit too.*/
+  if (!chMemIsSpaceWithinX(up, (uint8_t *)usp - ENTRY_FRAME_SIZE,
+                           totsize + ENTRY_FRAME_SIZE)) {
     return (size_t)0;
   }
 
@@ -444,9 +458,34 @@ static void sb_release_memory(thread_t *tp) {
   if (sbp->is_dynamic) {
     chHeapFree(sbp->thread.wabase);
     chHeapFree(sbp->regions[0].area.base);
+
+    /* Region zero back to its unused initial state.*/
+    memset((void *)&sbp->regions[0], 0, sizeof (sb_memory_region_t));
   }
 #endif
 }
+
+#if SB_CFG_ENABLE_VFS == TRUE
+/*
+ * Clears the memory reachable by a program about to be loaded, the main
+ * area and the coherent data region if it is writable memory. The loader
+ * only writes the image, other contents would be left by previous users.
+ */
+static void sb_clear_exec_memory(const memory_area_t *map,
+                                 const sb_memory_region_t *ncrp) {
+
+  memset((void *)map->base, 0, map->size);
+
+  if ((ncrp != NULL) && sb_reg_is_memory(ncrp) && sb_reg_is_writable(ncrp)) {
+    memset((void *)ncrp->area.base, 0, ncrp->area.size);
+#if defined(__DCACHE_PRESENT) && (__DCACHE_PRESENT == 1U)
+    /* The sandbox view of this region is non-cacheable.*/
+    SCB_CleanDCache_by_Addr((uint32_t *)(void *)ncrp->area.base,
+                            (int32_t)ncrp->area.size);
+#endif
+  }
+}
+#endif /* SB_CFG_ENABLE_VFS == TRUE */
 
 static bool sb_start_begin(sb_class_t *sbp) {
   bool started;
@@ -869,6 +908,13 @@ msg_t sbExecStatic(sb_class_t *sbp, tprio_t prio,
     goto failed;
   }
 
+  /* Locating an optional region for coherent data, it is required if the
+     image contains a coherent data section.*/
+  ncrp = sbGetDiscoverableRegion(sbp, SB_REG_ATTR_CACHEABLE, 0U);
+
+  /* Clearing the memory left by the previous program.*/
+  sb_clear_exec_memory(&ma, ncrp);
+
   /* Pushing arguments, environment variables and other startup information
      at the top of the data memory area.*/
   totsize = sb_init_environment(sbp, &sbp->regions[0].area, argv, envp);
@@ -880,10 +926,6 @@ msg_t sbExecStatic(sb_class_t *sbp, tprio_t prio,
   /* Adjusting the size of the memory area object, we don't want the loaded
      elf file to overwrite the environment data.*/
   ma.size -= totsize;
-
-  /* Locating an optional region for coherent data, it is required if the
-     image contains a coherent data section.*/
-  ncrp = sbGetDiscoverableRegion(sbp, SB_REG_ATTR_CACHEABLE, 0U);
 
   /* Loading sandbox code into the specified memory area.*/
   ret = sbElfLoadFile(sbGetRoot(sbp), path, &ma, ncrp);
@@ -978,29 +1020,35 @@ msg_t sbExecDynamic(sb_class_t *sbp, tprio_t prio, size_t heapsize,
     goto skip1;
   }
 
-  /* If the image contains a coherent data section then a suitable region
-     must have been configured and be large enough.*/
-  ncrp = NULL;
-  if (ncsize > (size_t)0) {
-    ncrp = sbGetDiscoverableRegion(sbp, SB_REG_ATTR_CACHEABLE, 0U);
-    if ((ncrp == NULL) || (ncsize > ncrp->area.size)) {
-      ret = CH_RET_ENOMEM;
-      goto skip1;
-    }
+  /* Locating an optional region for coherent data, if the image contains
+     a coherent data section then the region must have been configured and
+     be large enough.*/
+  ncrp = sbGetDiscoverableRegion(sbp, SB_REG_ATTR_CACHEABLE, 0U);
+  if ((ncsize > (size_t)0) &&
+      ((ncrp == NULL) || (ncsize > ncrp->area.size))) {
+    ret = CH_RET_ENOMEM;
+    goto skip1;
   }
 
-  /* Adding the specified extra heap space.*/
-  umap->size += heapsize;
-
-  /* Adding space for the system block, the area top is aligned to at
-     least SB_SYSBLOCK_ALIGN by the MPU alignment below.*/
-  umap->size += MEM_ALIGN_NEXT(sizeof (sb_sysblock_t), SB_SYSBLOCK_ALIGN);
-
-  /* Adding space for arguments, environment variables and parameters.*/
+  /* Space for arguments, environment variables and parameters.*/
   size = sb_strv_getsize(envp, NULL) +   /* Space for environment.   */
          sb_strv_getsize(argv, NULL) +   /* Space for arguments.     */
          (sizeof (uint32_t) * 4);        /* Space for parameters.    */
-  umap->size += MEM_ALIGN_NEXT(size, PORT_STACK_ALIGN);
+  size = MEM_ALIGN_NEXT(size, PORT_STACK_ALIGN);
+
+  /* Adding space for the system block, the area top is aligned to at
+     least SB_SYSBLOCK_ALIGN by the MPU alignment below.*/
+  size += MEM_ALIGN_NEXT(sizeof (sb_sysblock_t), SB_SYSBLOCK_ALIGN);
+
+  /* Adding the image and the specified extra heap space, the total is
+     limited in order to keep the MPU alignment arithmetic in range.*/
+  if ((size > DYNAMIC_SIZE_MAX) ||
+      (heapsize > DYNAMIC_SIZE_MAX - size) ||
+      (umap->size > DYNAMIC_SIZE_MAX - size - heapsize)) {
+    ret = CH_RET_ENOMEM;
+    goto skip1;
+  }
+  umap->size += heapsize + size;
 
   /* Alignment of the memory area, it depends on the architecture because
      MPU-related restrictions. Note: there is the assumption that this
@@ -1013,6 +1061,9 @@ msg_t sbExecDynamic(sb_class_t *sbp, tprio_t prio, size_t heapsize,
     ret = CH_RET_ENOMEM;
     goto skip1;
   }
+
+  /* Clearing the memory left by the previous users of the heap.*/
+  sb_clear_exec_memory(umap, ncrp);
 
   /* Allocating an area for the privileged stack.*/
   stkbase = chHeapAllocAligned(NULL, SB_CFG_PRIVILEGED_STACK_SIZE,
@@ -1078,6 +1129,9 @@ skip2:
   chHeapFree(umap->base);
 skip1:
   vfsNodeClose(fnp);
+
+  /* Region zero back to its unused initial state.*/
+  memset((void *)&sbp->regions[0], 0, sizeof (sb_memory_region_t));
 failed:
   sb_start_failed(sbp);
   return ret;
