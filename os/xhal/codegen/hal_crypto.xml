@@ -659,7 +659,7 @@ return msg;]]></implementation>
       </function>
       <function name="cryMacBegin" ctype="msg_t">
         <brief>Starts a MAC generation or verification stream.</brief>
-        <details>Tag size is explicit; the LLD reports unsupported tag sizes.</details>
+        <details>Tag size is explicit. A tag size of zero or larger than the algorithm output size is rejected with CRY_ERR_ARGUMENT in every build, the LLD reports unsupported tag sizes.</details>
         <param name="cryp" ctype="hal_crypto_driver_c *" dir="in">Pointer to the Crypto driver.</param>
         <param name="op" ctype="cry_operation_t *" dir="out">Caller-owned operation context, initialized by this call.</param>
         <param name="key" ctype="crykey_t" dir="in">Key identifier, CRY_KEY_TRANSIENT or a backend key.</param>
@@ -667,15 +667,21 @@ return msg;]]></implementation>
         <param name="verify" ctype="bool" dir="in">True for verification, false for generation.</param>
         <param name="tag_size" ctype="size_t" dir="in">Tag size, from one byte up to the algorithm output size.</param>
         <return>HAL_RET_SUCCESS or a Crypto error code.</return>
+        <retval value="CRY_ERR_ARGUMENT">The tag size is zero or larger than the algorithm output size.</retval>
         <api/>
         <implementation><![CDATA[
 msg_t msg;
 
 chDbgCheck((cryp != NULL) && (op != NULL) &&
-           (cry_algorithm_class(algorithm) == CRY_CLASS_MAC) &&
-           (tag_size > 0U) && (tag_size <= cry_digest_size(algorithm)));
+           (cry_algorithm_class(algorithm) == CRY_CLASS_MAC));
 
 chDbgAssert(cryp->state == HAL_DRV_STATE_READY, "not ready");
+
+/* The tag size can come from message data, it is checked in every build.*/
+if ((tag_size == 0U) || (tag_size > cry_digest_size(algorithm))) {
+  cry_lld_operation_clear(op);
+  return CRY_ERR_ARGUMENT;
+}
 
 msg = cry_lld_mac_begin(cryp, op, key, algorithm, verify, tag_size);
 if (msg != HAL_RET_SUCCESS) {
@@ -687,7 +693,7 @@ return msg;]]></implementation>
       </function>
       <function name="cryAeadBegin" ctype="msg_t">
         <brief>Starts authenticated encryption or decryption.</brief>
-        <details>All lengths are bytes. CCM requires declared AAD and payload totals. GCM permits CRY_LENGTH_UNKNOWN. Backends enforce further limits. Decryption output must remain quarantined until cryAeadVerify() succeeds.</details>
+        <details>All lengths are bytes. CCM requires declared AAD and payload totals. GCM permits CRY_LENGTH_UNKNOWN. Nonce and tag sizes are checked in every build: GCM requires a non-empty nonce and a tag of 4, 8 or 12 to 16 bytes, CCM requires a nonce of 7 to 13 bytes and an even tag of 4 to 16 bytes. Backends enforce further limits. Decryption output must remain quarantined until cryAeadVerify() succeeds.</details>
         <param name="cryp" ctype="hal_crypto_driver_c *" dir="in">Pointer to the Crypto driver.</param>
         <param name="op" ctype="cry_operation_t *" dir="out">Caller-owned operation context, initialized by this call.</param>
         <param name="key" ctype="crykey_t" dir="in">Key identifier, CRY_KEY_TRANSIENT or a backend key.</param>
@@ -695,7 +701,7 @@ return msg;]]></implementation>
         <param name="direction" ctype="cry_direction_t" dir="in">Encryption or decryption.</param>
         <param name="params" ctype="const cry_aead_params_t *" dir="in">AEAD parameters, consumed before return.</param>
         <return>HAL_RET_SUCCESS or a Crypto error code.</return>
-        <retval value="CRY_ERR_ARGUMENT">The declared CCM payload size exceeds the length field selected by the nonce size, reported by the LLD.</retval>
+        <retval value="CRY_ERR_ARGUMENT">The nonce or tag size is not valid for the algorithm, or the declared CCM payload size exceeds the length field selected by the nonce size, reported by the LLD.</retval>
         <api/>
         <implementation><![CDATA[
 msg_t msg;
@@ -703,21 +709,19 @@ msg_t msg;
 chDbgCheck((cryp != NULL) && (op != NULL));
 chDbgCheck((cry_algorithm_class(algorithm) == CRY_CLASS_AEAD) &&
            ((direction == CRY_ENCRYPT) || (direction == CRY_DECRYPT)));
-chDbgCheck((params != NULL) && (params->nonce != NULL) &&
-           (params->nonce_size > 0U));
-chDbgCheck((algorithm != CRY_ALG_AES_GCM) ||
-           (params->tag_size == 4U) || (params->tag_size == 8U) ||
-           ((params->tag_size >= 12U) && (params->tag_size <= 16U)));
-chDbgCheck((algorithm != CRY_ALG_AES_CCM) ||
-           ((params->nonce_size >= 7U) && (params->nonce_size <= 13U)));
-chDbgCheck((algorithm != CRY_ALG_AES_CCM) ||
-           ((params->tag_size >= 4U) && (params->tag_size <= 16U) &&
-            ((params->tag_size & 1U) == 0U)));
+chDbgCheck((params != NULL) && (params->nonce != NULL));
 chDbgCheck((algorithm != CRY_ALG_AES_CCM) ||
            ((params->aad_size != CRY_LENGTH_UNKNOWN) &&
             (params->data_size != CRY_LENGTH_UNKNOWN)));
 
 chDbgAssert(cryp->state == HAL_DRV_STATE_READY, "not ready");
+
+/* Nonce and tag sizes can come from message data, they are checked in
+   every build.*/
+if (!cry_aead_sizes_valid(algorithm, params)) {
+  cry_lld_operation_clear(op);
+  return CRY_ERR_ARGUMENT;
+}
 
 msg = cry_lld_aead_begin(cryp, op, key, algorithm, direction, params);
 if (msg != HAL_RET_SUCCESS) {
@@ -1335,6 +1339,27 @@ return cry_lld_execute(cryp, key, algorithm, &job);]]></implementation>
   <private>
     <includes_always><include style="regular">hal.h</include><include style="angular">string.h</include></includes_always>
     <functions>
+      <function name="cry_aead_sizes_valid" ctype="bool">
+        <brief>Checks the nonce and tag sizes of AEAD parameters.</brief>
+        <param name="algorithm" ctype="cry_algorithm_t" dir="in">AEAD algorithm.</param>
+        <param name="params" ctype="const cry_aead_params_t *" dir="in">AEAD parameters.</param>
+        <return>True if the sizes are valid for the algorithm.</return>
+        <notapi/>
+        <implementation><![CDATA[
+
+switch (algorithm) {
+case CRY_ALG_AES_GCM:
+  return (params->nonce_size > 0U) &&
+         ((params->tag_size == 4U) || (params->tag_size == 8U) ||
+          ((params->tag_size >= 12U) && (params->tag_size <= 16U)));
+case CRY_ALG_AES_CCM:
+  return (params->nonce_size >= 7U) && (params->nonce_size <= 13U) &&
+         (params->tag_size >= 4U) && (params->tag_size <= 16U) &&
+         ((params->tag_size & 1U) == 0U);
+default:
+  return false;
+}]]></implementation>
+      </function>
       <function name="cry_key_params_valid" ctype="bool">
         <brief>Checks the mathematical description of key material.</brief>
         <param name="params" ctype="const cry_key_params_t *" dir="in">Key parameters.</param>

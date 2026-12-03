@@ -37,6 +37,7 @@
  * - @subpage xcry_test_001_005
  * - @subpage xcry_test_001_006
  * - @subpage xcry_test_001_007
+ * - @subpage xcry_test_001_008
  * .
  */
 
@@ -686,6 +687,124 @@ static const testcase_t xcry_test_001_007 = {
   xcry_test_001_007_execute
 };
 
+/**
+ * @page xcry_test_001_008 [1.8] Invalid sizes
+ *
+ * <h2>Description</h2>
+ * Beginning an AEAD or MAC stream with a nonce or tag size outside the
+ * algorithm rules is expected to return CRY_ERR_ARGUMENT, whether the
+ * algorithm is supported or not, and to leave the context idle.
+ *
+ * <h2>Test Steps</h2>
+ * - [1.8.1] AES-GCM with an empty tag, an oversized tag, a tag of a
+ *   size not allowed and an empty nonce.
+ * - [1.8.2] AES-CCM with an odd tag size, a short tag and nonces
+ *   outside the 7 to 13 bytes range.
+ * - [1.8.3] HMAC-SHA256 with an empty tag and a tag larger than the
+ *   digest.
+ * .
+ */
+
+static void xcry_test_001_008_setup(void) {
+  drvStart(XCRY_DRIVER, NULL);
+}
+
+static void xcry_test_001_008_teardown(void) {
+  drvStop(XCRY_DRIVER);
+}
+
+static void xcry_test_001_008_execute(void) {
+  static const uint8_t nonce[16] = {0};
+  cry_aead_params_t aparams = {nonce, 12U, 0U, 0U, 0U};
+  cry_operation_t op;
+  msg_t msg;
+
+  /* [1.8.1] AES-GCM with an empty tag, an oversized tag, a tag of a
+     size not allowed and an empty nonce.*/
+  test_set_step(1);
+  {
+    msg = cryAeadBegin(XCRY_DRIVER, &op, CRY_KEY_TRANSIENT, CRY_ALG_AES_GCM,
+                       CRY_DECRYPT, &aparams);
+    test_assert(msg == CRY_ERR_ARGUMENT, "empty tag accepted");
+    cryOperationAbort(&op);
+
+    aparams.tag_size = 17U;
+    msg = cryAeadBegin(XCRY_DRIVER, &op, CRY_KEY_TRANSIENT, CRY_ALG_AES_GCM,
+                       CRY_ENCRYPT, &aparams);
+    test_assert(msg == CRY_ERR_ARGUMENT, "oversized tag accepted");
+    cryOperationAbort(&op);
+
+    aparams.tag_size = 10U;
+    msg = cryAeadBegin(XCRY_DRIVER, &op, CRY_KEY_TRANSIENT, CRY_ALG_AES_GCM,
+                       CRY_DECRYPT, &aparams);
+    test_assert(msg == CRY_ERR_ARGUMENT, "invalid tag size accepted");
+    cryOperationAbort(&op);
+
+    aparams.tag_size = 16U;
+    aparams.nonce_size = 0U;
+    msg = cryAeadBegin(XCRY_DRIVER, &op, CRY_KEY_TRANSIENT, CRY_ALG_AES_GCM,
+                       CRY_ENCRYPT, &aparams);
+    test_assert(msg == CRY_ERR_ARGUMENT, "empty nonce accepted");
+    cryOperationAbort(&op);
+  }
+  test_end_step(1);
+
+  /* [1.8.2] AES-CCM with an odd tag size, a short tag and nonces
+     outside the 7 to 13 bytes range.*/
+  test_set_step(2);
+  {
+    aparams.nonce_size = 12U;
+    aparams.tag_size = 5U;
+    msg = cryAeadBegin(XCRY_DRIVER, &op, CRY_KEY_TRANSIENT, CRY_ALG_AES_CCM,
+                       CRY_DECRYPT, &aparams);
+    test_assert(msg == CRY_ERR_ARGUMENT, "odd tag size accepted");
+    cryOperationAbort(&op);
+
+    aparams.tag_size = 2U;
+    msg = cryAeadBegin(XCRY_DRIVER, &op, CRY_KEY_TRANSIENT, CRY_ALG_AES_CCM,
+                       CRY_DECRYPT, &aparams);
+    test_assert(msg == CRY_ERR_ARGUMENT, "short tag accepted");
+    cryOperationAbort(&op);
+
+    aparams.tag_size = 16U;
+    aparams.nonce_size = 6U;
+    msg = cryAeadBegin(XCRY_DRIVER, &op, CRY_KEY_TRANSIENT, CRY_ALG_AES_CCM,
+                       CRY_ENCRYPT, &aparams);
+    test_assert(msg == CRY_ERR_ARGUMENT, "short nonce accepted");
+    cryOperationAbort(&op);
+
+    aparams.nonce_size = 14U;
+    msg = cryAeadBegin(XCRY_DRIVER, &op, CRY_KEY_TRANSIENT, CRY_ALG_AES_CCM,
+                       CRY_ENCRYPT, &aparams);
+    test_assert(msg == CRY_ERR_ARGUMENT, "long nonce accepted");
+    cryOperationAbort(&op);
+  }
+  test_end_step(2);
+
+  /* [1.8.3] HMAC-SHA256 with an empty tag and a tag larger than the
+     digest.*/
+  test_set_step(3);
+  {
+    msg = cryMacBegin(XCRY_DRIVER, &op, CRY_KEY_TRANSIENT, CRY_ALG_HMAC_SHA256,
+                      true, 0U);
+    test_assert(msg == CRY_ERR_ARGUMENT, "empty tag accepted");
+    cryOperationAbort(&op);
+
+    msg = cryMacBegin(XCRY_DRIVER, &op, CRY_KEY_TRANSIENT, CRY_ALG_HMAC_SHA256,
+                      true, 33U);
+    test_assert(msg == CRY_ERR_ARGUMENT, "oversized tag accepted");
+    cryOperationAbort(&op);
+  }
+  test_end_step(3);
+}
+
+static const testcase_t xcry_test_001_008 = {
+  "Invalid sizes",
+  xcry_test_001_008_setup,
+  xcry_test_001_008_teardown,
+  xcry_test_001_008_execute
+};
+
 /*===========================================================================*/
 /* Exported data.                                                            */
 /*===========================================================================*/
@@ -701,6 +820,7 @@ const testcase_t * const xcry_test_sequence_001_array[] = {
   &xcry_test_001_005,
   &xcry_test_001_006,
   &xcry_test_001_007,
+  &xcry_test_001_008,
   NULL
 };
 
