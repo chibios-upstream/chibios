@@ -863,9 +863,9 @@ ucnt_t chFactoryReleaseMailbox(dyn_mailbox_t *dmp) {
  * @param[in] objalign  required objects alignment
  * @return              The reference to the created dynamic "objects FIFO"
  *                      object.
- * @retval NULL         if the dynamic "objects FIFO" object cannot be
- *                      allocated or a dynamic "objects FIFO" object with
- *                      the same name exists.
+ * @retval NULL         if @p objsize is zero, the dynamic "objects FIFO"
+ *                      object cannot be allocated or a dynamic "objects
+ *                      FIFO" object with the same name exists.
  *
  * @api
  */
@@ -879,7 +879,8 @@ dyn_objects_fifo_t *chFactoryCreateObjectsFIFO(const char *name,
   chDbgCheck((objalign >= PORT_NATURAL_ALIGN) &&
              MEM_IS_VALID_ALIGNMENT(objalign));
 
-  if (align_size(objsize, objalign, &objsize) ||
+  if ((objsize == (size_t)0) ||
+      align_size(objsize, objalign, &objsize) ||
       mul_size(objn, sizeof (msg_t), &msgbuf_size) ||
       add_size(sizeof (dyn_objects_fifo_t), msgbuf_size, &size1) ||
       align_size(size1, objalign, &size1) ||

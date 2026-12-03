@@ -38,6 +38,7 @@
  * - @subpage xcry_test_001_006
  * - @subpage xcry_test_001_007
  * - @subpage xcry_test_001_008
+ * - @subpage xcry_test_001_009
  * .
  */
 
@@ -805,6 +806,115 @@ static const testcase_t xcry_test_001_008 = {
   xcry_test_001_008_execute
 };
 
+/**
+ * @page xcry_test_001_009 [1.9] Output buffer capacity
+ *
+ * <h2>Description</h2>
+ * Updates and finals never write past the output buffer capacity,
+ * output that does not fit is expected to return CRY_ERR_BUFFER.
+ *
+ * <h2>Test Steps</h2>
+ * - [1.9.1] An AES-ECB or AES-CBC block into a buffer one byte short,
+ *   CRY_ERR_BUFFER or a shorter output is expected and the bytes past
+ *   the capacity must be untouched. Skipped if neither mode is
+ *   supported.
+ * - [1.9.2] A SHA-256 digest into a buffer one byte short,
+ *   CRY_ERR_BUFFER is expected and the bytes past the capacity must be
+ *   untouched. Skipped if SHA-256 is not supported.
+ * .
+ */
+
+static void xcry_test_001_009_setup(void) {
+  drvStart(XCRY_DRIVER, NULL);
+}
+
+static void xcry_test_001_009_teardown(void) {
+  drvStop(XCRY_DRIVER);
+}
+
+static void xcry_test_001_009_execute(void) {
+  static const uint8_t key[16] = {0};
+  static const uint8_t iv[16] = {0};
+  static const uint8_t in[16] = {0};
+  uint8_t out[48];
+  cry_cipher_params_t params;
+  cry_capabilities_t caps;
+  cry_operation_t op;
+  cry_algorithm_t alg;
+  size_t i, len;
+  msg_t msg;
+
+  /* [1.9.1] An AES-ECB or AES-CBC block into a buffer one byte short,
+     CRY_ERR_BUFFER or a shorter output is expected and the bytes past
+     the capacity must be untouched. Skipped if neither mode is
+     supported.*/
+  test_set_step(1);
+  {
+    alg = CRY_ALG_NONE;
+    if (cryGetCapabilities(XCRY_DRIVER, CRY_ALG_AES_ECB,
+                           &caps) == HAL_RET_SUCCESS) {
+      alg = CRY_ALG_AES_ECB;
+    }
+    else if (cryGetCapabilities(XCRY_DRIVER, CRY_ALG_AES_CBC,
+                                &caps) == HAL_RET_SUCCESS) {
+      alg = CRY_ALG_AES_CBC;
+    }
+    if (alg == CRY_ALG_NONE) {
+      test_println("--- Skipped, no AES block cipher supported by the driver");
+    }
+    else {
+      params.iv = alg == CRY_ALG_AES_ECB ? NULL : iv;
+      params.iv_size = alg == CRY_ALG_AES_ECB ? 0U : sizeof iv;
+      msg = xcry_load_key(CRY_KEY_AES, sizeof key, key);
+      test_assert(msg == HAL_RET_SUCCESS, "key load failed");
+      msg = cryCipherBegin(XCRY_DRIVER, &op, CRY_KEY_TRANSIENT, alg,
+                           CRY_ENCRYPT, &params);
+      test_assert(msg == HAL_RET_SUCCESS, "begin failed");
+      memset(out, 0x55, sizeof out);
+      msg = cryCipherUpdate(&op, sizeof in, in, sizeof in - 1U, out, &len);
+      cryOperationAbort(&op);
+      test_assert((msg == CRY_ERR_BUFFER) ||
+                  ((msg == HAL_RET_SUCCESS) && (len < sizeof in)),
+                  "output exceeds the capacity");
+      for (i = sizeof in - 1U; i < sizeof out; i++) {
+        test_assert(out[i] == 0x55U, "write past the capacity");
+      }
+    }
+  }
+  test_end_step(1);
+
+  /* [1.9.2] A SHA-256 digest into a buffer one byte short,
+     CRY_ERR_BUFFER is expected and the bytes past the capacity must be
+     untouched. Skipped if SHA-256 is not supported.*/
+  test_set_step(2);
+  {
+    if (cryGetCapabilities(XCRY_DRIVER, CRY_ALG_SHA256,
+                           &caps) != HAL_RET_SUCCESS) {
+      test_println("--- Skipped, SHA-256 not supported by the driver");
+    }
+    else {
+      msg = cryHashBegin(XCRY_DRIVER, &op, CRY_ALG_SHA256);
+      test_assert(msg == HAL_RET_SUCCESS, "begin failed");
+      msg = cryHashUpdate(&op, sizeof in, in);
+      test_assert(msg == HAL_RET_SUCCESS, "update failed");
+      memset(out, 0x55, sizeof out);
+      msg = cryHashFinal(&op, 31U, out, &len);
+      test_assert(msg == CRY_ERR_BUFFER, "short digest buffer accepted");
+      for (i = 31U; i < sizeof out; i++) {
+        test_assert(out[i] == 0x55U, "write past the capacity");
+      }
+    }
+  }
+  test_end_step(2);
+}
+
+static const testcase_t xcry_test_001_009 = {
+  "Output buffer capacity",
+  xcry_test_001_009_setup,
+  xcry_test_001_009_teardown,
+  xcry_test_001_009_execute
+};
+
 /*===========================================================================*/
 /* Exported data.                                                            */
 /*===========================================================================*/
@@ -821,6 +931,7 @@ const testcase_t * const xcry_test_sequence_001_array[] = {
   &xcry_test_001_006,
   &xcry_test_001_007,
   &xcry_test_001_008,
+  &xcry_test_001_009,
   NULL
 };
 

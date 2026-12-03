@@ -349,8 +349,8 @@ msg_t cry_lld_mac_update(cry_operation_t *op, size_t size,
 
 /**
  * @brief   Processes a cipher payload fragment.
- * @details Never exceed out_size; an output buffer too small for the bytes
- *          the caller can predict is a programming error.
+ * @details Never exceed out_size, return CRY_ERR_BUFFER if the output
+ *          produced by the fragment does not fit.
  *
  * @param[in,out] op Active cipher context.
  * @param[in] size Input length, in bytes.
@@ -379,8 +379,9 @@ msg_t cry_lld_cipher_update(cry_operation_t *op, size_t size,
  * @brief   Processes an AEAD payload fragment.
  * @details Assert that the payload stays within the declared total and, when
  *          the AAD total is declared, that all AAD has been supplied before
- *          nonempty payload. Decryption output remains provisional until
- *          successful verification.
+ *          nonempty payload. Never exceed out_size, return CRY_ERR_BUFFER if
+ *          the output produced by the fragment does not fit. Decryption
+ *          output remains provisional until successful verification.
  *
  * @param[in,out] op Active AEAD context.
  * @param[in] size Input length, in bytes.
@@ -430,7 +431,9 @@ msg_t cry_lld_aead_update_aad(cry_operation_t *op, size_t size,
  * @brief   Finalizes a hash stream.
  * @details The final functions receive an active context of their class.
  *          The HLD calls cry_lld_abort() afterward, on success or failure, to
- *          release remaining resources and return the context to idle.
+ *          release remaining resources and return the context to idle. They
+ *          never exceed out_size, CRY_ERR_BUFFER is returned if the output
+ *          does not fit.
  *
  * @param[in,out] op Active hash context.
  * @param[in] out_size Output buffer capacity, at least the digest size.
@@ -475,8 +478,8 @@ msg_t cry_lld_cipher_final(cry_operation_t *op, size_t out_size,
 
 /**
  * @brief   Finalizes a MAC generation stream.
- * @details Assert a generation context and an output capacity of at least the
- *          tag size selected at Begin.
+ * @details Assert a generation context. Return CRY_ERR_BUFFER if the output
+ *          capacity is below the tag size selected at Begin.
  *
  * @param[in,out] op Active MAC generation context.
  * @param[in] out_size Output buffer capacity, in bytes.

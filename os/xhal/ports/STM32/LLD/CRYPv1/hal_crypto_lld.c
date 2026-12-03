@@ -1314,8 +1314,11 @@ msg_t cry_lld_cipher_update(cry_operation_t *op, size_t size,
                             uint8_t *out, size_t *out_length) {
 
   chDbgAssert(op->cl == CRY_CLASS_CIPHER, "wrong operation class");
-  chDbgAssert(out_size >= ((op->partial_size + size) & ~(size_t)15U),
-              "output buffer too small");
+
+  /* The whole blocks produced by this fragment must fit the output.*/
+  if (out_size < ((op->partial_size + size) & ~(size_t)15U)) {
+    return CRY_ERR_BUFFER;
+  }
 
   if (size == 0U) {
     return HAL_RET_SUCCESS;
@@ -1373,8 +1376,11 @@ msg_t cry_lld_aead_update(cry_operation_t *op, size_t size,
               "payload exceeds the declared size");
   chDbgAssert((size == 0U) || (op->aad_total == CRY_LENGTH_UNKNOWN) ||
               (op->aad_len == op->aad_total), "missing AAD");
-  chDbgAssert(out_size >= ((pending + size) & ~(size_t)15U),
-              "output buffer too small");
+
+  /* The whole blocks produced by this fragment must fit the output.*/
+  if (out_size < ((pending + size) & ~(size_t)15U)) {
+    return CRY_ERR_BUFFER;
+  }
 
   if (size == 0U) {
     return HAL_RET_SUCCESS;
@@ -1513,7 +1519,10 @@ msg_t cry_lld_hash_final(cry_operation_t *op, size_t out_size,
   unsigned i;
 
   chDbgAssert(op->cl == CRY_CLASS_HASH, "wrong operation class");
-  chDbgAssert(out_size >= HASH_SHA256_SIZE, "digest buffer too small");
+
+  if (out_size < HASH_SHA256_SIZE) {
+    return CRY_ERR_BUFFER;
+  }
 
   /* Pushing the deferred partial word, NBLW gives its valid bits.*/
   if (op->partial_size > 0U) {
@@ -1642,8 +1651,12 @@ msg_t cry_lld_aead_final(cry_operation_t *op, size_t out_size,
               (op->aad_len == op->aad_total), "missing AAD");
   chDbgAssert((op->data_total == CRY_LENGTH_UNKNOWN) ||
               (op->data_len == op->data_total), "missing payload");
-  chDbgAssert((op->gcm_phase != CRYP_GCM_PH_PAYLOAD) ||
-              (out_size >= op->partial_size), "output buffer too small");
+
+  /* The buffered payload bytes must fit the output.*/
+  if ((op->gcm_phase == CRYP_GCM_PH_PAYLOAD) &&
+      (out_size < op->partial_size)) {
+    return CRY_ERR_BUFFER;
+  }
 
   cryp_gcm_finish(op, out, out_length, t);
   memcpy(tag, t, tag_size);
@@ -1696,8 +1709,12 @@ msg_t cry_lld_aead_verify(cry_operation_t *op, size_t out_size,
               (op->aad_len == op->aad_total), "missing AAD");
   chDbgAssert((op->data_total == CRY_LENGTH_UNKNOWN) ||
               (op->data_len == op->data_total), "missing payload");
-  chDbgAssert((op->gcm_phase != CRYP_GCM_PH_PAYLOAD) ||
-              (out_size >= op->partial_size), "output buffer too small");
+
+  /* The buffered payload bytes must fit the output.*/
+  if ((op->gcm_phase == CRYP_GCM_PH_PAYLOAD) &&
+      (out_size < op->partial_size)) {
+    return CRY_ERR_BUFFER;
+  }
 
   if (tag_size != op->tag_size) {
     return CRY_ERR_AUTH_FAILED;
