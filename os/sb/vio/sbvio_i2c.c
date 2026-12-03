@@ -46,6 +46,9 @@ __CH_STATIC_ASSERT(sb_vi2c_errors,
    (SB_VI2C_TIMEOUT == I2C_TIMEOUT) &&
    (SB_VI2C_SMB_ALERT == I2C_SMB_ALERT)));
 
+/* Highest slave address, 10 bits addressing.*/
+#define VI2C_ADDR_MAX                       0x3FFU
+
 /*===========================================================================*/
 /* Module local functions.                                                   */
 /*===========================================================================*/
@@ -210,7 +213,15 @@ void sb_fastc_vio_i2c(sb_class_t *sbp, struct port_extctx *ectxp) {
       }
     case SB_VI2C_GCERR:
       {
-        ectxp->r0 = (uint32_t)i2cGetAndClearErrorsX(unitp->i2cp);
+        i2cflags_t errors;
+
+        /* IRQ-like fastcall: i2cGetAndClearErrorsX() locks from this exception
+           context, the IRQ context is established for it.*/
+        CH_IRQ_PROLOGUE();
+        errors = i2cGetAndClearErrorsX(unitp->i2cp);
+        CH_IRQ_EPILOGUE();
+
+        ectxp->r0 = (uint32_t)errors;
         break;
       }
     case SB_VI2C_TX:
@@ -225,7 +236,8 @@ void sb_fastc_vio_i2c(sb_class_t *sbp, struct port_extctx *ectxp) {
           break;
         }
 
-        if ((transfer.txbytes == 0U) || (transfer.txbuf == NULL)) {
+        if ((transfer.addr > VI2C_ADDR_MAX) ||
+            (transfer.txbytes == 0U) || (transfer.txbuf == NULL)) {
           ectxp->r0 = (uint32_t)CH_RET_EINVAL;
           break;
         }
@@ -281,7 +293,7 @@ void sb_fastc_vio_i2c(sb_class_t *sbp, struct port_extctx *ectxp) {
           break;
         }
 
-        if ((transfer.addr == 0U) ||
+        if ((transfer.addr == 0U) || (transfer.addr > VI2C_ADDR_MAX) ||
             (transfer.rxbytes == 0U) || (transfer.rxbuf == NULL)) {
           ectxp->r0 = (uint32_t)CH_RET_EINVAL;
           break;

@@ -865,7 +865,8 @@ static inline uint32_t sbMsgReply(msg_t msg) {
  *                      - @a SB_TIME_INFINITE no timeout.
  *                      .
  * @return              The mask of the lowest event id served and cleared.
- * @retval 0            if the operation has timed out.
+ * @retval 0            if the operation has timed out or @p events is
+ *                      empty.
  *
  * @api
  */
@@ -890,7 +891,8 @@ static inline eventmask_t sbEventWaitOneTimeout(eventmask_t events,
  *                      - @a SB_TIME_INFINITE no timeout.
  *                      .
  * @return              The mask of the served and cleared events.
- * @retval 0            if the operation has timed out.
+ * @retval 0            if the operation has timed out or @p events is
+ *                      empty.
  *
  * @api
  */
@@ -914,7 +916,8 @@ static inline eventmask_t sbEventWaitAnyTimeout(eventmask_t events,
  *                      - @a SB_TIME_INFINITE no timeout.
  *                      .
  * @return              The mask of the served and cleared events.
- * @retval 0            if the operation has timed out.
+ * @retval 0            if the operation has timed out or @p events is
+ *                      empty.
  *
  * @api
  */

@@ -280,8 +280,14 @@ void sb_fastc_vio_gpt(sb_class_t *sbp, struct port_extctx *ectxp) {
           msg = HAL_RET_SUCCESS;
         }
         else if (mode == SB_VGPT_ONESHOT) {
-          gptStartOneShotI(unitp->gptp, interval);
-          msg = HAL_RET_SUCCESS;
+          if (drvGetCallbackX(unitp->gptp) == NULL) {
+            /* One-shot mode requires the callback, see SB_VGPT_SETCB.*/
+            msg = HAL_RET_INV_STATE;
+          }
+          else {
+            gptStartOneShotI(unitp->gptp, interval);
+            msg = HAL_RET_SUCCESS;
+          }
         }
         else {
           msg = CH_RET_EINVAL;
