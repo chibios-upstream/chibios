@@ -485,7 +485,7 @@ static void cmd_cp(xshell_t *xshp, int argc, char *argv[], char *envp[]) {
         written_this_call = vfsFileWrite(dst,
                                          (const uint8_t *)buf + total_written,
                                          (size_t)n - total_written);
-        if (written_this_call < 0) {
+        if (written_this_call <= 0) {
           chprintf(xshp->stream,
                    "Error writing destination file" XSHELL_NEWLINE_STR);
           write_error = true;
