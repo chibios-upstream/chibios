@@ -949,6 +949,120 @@ msg_t msg;]]></value>
             </step>
           </steps>
         </case>
+        <case>
+          <brief>
+            <value>Invalid sizes</value>
+          </brief>
+          <description>
+            <value>Beginning an AEAD or MAC stream with a nonce or tag size outside the algorithm rules is expected to return CRY_ERR_ARGUMENT, whether the algorithm is supported or not, and to leave the context idle.</value>
+          </description>
+          <condition>
+            <value />
+          </condition>
+          <various_code>
+            <setup_code>
+              <value><![CDATA[drvStart(XCRY_DRIVER, NULL);]]></value>
+            </setup_code>
+            <teardown_code>
+              <value><![CDATA[drvStop(XCRY_DRIVER);]]></value>
+            </teardown_code>
+            <local_variables>
+              <value><![CDATA[static const uint8_t nonce[16] = {0};
+cry_aead_params_t aparams = {nonce, 12U, 0U, 0U, 0U};
+cry_operation_t op;
+msg_t msg;]]></value>
+            </local_variables>
+          </various_code>
+          <steps>
+            <step>
+              <description>
+                <value>AES-GCM with an empty tag, an oversized tag, a tag of a size not allowed and an empty nonce.</value>
+              </description>
+              <tags>
+                <value />
+              </tags>
+              <code>
+                <value><![CDATA[msg = cryAeadBegin(XCRY_DRIVER, &op, CRY_KEY_TRANSIENT, CRY_ALG_AES_GCM,
+                   CRY_DECRYPT, &aparams);
+test_assert(msg == CRY_ERR_ARGUMENT, "empty tag accepted");
+cryOperationAbort(&op);
+
+aparams.tag_size = 17U;
+msg = cryAeadBegin(XCRY_DRIVER, &op, CRY_KEY_TRANSIENT, CRY_ALG_AES_GCM,
+                   CRY_ENCRYPT, &aparams);
+test_assert(msg == CRY_ERR_ARGUMENT, "oversized tag accepted");
+cryOperationAbort(&op);
+
+aparams.tag_size = 10U;
+msg = cryAeadBegin(XCRY_DRIVER, &op, CRY_KEY_TRANSIENT, CRY_ALG_AES_GCM,
+                   CRY_DECRYPT, &aparams);
+test_assert(msg == CRY_ERR_ARGUMENT, "invalid tag size accepted");
+cryOperationAbort(&op);
+
+aparams.tag_size = 16U;
+aparams.nonce_size = 0U;
+msg = cryAeadBegin(XCRY_DRIVER, &op, CRY_KEY_TRANSIENT, CRY_ALG_AES_GCM,
+                   CRY_ENCRYPT, &aparams);
+test_assert(msg == CRY_ERR_ARGUMENT, "empty nonce accepted");
+cryOperationAbort(&op);]]></value>
+              </code>
+            </step>
+            <step>
+              <description>
+                <value>AES-CCM with an odd tag size, a short tag and nonces outside the 7 to 13 bytes range.</value>
+              </description>
+              <tags>
+                <value />
+              </tags>
+              <code>
+                <value><![CDATA[aparams.nonce_size = 12U;
+aparams.tag_size = 5U;
+msg = cryAeadBegin(XCRY_DRIVER, &op, CRY_KEY_TRANSIENT, CRY_ALG_AES_CCM,
+                   CRY_DECRYPT, &aparams);
+test_assert(msg == CRY_ERR_ARGUMENT, "odd tag size accepted");
+cryOperationAbort(&op);
+
+aparams.tag_size = 2U;
+msg = cryAeadBegin(XCRY_DRIVER, &op, CRY_KEY_TRANSIENT, CRY_ALG_AES_CCM,
+                   CRY_DECRYPT, &aparams);
+test_assert(msg == CRY_ERR_ARGUMENT, "short tag accepted");
+cryOperationAbort(&op);
+
+aparams.tag_size = 16U;
+aparams.nonce_size = 6U;
+msg = cryAeadBegin(XCRY_DRIVER, &op, CRY_KEY_TRANSIENT, CRY_ALG_AES_CCM,
+                   CRY_ENCRYPT, &aparams);
+test_assert(msg == CRY_ERR_ARGUMENT, "short nonce accepted");
+cryOperationAbort(&op);
+
+aparams.nonce_size = 14U;
+msg = cryAeadBegin(XCRY_DRIVER, &op, CRY_KEY_TRANSIENT, CRY_ALG_AES_CCM,
+                   CRY_ENCRYPT, &aparams);
+test_assert(msg == CRY_ERR_ARGUMENT, "long nonce accepted");
+cryOperationAbort(&op);]]></value>
+              </code>
+            </step>
+            <step>
+              <description>
+                <value>HMAC-SHA256 with an empty tag and a tag larger than the digest.</value>
+              </description>
+              <tags>
+                <value />
+              </tags>
+              <code>
+                <value><![CDATA[msg = cryMacBegin(XCRY_DRIVER, &op, CRY_KEY_TRANSIENT, CRY_ALG_HMAC_SHA256,
+                  true, 0U);
+test_assert(msg == CRY_ERR_ARGUMENT, "empty tag accepted");
+cryOperationAbort(&op);
+
+msg = cryMacBegin(XCRY_DRIVER, &op, CRY_KEY_TRANSIENT, CRY_ALG_HMAC_SHA256,
+                  true, 33U);
+test_assert(msg == CRY_ERR_ARGUMENT, "oversized tag accepted");
+cryOperationAbort(&op);]]></value>
+              </code>
+            </step>
+          </steps>
+        </case>
       </cases>
     </sequence>
     <sequence>

@@ -140,7 +140,8 @@ void trngStop(TRNGDriver *trngp) {
  *          inside the low level implementation.
  *
  * @param[in] trngp             pointer to the @p TRNGDriver object
- * @param[in] size              size of output buffer
+ * @param[in] size              size of output buffer, zero is allowed and
+ *                              generates nothing
  * @param[out] out              output buffer
  * @return                      The operation status.
  * @retval false                if a random number has been generated.
