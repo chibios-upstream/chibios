@@ -288,6 +288,11 @@ static msg_t scan_sections(elf32_loader_t *elp) {
     ret = match_area(elp, sh.sh_name, &esip->areap);
     CH_RETURN_ON_ERROR(ret);
 
+    /* Sections with contents cannot be bound to a no-load area.*/
+    if (esip->areap->noload && esip->progbits) {
+      return CH_RET_ENOEXEC;
+    }
+
     elp->sections_used++;
   }
 
@@ -451,6 +456,11 @@ static msg_t scan_relocations(elf32_loader_t *elp) {
       continue;
     }
 
+    /* Relocations would write into a no-load area.*/
+    if (esip->areap->noload) {
+      return CH_RET_ENOEXEC;
+    }
+
     /* Multiple relocation tables associated to the same section.*/
     if (esip->rel_size != (size_t)0) {
       return CH_RET_ENOEXEC;
@@ -573,7 +583,9 @@ void elf32ObjectInit(elf32_loader_t *elp, elf32_read_t readfn,
  * @return              The operation status.
  * @retval CH_RET_SUCCESS       if the image has been scanned successfully.
  * @retval CH_RET_EINVAL        if the loader structure setup is invalid.
- * @retval CH_RET_ENOEXEC       if the image is invalid or not supported.
+ * @retval CH_RET_ENOEXEC       if the image is invalid or not supported, or
+ *                              binds a section with contents to a no-load
+ *                              area.
  * @retval CH_RET_ENOMEM        if the image has more loadable sections
  *                              than @p ELF32_CFG_MAX_SECTIONS.
  *
@@ -631,8 +643,10 @@ msg_t elf32GetAllocation(elf32_loader_t *elp) {
  * @return              The operation status.
  * @retval CH_RET_SUCCESS       if the image has been loaded successfully.
  * @retval CH_RET_EINVAL        if the loader structure setup is invalid.
- * @retval CH_RET_ENOEXEC       if the image is invalid, not supported, or
- *                              contains unsupported relocations.
+ * @retval CH_RET_ENOEXEC       if the image is invalid, not supported,
+ *                              contains unsupported relocations, or binds
+ *                              a section with contents or relocations to
+ *                              a no-load area.
  * @retval CH_RET_ENOMEM        if a section does not fit its load area or
  *                              the image has more loadable sections than
  *                              @p ELF32_CFG_MAX_SECTIONS.

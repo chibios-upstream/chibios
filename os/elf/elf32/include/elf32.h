@@ -189,6 +189,14 @@ typedef struct elf32_area {
    *          @p elf32Load().
    */
   memory_area_t                 area;
+  /**
+   * @brief   No-load area.
+   * @details Only sections without image contents (@p SHT_NOBITS) and
+   *          without relocations can be bound to a no-load area, images
+   *          binding other sections are rejected. The loader never writes
+   *          the memory of a no-load area.
+   */
+  bool                          noload;
 } elf32_area_t;
 
 /**

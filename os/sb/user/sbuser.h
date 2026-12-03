@@ -174,8 +174,8 @@ typedef uint32_t eventflags_t;
  * @details Decorates a variable declaration for placement in the
  *          @p .nocache section, mapped by the loader onto the coherent
  *          (non-cacheable) region exported by the host, if any.
- * @note    The section is BSS-like, initializers are not supported, the
- *          whole region is zeroed at load time.
+ * @note    The section is BSS-like, images with initializers in it are
+ *          rejected by the loader, the whole region is zeroed at load time.
  * @note    For DMA buffers an explicit cache-line alignment is advisable,
  *          for example <tt>static SB_NOCACHE uint8_t buf[256]
  *          __attribute__((aligned(32)));</tt>.
