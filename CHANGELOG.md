@@ -898,6 +898,9 @@ applied to a maintenance branch are marked *(backported to 21.11.6)*.
 
 ### Fixed
 
+- [STM32] RNGv1: `trngGenerate()` with a zero size kept writing past the
+  buffer, a zero size now generates nothing
+  ([#757](https://github.com/chibios-upstream/chibios/pull/757)).
 - [EXT] wolfSSL bindings: received data was kept in a buffer shared by all
   connections, and the netconn leaked when a handshake failed
   ([#704](https://github.com/chibios-upstream/chibios/pull/704)).
