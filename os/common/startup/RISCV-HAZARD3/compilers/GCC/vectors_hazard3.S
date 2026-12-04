@@ -580,12 +580,23 @@ _software_interrupt_handler:
                 ret
                 .size   _software_interrupt_handler, . - _software_interrupt_handler
 
+                /* The default handlers below stop the core. With the SMP
+                   kernel the other core is notified first through the panic
+                   latch of the SMP port, otherwise it would keep running or
+                   wait forever for the kernel spinlock when this core owns
+                   it. */
+
                 /* Default unhandled interrupt handler */
                 .globl  _unhandled_interrupt
                 .weak   _unhandled_interrupt
                 .type   _unhandled_interrupt, @function
 _unhandled_interrupt:
+#if CH_CFG_SMP_MODE == TRUE
+                call    __port_smp_notify_panic
+1:              j       1b
+#else
                 j       _unhandled_interrupt
+#endif
                 .size   _unhandled_interrupt, . - _unhandled_interrupt
 
                 /* Default unhandled exception handler */
@@ -593,7 +604,12 @@ _unhandled_interrupt:
                 .weak   _unhandled_exception
                 .type   _unhandled_exception, @function
 _unhandled_exception:
+#if CH_CFG_SMP_MODE == TRUE
+                call    __port_smp_notify_panic
+1:              j       1b
+#else
                 j       _unhandled_exception
+#endif
                 .size   _unhandled_exception, . - _unhandled_exception
 
 #if CH_DBG_ENABLE_STACK_CHECK == TRUE
@@ -605,7 +621,12 @@ _unhandled_exception:
                 .type   _isr_stack_overflow, @function
 _isr_stack_overflow:
                 csrci   mstatus, 0x8
+#if CH_CFG_SMP_MODE == TRUE
+                call    __port_smp_notify_panic
+1:              j       1b
+#else
                 j       _isr_stack_overflow
+#endif
                 .size   _isr_stack_overflow, . - _isr_stack_overflow
 #endif
 
