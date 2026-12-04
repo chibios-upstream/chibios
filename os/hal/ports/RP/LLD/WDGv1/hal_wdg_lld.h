@@ -87,7 +87,8 @@ struct WDGDriver {
    * @note    The storage is the eight 32 bits @p SCRATCH registers. It can
    *          be read through this pointer but it must not be written
    *          through it: the registers ignore the size of a write, a
-   *          byte written this way changes the whole register.
+   *          byte written this way is copied into all four bytes of
+   *          the register.
    *          The registers have to be written as words, for example
    *          through @p wdg->SCRATCH[n].
    * @note    @p SCRATCH[4] to @p SCRATCH[7] are examined by the boot ROM
