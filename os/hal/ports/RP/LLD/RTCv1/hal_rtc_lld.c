@@ -355,6 +355,12 @@ void rtc_lld_set_alarm(RTCDriver *rtcp,
   rtcp->rtc->IRQSETUP0 = setup0;
   rtcp->rtc->IRQSETUP1 = setup1;
 
+  /* An interrupt pended by a previous alarm must not be misattributed
+     to the new one: the handler would disable the matching just enabled
+     below. Pending state is cleared after matching has been disabled
+     and before it is enabled again. */
+  nvicClearPending(RP_RTC_IRQ_NUMBER);
+
   /* Enable the interrupt and re-enable the RTC. */
   rtcp->rtc->INTE |= RTC_INTE_RTC;
   rtc_enable_alarm(rtcp);
