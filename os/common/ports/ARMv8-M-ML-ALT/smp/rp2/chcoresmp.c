@@ -28,6 +28,10 @@
 
 #if (CH_CFG_SMP_MODE == TRUE) || defined(__DOXYGEN__)
 
+/* In periodic mode chcore.h does not include this header, it is required
+   for port_timer_enable().*/
+#include "chcoresmp_timer.h"
+
 /*===========================================================================*/
 /* Module local definitions.                                                 */
 /*===========================================================================*/
@@ -400,10 +404,9 @@ void __port_smp_init(os_instance_t *oip) {
   /* Entering the initial global I-Lock state.*/
   port_spinlock_take();
 
-#if CH_CFG_ST_TIMEDELTA > 0
-  /* Activating timer for this instance.*/
+  /* Activating timer for this instance, the per-core TIMER0 alarm in free
+     running mode, the core-local SysTick timer in periodic mode.*/
   port_timer_enable(oip);
-#endif
 
   /* FIFO handler for this core. RP2350 uses a single shared IRQ 25.*/
   SIO->FIFO_ST = SIO_FIFO_ST_ROE | SIO_FIFO_ST_WOF;
