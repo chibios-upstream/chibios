@@ -62,6 +62,12 @@ static void rtc_disable_alarm(RTCDriver *rtcp) {
   rtcp->rtc->IRQSETUP0 &= ~RTC_IRQ_SETUP_0_MATCH_ENA;
   while (rtcp->rtc->IRQSETUP0 & RTC_IRQ_SETUP_0_MATCH_ACTIVE)
     ;
+  /* The interrupt line is driven from the RTC clock domain and is still
+     asserted for a while after matching reads as inactive. Waiting for
+     it to drop, otherwise it pends the interrupt again after the handler
+     returns or after the pending state has been cleared. */
+  while ((rtcp->rtc->INTR & RTC_INTR_RTC) != 0U)
+    ;
 }
 #endif
 
