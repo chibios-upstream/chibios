@@ -64,6 +64,27 @@ static uint16_t dummyrx;
 /*===========================================================================*/
 
 /**
+ * @brief   Discards a pending TX DMA completion.
+ * @details The TX sequence of a transfer ends before the RX one and its
+ *          completion is only meaningful in case of error, which stops
+ *          the transfer. When the RX channel has the lower index the
+ *          shared DMA handler serves the RX completion first, a transfer
+ *          started from the end callback, or by a thread woken on the
+ *          other core, would then find the TX completion of the previous
+ *          transfer still pending and the handler would serve it on the
+ *          restarted, busy, channel. The RX completion handler discards
+ *          the TX event before the transfer is ended, the event is also
+ *          discarded before the channels are armed again.
+ *
+ * @param[in] spip      pointer to the @p SPIDriver object
+ */
+static void spi_lld_discard_tx_event(SPIDriver *spip) {
+
+  spip->dmatx->dma->INTS0 = spip->dmatx->chnmask;
+  spip->dmatx->dma->INTS1 = spip->dmatx->chnmask;
+}
+
+/**
  * @brief   Shared end-of-rx service routine.
  *
  * @param[in] spip      pointer to the @p SPIDriver object
@@ -81,6 +102,10 @@ static void spi_lld_serve_rx_interrupt(SPIDriver *spip, uint32_t ct) {
     RP_SPI_DMA_ERROR_HOOK(spip);
 #endif
   }
+
+  /* The TX sequence ends before the RX one, its completion is consumed
+     here, before the transfer is ended, whatever the channels order.*/
+  spi_lld_discard_tx_event(spip);
 
   /* Portable SPI ISR code defined in the high level driver, note, it is
      a macro.*/
@@ -110,26 +135,6 @@ static void spi_lld_serve_tx_interrupt(SPIDriver *spip, uint32_t ct) {
        more happen.*/
     _spi_isr_code(spip);
   }
-}
-
-/**
- * @brief   Discards a pending TX DMA completion.
- * @details The TX sequence of a transfer ends before the RX one and its
- *          completion is only meaningful in case of error, which stops
- *          the transfer. When the RX channel has the lower index, as
- *          explicit channel assignments allow, the RX completion is
- *          served first: a transfer started from its callback would
- *          find the TX completion of the previous transfer still
- *          pending and the shared DMA handler would then serve it on
- *          the restarted, busy, channel. The stale event is cleared
- *          before the channels are armed again.
- *
- * @param[in] spip      pointer to the @p SPIDriver object
- */
-static void spi_lld_discard_tx_event(SPIDriver *spip) {
-
-  spip->dmatx->dma->INTS0 = spip->dmatx->chnmask;
-  spip->dmatx->dma->INTS1 = spip->dmatx->chnmask;
 }
 
 /*===========================================================================*/
@@ -173,18 +178,6 @@ void spi_lld_init(void) {
 
 /**
  * @brief   Configures and activates the SPI peripheral.
- * @note    The TX DMA channel is allocated first: the shared DMA handler
- *          serves the channels in ascending index order, so with
- *          @p RP_DMA_CHANNEL_ID_ANY the TX channel gets the lower index
- *          and its end-of-sequence event is consumed before the RX
- *          completion, which ends the transfer and can start the next
- *          one from the callback or from a thread on the other core.
- * @note    The RX and TX channels must be either both explicitly
- *          assigned or both left to @p RP_DMA_CHANNEL_ID_ANY. With an
- *          explicit RX channel and a TX channel left to the allocator,
- *          the TX channel, taken first, can be given the index
- *          requested for RX: the RX allocation then fails and the
- *          function halts.
  *
  * @param[in] spip      pointer to the @p SPIDriver object
  *
@@ -199,27 +192,27 @@ void spi_lld_start(SPIDriver *spip) {
     }
 #if RP_SPI_USE_SPI0 == TRUE
     else if (&SPID0 == spip) {
-      spip->dmatx = dmaChannelAllocI(RP_SPI_SPI0_TX_DMA_CHANNEL,
-                                     RP_IRQ_SPI0_PRIORITY,
-                                     (rp_dmaisr_t)spi_lld_serve_tx_interrupt,
-                                     (void *)spip);
-      if (spip->dmatx == NULL) {
-        /* A fixed-channel allocation failure is a static configuration
-           conflict, continuing would dereference NULL later.*/
-        osalDbgAssert(false, "no TX DMA channel");
-        /* Formally an API-class function, every in-tree OSAL implements it
-           as an any-state halt (RT/NIL delegate to chSysHalt), which is
-           what this deterministic configuration failure requires.*/
-        osalSysHalt("SPI DMA alloc");
-      }
       spip->dmarx = dmaChannelAllocI(RP_SPI_SPI0_RX_DMA_CHANNEL,
                                      RP_IRQ_SPI0_PRIORITY,
                                      (rp_dmaisr_t)spi_lld_serve_rx_interrupt,
                                      (void *)spip);
       if (spip->dmarx == NULL) {
-        dmaChannelFreeI(spip->dmatx);
-        spip->dmatx = NULL;
+        /* A fixed-channel allocation failure is a static configuration
+           conflict, continuing would dereference NULL later.*/
         osalDbgAssert(false, "no RX DMA channel");
+        /* Formally an API-class function, every in-tree OSAL implements it
+           as an any-state halt (RT/NIL delegate to chSysHalt), which is
+           what this deterministic configuration failure requires.*/
+        osalSysHalt("SPI DMA alloc");
+      }
+      spip->dmatx = dmaChannelAllocI(RP_SPI_SPI0_TX_DMA_CHANNEL,
+                                     RP_IRQ_SPI0_PRIORITY,
+                                     (rp_dmaisr_t)spi_lld_serve_tx_interrupt,
+                                     (void *)spip);
+      if (spip->dmatx == NULL) {
+        dmaChannelFreeI(spip->dmarx);
+        spip->dmarx = NULL;
+        osalDbgAssert(false, "no TX DMA channel");
         /* Formally an API-class function, every in-tree OSAL implements it
            as an any-state halt (RT/NIL delegate to chSysHalt), which is
            what this deterministic configuration failure requires.*/
@@ -232,27 +225,27 @@ void spi_lld_start(SPIDriver *spip) {
 #endif
 #if RP_SPI_USE_SPI1 == TRUE
     else if (&SPID1 == spip) {
-      spip->dmatx = dmaChannelAllocI(RP_SPI_SPI1_TX_DMA_CHANNEL,
-                                     RP_IRQ_SPI1_PRIORITY,
-                                     (rp_dmaisr_t)spi_lld_serve_tx_interrupt,
-                                     (void *)spip);
-      if (spip->dmatx == NULL) {
-        /* A fixed-channel allocation failure is a static configuration
-           conflict, continuing would dereference NULL later.*/
-        osalDbgAssert(false, "no TX DMA channel");
-        /* Formally an API-class function, every in-tree OSAL implements it
-           as an any-state halt (RT/NIL delegate to chSysHalt), which is
-           what this deterministic configuration failure requires.*/
-        osalSysHalt("SPI DMA alloc");
-      }
       spip->dmarx = dmaChannelAllocI(RP_SPI_SPI1_RX_DMA_CHANNEL,
                                      RP_IRQ_SPI1_PRIORITY,
                                      (rp_dmaisr_t)spi_lld_serve_rx_interrupt,
                                      (void *)spip);
       if (spip->dmarx == NULL) {
-        dmaChannelFreeI(spip->dmatx);
-        spip->dmatx = NULL;
+        /* A fixed-channel allocation failure is a static configuration
+           conflict, continuing would dereference NULL later.*/
         osalDbgAssert(false, "no RX DMA channel");
+        /* Formally an API-class function, every in-tree OSAL implements it
+           as an any-state halt (RT/NIL delegate to chSysHalt), which is
+           what this deterministic configuration failure requires.*/
+        osalSysHalt("SPI DMA alloc");
+      }
+      spip->dmatx = dmaChannelAllocI(RP_SPI_SPI1_TX_DMA_CHANNEL,
+                                     RP_IRQ_SPI1_PRIORITY,
+                                     (rp_dmaisr_t)spi_lld_serve_tx_interrupt,
+                                     (void *)spip);
+      if (spip->dmatx == NULL) {
+        dmaChannelFreeI(spip->dmarx);
+        spip->dmarx = NULL;
+        osalDbgAssert(false, "no TX DMA channel");
         /* Formally an API-class function, every in-tree OSAL implements it
            as an any-state halt (RT/NIL delegate to chSysHalt), which is
            what this deterministic configuration failure requires.*/
