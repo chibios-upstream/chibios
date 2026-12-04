@@ -36,6 +36,9 @@
 #define RP_PAL_REG_ALIAS_SET            0x2000U
 #define RP_PAL_REG_ALIAS_CLR            0x3000U
 
+/* Level-low and level-high bits of all the lines in an INTx register.*/
+#define RP_PAL_LEVEL_EVENTS_MASK        0x33333333U
+
 /*===========================================================================*/
 /* Driver exported variables.                                                */
 /*===========================================================================*/
@@ -127,6 +130,20 @@ CH_IRQ_HANDLER(RP_IO_IRQ_BANK0_HANDLER) {
   for (int i = 0; i < RP_GPIO_INTR_REGS; ++i) {
     int line;
     uint32_t ints = IO_BANK0->PROC[RP_PAL_EVENT_CORE_AFFINITY].INTS[i];
+    uint32_t levels = ints & RP_PAL_LEVEL_EVENTS_MASK;
+
+    /* A level cannot be acknowledged, the INTR write below only clears
+       the latched edges. The level enables being served are cleared
+       before the events are dispatched, otherwise a level that is still
+       present would re-enter this handler before any thread, including
+       the ones woken here, can run. The forced levels are cleared too
+       because INTF is not gated by INTE.*/
+    if (levels != 0U) {
+      rp_pal_reg_clr(&IO_BANK0->PROC[RP_PAL_EVENT_CORE_AFFINITY].INTE[i],
+                     levels);
+      rp_pal_reg_clr(&IO_BANK0->PROC[RP_PAL_EVENT_CORE_AFFINITY].INTF[i],
+                     levels);
+    }
 
     IO_BANK0->INTR[i] = ints;
     line = i * 8;
