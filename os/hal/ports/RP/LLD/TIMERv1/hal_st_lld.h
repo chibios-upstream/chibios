@@ -143,6 +143,30 @@
 
 #endif
 
+#if RP_ST_USE_SYSTICK == TRUE
+#if !OSAL_IRQ_IS_VALID_PRIORITY(RP_IRQ_SYSTICK_PRIORITY)
+#error "invalid IRQ priority assigned to SysTick"
+#endif
+#endif
+
+#if RP_ST_USE_TIMER == TRUE
+#if !OSAL_IRQ_IS_VALID_PRIORITY(RP_IRQ_TIMER0_ALARM0_PRIORITY)
+#error "invalid IRQ priority assigned to TIMER0 alarm 0"
+#endif
+
+#if !OSAL_IRQ_IS_VALID_PRIORITY(RP_IRQ_TIMER0_ALARM1_PRIORITY)
+#error "invalid IRQ priority assigned to TIMER0 alarm 1"
+#endif
+
+#if !OSAL_IRQ_IS_VALID_PRIORITY(RP_IRQ_TIMER0_ALARM2_PRIORITY)
+#error "invalid IRQ priority assigned to TIMER0 alarm 2"
+#endif
+
+#if !OSAL_IRQ_IS_VALID_PRIORITY(RP_IRQ_TIMER0_ALARM3_PRIORITY)
+#error "invalid IRQ priority assigned to TIMER0 alarm 3"
+#endif
+#endif
+
 /*===========================================================================*/
 /* Driver data structures and types.                                         */
 /*===========================================================================*/
