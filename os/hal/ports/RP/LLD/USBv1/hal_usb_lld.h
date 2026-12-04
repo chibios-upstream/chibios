@@ -164,6 +164,10 @@ typedef struct {
    */
   uint8_t                       next_pid;
   /**
+   * @brief   A transfer has been started and its completion is expected.
+   */
+  bool                          armed;
+  /**
    * @brief   Buffer in the hardware.
    */
   uint8_t                       *hw_buf;
@@ -206,6 +210,10 @@ typedef struct {
    * @brief   Data PID used by next transfer.
    */
   uint8_t                       next_pid;
+  /**
+   * @brief   A transfer has been started and its completion is expected.
+   */
+  bool                          armed;
   /**
    * @brief   Buffer in the hardware.
    */
