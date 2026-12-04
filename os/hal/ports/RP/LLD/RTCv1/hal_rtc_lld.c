@@ -30,6 +30,8 @@
 /* Driver local definitions.                                                 */
 /*===========================================================================*/
 
+#define RTC_MS_PER_DAY                  86400000U
+
 /*===========================================================================*/
 /* Driver exported variables.                                                */
 /*===========================================================================*/
@@ -62,6 +64,22 @@ static void rtc_disable_alarm(RTCDriver *rtcp) {
     ;
 }
 #endif
+
+/**
+ * @brief   Checks the fields of a date/time against their valid ranges.
+ * @note    The length of the month is not checked.
+ *
+ * @param[in] timespec  pointer to a @p RTCDateTime structure
+ * @return              The check result.
+ *
+ * @notapi
+ */
+static bool rtc_datetime_is_valid(const RTCDateTime *timespec) {
+
+  return (timespec->month >= 1U) && (timespec->month <= 12U) &&
+         (timespec->day >= 1U) &&
+         (timespec->millisecond < RTC_MS_PER_DAY);
+}
 
 /**
  * @brief   Waits for the counters to show a loaded date/time.
@@ -172,6 +190,8 @@ void rtc_lld_init(void) {
  * @note    Fractional seconds part will be silently ignored. There is no
  *          possibility to set it on RP2040 platform.
  * @note    The RP2040 handles leap year for years evenly divisible by 4.
+ * @note    A date/time with the month, the day or the time of day out of
+ *          range is ignored.
  * @note    The function returns once the RTC counters show the new
  *          date/time, a few clk_rtc cycles after it has been loaded.
  * @note    The function can be called from any context.
@@ -189,6 +209,12 @@ void rtc_lld_set_time(RTCDriver *rtcp, const RTCDateTime *timespec) {
   sec %= 3600;
   uint32_t min = sec / 60;
   sec %= 60;
+
+  /* Out-of-range fields are not loaded into the RTC, the current
+     date/time is left unchanged. */
+  if (!rtc_datetime_is_valid(timespec)) {
+    return;
+  }
 
   /* Setup register data. */
   setup0 = (RTC_SETUP_0_YEAR(timespec->year + RTC_BASE_YEAR))               |
