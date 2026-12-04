@@ -60,12 +60,16 @@
  *          The registers have to be written as words, for example
  *          through @p wdg->SCRATCH[n].
  * @note    @p SCRATCH[4] to @p SCRATCH[7] are examined by the boot ROM
- *          after a watchdog reset. On RP2350 the boot ROM also takes
- *          @p SCRATCH[2] and @p SCRATCH[3] as the parameters of a
- *          reboot request. Application data should be kept in
- *          @p SCRATCH[0] and @p SCRATCH[1], @p SCRATCH[2] and
- *          @p SCRATCH[3] can be used as well on RP2040 or where the
- *          boot ROM reboot service is not used.
+ *          after a watchdog reset. The boot ROM reboot services use two
+ *          more: on RP2040 @p rpRomResetUsbBoot() stores its parameters
+ *          in @p SCRATCH[0] and @p SCRATCH[1] and reads them back after
+ *          the reset, on RP2350 @p rpRomReboot(), also used by
+ *          @p rpRomResetUsbBoot(), passes its parameters in
+ *          @p SCRATCH[2] and @p SCRATCH[3]. Data that must survive these
+ *          services belongs in the other pair, @p SCRATCH[2] and
+ *          @p SCRATCH[3] on RP2040, @p SCRATCH[0] and @p SCRATCH[1] on
+ *          RP2350. Where the services are not used all four registers
+ *          are available.
  */
 #if WDG_HAS_STORAGE || defined(__DOXYGEN__)
 #define wdg_lld_driver_fields                                               \
