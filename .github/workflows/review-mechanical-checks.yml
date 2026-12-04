@@ -200,6 +200,21 @@ jobs:
               UADEFS="-DSTM32G0B1xx $psv" $t
           done
 
+      - name: Build and clean RP2040 and RP2350 targets
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Compile and link only, both HAL trees for both devices. The .uf2
+          # images are not built because picotool is not installed.
+          for d in RT-RP2040-PICO RT-RP2350-PICO2; do
+            make -C "demos/RP/$d" all
+            make -C "demos/RP/$d" clean
+          done
+          for m in rp2040_pico rp2350_pico2; do
+            make -C demos/RP/RT-XHAL-RP-MULTI -f "make/$m.make" all
+            make -C demos/RP/RT-XHAL-RP-MULTI -f "make/$m.make" clean
+          done
+
       - name: Assemble the ARMv6-M ports with clang
         shell: bash
         run: |
