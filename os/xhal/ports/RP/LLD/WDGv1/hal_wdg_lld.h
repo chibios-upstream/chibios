@@ -52,6 +52,19 @@
  * @brief   Low level fields of the WDG driver structure.
  * @note    The @p scratch pointer is an RP-local extension giving access
  *          to the watchdog scratch registers surviving a system reset.
+ * @note    The storage is the eight 32 bits @p SCRATCH registers. It can
+ *          be read through the @p scratch pointer but it must not be
+ *          written through it: the registers ignore the size of a write,
+ *          a byte written this way changes the whole register.
+ *          The registers have to be written as words, for example
+ *          through @p wdg->SCRATCH[n].
+ * @note    @p SCRATCH[4] to @p SCRATCH[7] are examined by the boot ROM
+ *          after a watchdog reset. On RP2350 the boot ROM also takes
+ *          @p SCRATCH[2] and @p SCRATCH[3] as the parameters of a
+ *          reboot request. Application data should be kept in
+ *          @p SCRATCH[0] and @p SCRATCH[1], @p SCRATCH[2] and
+ *          @p SCRATCH[3] can be used as well on RP2040 or where the
+ *          boot ROM reboot service is not used.
  */
 #if WDG_HAS_STORAGE || defined(__DOXYGEN__)
 #define wdg_lld_driver_fields                                               \

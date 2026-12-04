@@ -84,6 +84,19 @@ struct WDGDriver {
   WATCHDOG_TypeDef          *wdg;
   /**
    * @brief   Pointer to the WATCHDOG scratch storage.
+   * @note    The storage is the eight 32 bits @p SCRATCH registers. It can
+   *          be read through this pointer but it must not be written
+   *          through it: the registers ignore the size of a write, a
+   *          byte written this way changes the whole register.
+   *          The registers have to be written as words, for example
+   *          through @p wdg->SCRATCH[n].
+   * @note    @p SCRATCH[4] to @p SCRATCH[7] are examined by the boot ROM
+   *          after a watchdog reset. On RP2350 the boot ROM also takes
+   *          @p SCRATCH[2] and @p SCRATCH[3] as the parameters of a
+   *          reboot request. Application data should be kept in
+   *          @p SCRATCH[0] and @p SCRATCH[1], @p SCRATCH[2] and
+   *          @p SCRATCH[3] can be used as well on RP2040 or where the
+   *          boot ROM reboot service is not used.
    */
 #if WDG_HAS_STORAGE
   uint8_t                   *scratch;
