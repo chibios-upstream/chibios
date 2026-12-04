@@ -108,7 +108,9 @@ void efl_lld_stop(hal_efl_driver_c *self) {
  * @return              An error code.
  * @retval FLASH_NO_ERROR           if the read operation succeeded.
  * @retval FLASH_ERROR_READ         if the read operation failed.
- * @retval FLASH_ERROR_HW_FAILURE   if access to the memory failed.
+ * @retval FLASH_ERROR_HW_FAILURE   if the read extent falls outside the
+ *                                  device or if access to the memory
+ *                                  failed.
  *
  * @notapi
  */
@@ -118,6 +120,12 @@ flash_error_t efl_lld_read(hal_efl_driver_c *self, flash_offset_t offset,
   chDbgCheck((self != NULL) && (rp != NULL) && (n > 0U));
   chDbgCheck((size_t)offset + n <= (size_t)self->descriptor.size);
   chDbgAssert(self->state == FLASH_READ, "invalid state");
+
+  /* Unconditional bounds validation of the read extent, the debug checks
+     are compiled out in release builds. */
+  if ((offset >= RP_FLASH_SIZE) || ((RP_FLASH_SIZE - offset) < n)) {
+    return FLASH_ERROR_HW_FAILURE;
+  }
 
   /* Read from memory-mapped XIP region. */
   memcpy((void *)rp, (const void *)(self->descriptor.address + offset), n);
@@ -135,7 +143,9 @@ flash_error_t efl_lld_read(hal_efl_driver_c *self, flash_offset_t offset,
  * @return              An error code.
  * @retval FLASH_NO_ERROR           if the program operation succeeded.
  * @retval FLASH_ERROR_PROGRAM      if the program operation failed.
- * @retval FLASH_ERROR_HW_FAILURE   if access to the memory failed.
+ * @retval FLASH_ERROR_HW_FAILURE   if the program extent falls outside the
+ *                                  device or if access to the memory
+ *                                  failed.
  *
  * @notapi
  */
@@ -147,6 +157,13 @@ flash_error_t efl_lld_program(hal_efl_driver_c *self, flash_offset_t offset,
   chDbgCheck((self != NULL) && (pp != NULL) && (n > 0U));
   chDbgCheck((size_t)offset + n <= (size_t)self->descriptor.size);
   chDbgAssert(self->state == FLASH_PGM, "invalid state");
+
+  /* Unconditional bounds validation of the program extent, the debug
+     checks are compiled out in release builds. The whole request is
+     rejected before any page is programmed. */
+  if ((offset >= RP_FLASH_SIZE) || ((RP_FLASH_SIZE - offset) < n)) {
+    return FLASH_ERROR_HW_FAILURE;
+  }
 
   /* Allow the application to prepare for XIP becoming unavailable. */
   rpEflBeforeXipOff();
@@ -221,7 +238,8 @@ flash_error_t efl_lld_start_erase_all(hal_efl_driver_c *self) {
  * @return              An error code.
  * @retval FLASH_NO_ERROR           if the erase completed.
  * @retval FLASH_ERROR_ERASE        if the erase operation failed.
- * @retval FLASH_ERROR_HW_FAILURE   if access to the memory failed.
+ * @retval FLASH_ERROR_HW_FAILURE   if the sector is outside the device or
+ *                                  if access to the memory failed.
  *
  * @notapi
  */
@@ -234,6 +252,13 @@ flash_error_t efl_lld_start_erase_sector(hal_efl_driver_c *self,
   chDbgCheck(self != NULL);
   chDbgCheck(sector < self->descriptor.sectors_count);
   chDbgAssert(self->state == FLASH_ERASE, "invalid state");
+
+  /* Unconditional validation of the sector number, the debug check is
+     compiled out in release builds and the offset calculation below
+     wraps for large sector numbers. */
+  if (sector >= RP_FLASH_SECTORS_COUNT) {
+    return FLASH_ERROR_HW_FAILURE;
+  }
 
   /* Calculate sector offset. */
   offset = (flash_offset_t)sector * RP_FLASH_SECTOR_SIZE;
@@ -290,7 +315,8 @@ flash_error_t efl_lld_query_erase(hal_efl_driver_c *self, unsigned *msec) {
  * @return              An error code.
  * @retval FLASH_NO_ERROR           if the sector is erased.
  * @retval FLASH_ERROR_VERIFY       if the verify operation failed.
- * @retval FLASH_ERROR_HW_FAILURE   if access to the memory failed.
+ * @retval FLASH_ERROR_HW_FAILURE   if the sector is outside the device or
+ *                                  if access to the memory failed.
  *
  * @notapi
  */
@@ -303,6 +329,12 @@ flash_error_t efl_lld_verify_erase(hal_efl_driver_c *self,
   chDbgCheck(self != NULL);
   chDbgCheck(sector < self->descriptor.sectors_count);
   chDbgAssert(self->state == FLASH_READ, "invalid state");
+
+  /* Unconditional validation of the sector number, the debug check is
+     compiled out in release builds. */
+  if (sector >= RP_FLASH_SECTORS_COUNT) {
+    return FLASH_ERROR_HW_FAILURE;
+  }
 
   /* Address of the sector in XIP space. */
   address = (const uint32_t *)(self->descriptor.address +
