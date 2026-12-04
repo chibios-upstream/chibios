@@ -78,13 +78,15 @@ static const hal_usb_config_t default_usb_config = {
 
 /**
  * @brief   EP0 state.
- * @note    The IN and OUT states can share the same memory because control
- *          transfer phases are strictly sequential; the per-direction data
- *          PIDs and DPRAM buffer assignments, which must survive phases of
- *          the opposite direction, live in the driver endpoint hardware
- *          contexts instead.
+ * @note    The IN and OUT states are separate objects, as in the classic HAL
+ *          driver. The phases of a control transfer are sequential, the
+ *          completions that the controller reports are not known to be: one
+ *          served for the direction that is not in progress must not find,
+ *          and modify, the state of the other direction. The per-direction
+ *          data PIDs and DPRAM buffer assignments live in the driver
+ *          endpoint hardware contexts.
  */
-static union {
+static struct {
   /**
    * @brief   IN EP0 state.
    */
