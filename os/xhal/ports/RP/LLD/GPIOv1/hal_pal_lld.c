@@ -129,16 +129,26 @@ CH_IRQ_HANDLER(RP_IO_IRQ_BANK0_HANDLER) {
 
   for (int i = 0; i < RP_GPIO_INTR_REGS; ++i) {
     int line;
-    uint32_t ints = IO_BANK0->PROC[RP_PAL_EVENT_CORE_AFFINITY].INTS[i];
-    uint32_t levels = ints & RP_PAL_LEVEL_EVENTS_MASK;
+    uint32_t ints, levels;
+
+    /* The pending events are sampled and acknowledged under the system
+       lock, events are enabled and disabled under the same lock, so a
+       line enabled again from the other core after the sampling keeps
+       its new enables.*/
+    chSysLockFromISR();
+    ints = IO_BANK0->PROC[RP_PAL_EVENT_CORE_AFFINITY].INTS[i];
+    levels = ints & RP_PAL_LEVEL_EVENTS_MASK;
 
     /* A level cannot be acknowledged, the INTR write below only clears
-       the latched edges. The level enables being served are cleared
-       before the events are dispatched, otherwise a level that is still
-       present would re-enter this handler before any thread, including
-       the ones woken here, can run. The forced levels are cleared too
-       because INTF is not gated by INTE.*/
+       the latched edges. The level enables of the lines being served,
+       both polarities, are cleared before the events are dispatched,
+       otherwise a level that is still present would re-enter this
+       handler before any thread, including the ones woken here, can run.
+       The forced levels are cleared too because INTF is not gated by
+       INTE.*/
     if (levels != 0U) {
+      levels |= ((levels & 0x11111111U) << 1) |
+                ((levels & 0x22222222U) >> 1);
       rp_pal_reg_clr(&IO_BANK0->PROC[RP_PAL_EVENT_CORE_AFFINITY].INTE[i],
                      levels);
       rp_pal_reg_clr(&IO_BANK0->PROC[RP_PAL_EVENT_CORE_AFFINITY].INTF[i],
@@ -146,6 +156,8 @@ CH_IRQ_HANDLER(RP_IO_IRQ_BANK0_HANDLER) {
     }
 
     IO_BANK0->INTR[i] = ints;
+    chSysUnlockFromISR();
+
     line = i * 8;
     while (ints != 0U) {
       if (ints & 0x0FU) {

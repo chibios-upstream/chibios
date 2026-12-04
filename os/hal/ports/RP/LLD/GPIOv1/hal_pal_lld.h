@@ -98,7 +98,7 @@
 /**
  * @name    RP-specific I/O event flags
  * @note    Level events are one-shot. A level cannot be acknowledged, so
- *          the events interrupt handler clears the level enables of a
+ *          the events interrupt handler clears both level enables of a
  *          line before invoking its callback and waking its waiting
  *          threads; edge enables are not affected. The level event is
  *          armed again by enabling the event again, after disabling it
@@ -106,11 +106,18 @@
  *          event also removes its callback and resets its waiting
  *          threads.
  * @note    A level that is already present is served as soon as the
- *          event is enabled. A thread waiting for a level event has to
- *          enable the event and enter the wait within the same critical
- *          section, @p palEnableLineEventI() followed by
- *          @p palWaitLineTimeoutS(), otherwise the event can be served
- *          before the thread is waiting and it is lost.
+ *          event is enabled. The callback has to be installed before
+ *          the event is enabled, again after any disable, and a thread
+ *          waiting for a level event has to enable the event and enter
+ *          the wait within the same critical section,
+ *          @p palEnableLineEventI() followed by @p palWaitLineTimeoutS(),
+ *          otherwise the event can be served before the callback or the
+ *          thread is in place and it is lost.
+ * @note    In SMP builds the event of a previous arm can still be in
+ *          service on the events core when the event is enabled again
+ *          from the other core, a new waiter can then be woken by it
+ *          after the level is gone. A waiter that depends on the level
+ *          should read the pad after @p MSG_OK.
  * @{
  */
 #define RP_PAL_EVENT_MODE_LEVEL_LOW         4U
