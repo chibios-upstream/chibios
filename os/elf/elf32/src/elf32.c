@@ -52,8 +52,6 @@
 
 /* Relevant special section indexes.*/
 #define ELF32_SHN_UNDEF         0x0000U
-#define ELF32_SHN_LORESERVE     0xFF00U
-#define ELF32_SHN_ABS           0xFFF1U
 
 /* Relocation entries decoding.*/
 #define ELF32_R_SYM(v)          ((v) >> 8)
@@ -437,24 +435,21 @@ static elf32_section_info_t *find_section(elf32_loader_t *elp,
 }
 
 /*
- * Validates the symbol table and records its global symbols which are
- * undefined or absolute, their link-time value is not an image address.
- * An undefined symbol in an executable image is a weak reference
- * resolved to zero. Local symbols are not recorded, they cannot be
- * undefined and local absolute symbols are resolved by the assembler,
- * relocation entries do not refer to them.
+ * Validates the symbol table linked to the relocation tables and records
+ * its undefined global symbols. An undefined symbol in an executable image
+ * is a weak reference resolved to zero, not an image address. Local
+ * symbols are not recorded, only the null symbol can be undefined.
+ * Absolute symbols are not recorded either, the linker also marks as
+ * absolute the symbols assigned from image addresses in linker scripts,
+ * their value is translated like any other symbol value.
  */
-static msg_t scan_symbols(elf32_loader_t *elp, unsigned section) {
+static msg_t scan_symbols(elf32_loader_t *elp) {
   elf32_section_header_t sh;
   size_t done_size, remaining_size;
   uint32_t index;
   msg_t ret;
 
-  if ((section == 0U) || (section >= elp->sh_num)) {
-    return CH_RET_ENOEXEC;
-  }
-
-  ret = read_section_header(elp, section, &sh);
+  ret = read_section_header(elp, elp->sym_section, &sh);
   CH_RETURN_ON_ERROR(ret);
 
   /* Entries size, table size and first global symbol consistency
@@ -467,10 +462,10 @@ static msg_t scan_symbols(elf32_loader_t *elp, unsigned section) {
     return CH_RET_ENOEXEC;
   }
 
-  elp->sym_section = section;
   elp->sym_off     = (size_t)sh.sh_offset;
   elp->sym_num     = sh.sh_size / ELF32_SYM_ENTSIZE;
   elp->sym_global  = sh.sh_info;
+  elp->undef_used  = 0U;
 
   index          = elp->sym_global;
   remaining_size = (size_t)(elp->sym_num - elp->sym_global) *
@@ -502,20 +497,12 @@ static msg_t scan_symbols(elf32_loader_t *elp, unsigned section) {
                             ELF32_SYM_SHNDX_OFF),
              sizeof (shndx));
 
-      if ((shndx == ELF32_SHN_UNDEF) || (shndx == ELF32_SHN_ABS)) {
-        if (elp->abs_used >= (unsigned)ELF32_CFG_MAX_ABS_SYMBOLS) {
+      if (shndx == ELF32_SHN_UNDEF) {
+        if (elp->undef_used >= (unsigned)ELF32_CFG_MAX_UNDEF_SYMBOLS) {
           return CH_RET_ENOMEM;
         }
-        elp->abs_symbols[elp->abs_used] = index;
-        elp->abs_used++;
-      }
-      else if (shndx >= ELF32_SHN_LORESERVE) {
-        /* Other special indexes are not expected in an executable
-           image.*/
-        return CH_RET_ENOEXEC;
-      }
-      else {
-        /* Symbol defined in a section.*/
+        elp->undef_symbols[elp->undef_used] = index;
+        elp->undef_used++;
       }
       index++;
     }
@@ -537,7 +524,6 @@ static msg_t scan_relocations(elf32_loader_t *elp) {
 
   /* No symbol table until a relocation table links one.*/
   elp->sym_section = 0U;
-  elp->abs_used    = 0U;
 
   for (i = 1U; i < elp->sh_num; i++) {
     elf32_section_header_t sh;
@@ -581,10 +567,12 @@ static msg_t scan_relocations(elf32_loader_t *elp) {
 
     /* The symbol table linked to the relocation tables is required for
        classifying the symbols referred by the entries, all tables must
-       link the same symbol table.*/
+       link the same symbol table, it is scanned later.*/
+    if ((sh.sh_link == 0U) || (sh.sh_link >= elp->sh_num)) {
+      return CH_RET_ENOEXEC;
+    }
     if (elp->sym_section == 0U) {
-      ret = scan_symbols(elp, (unsigned)sh.sh_link);
-      CH_RETURN_ON_ERROR(ret);
+      elp->sym_section = (unsigned)sh.sh_link;
     }
     else if ((unsigned)sh.sh_link != elp->sym_section) {
       return CH_RET_ENOEXEC;
@@ -599,28 +587,28 @@ static msg_t scan_relocations(elf32_loader_t *elp) {
 }
 
 /*
- * Checks if a relocation entry refers to an undefined or an absolute
- * symbol, the null symbol included.
+ * Checks if a relocation entry refers to an undefined symbol, the null
+ * symbol included.
  */
-static msg_t is_absolute_symbol(const elf32_loader_t *elp, uint32_t r_sym,
-                                bool *absp) {
+static msg_t is_undefined_symbol(const elf32_loader_t *elp, uint32_t r_sym,
+                                 bool *undefp) {
   unsigned i;
 
   if (r_sym >= elp->sym_num) {
     return CH_RET_ENOEXEC;
   }
 
-  /* Local symbols, only the null symbol is absolute.*/
+  /* Local symbols, only the null symbol is undefined.*/
   if (r_sym < elp->sym_global) {
-    *absp = (bool)(r_sym == 0U);
+    *undefp = (bool)(r_sym == 0U);
     return CH_RET_SUCCESS;
   }
 
-  /* Global symbols, searching the table of the absolute ones.*/
-  *absp = false;
-  for (i = 0U; i < elp->abs_used; i++) {
-    if (elp->abs_symbols[i] == r_sym) {
-      *absp = true;
+  /* Global symbols, searching the table of the undefined ones.*/
+  *undefp = false;
+  for (i = 0U; i < elp->undef_used; i++) {
+    if (elp->undef_symbols[i] == r_sym) {
+      *undefp = true;
       break;
     }
   }
@@ -631,8 +619,8 @@ static msg_t is_absolute_symbol(const elf32_loader_t *elp, uint32_t r_sym,
 /*
  * Processes the relocation table associated to a section through the
  * architecture backend, entries are buffered through the scratch buffer.
- * Entries referring to undefined or absolute symbols are skipped, their
- * link-time value is final.
+ * Entries referring to undefined symbols are skipped, their link-time
+ * value is final.
  */
 static msg_t reloc_section(elf32_loader_t *elp, elf32_section_info_t *esip) {
   size_t entsize, done_size, remaining_size;
@@ -660,7 +648,7 @@ static msg_t reloc_section(elf32_loader_t *elp, elf32_section_info_t *esip) {
     n = size / entsize;
     for (i = (size_t)0; i < n; i++) {
       elf32_rel_entry_t r;
-      bool absolute;
+      bool undefined;
 
       /* Decoding the entry, the scratch buffer has no alignment
          guarantees.*/
@@ -669,10 +657,10 @@ static msg_t reloc_section(elf32_loader_t *elp, elf32_section_info_t *esip) {
              (const void *)((const uint8_t *)elp->scratch + (i * entsize)),
              entsize);
 
-      /* Skipping entries referring to undefined or absolute symbols.*/
-      ret = is_absolute_symbol(elp, ELF32_R_SYM(r.r_info), &absolute);
+      /* Skipping entries referring to undefined symbols.*/
+      ret = is_undefined_symbol(elp, ELF32_R_SYM(r.r_info), &undefined);
       CH_RETURN_ON_ERROR(ret);
-      if (absolute) {
+      if (undefined) {
         continue;
       }
 
@@ -724,6 +712,11 @@ void elf32ObjectInit(elf32_loader_t *elp, elf32_read_t readfn,
   elp->sh_num        = 0U;
   elp->shstr_off     = (size_t)0;
   elp->shstr_size    = (size_t)0;
+  elp->sym_section   = 0U;
+  elp->sym_off       = (size_t)0;
+  elp->sym_num       = 0U;
+  elp->sym_global    = 0U;
+  elp->undef_used    = 0U;
 }
 
 /**
@@ -786,10 +779,10 @@ msg_t elf32GetAllocation(elf32_loader_t *elp) {
  *          placed at their link-time offset from the area's link-time
  *          base, then all relocation tables are processed through the
  *          architecture backend.
- * @note    Relocation entries referring to undefined (weak) or absolute
- *          symbols are skipped, their link-time value is not an image
- *          address. For this reason the processed relocation tables must
- *          all link the image symbol table.
+ * @note    Relocation entries referring to undefined (weak) symbols are
+ *          skipped, their link-time value is not an image address. For
+ *          this reason the processed relocation tables must all link the
+ *          image symbol table.
  * @pre     The loader structure must be initialized with
  *          @p elf32ObjectInit().
  * @pre     The @p base and @p size fields of all areas bound to at least
@@ -810,8 +803,8 @@ msg_t elf32GetAllocation(elf32_loader_t *elp) {
  * @retval CH_RET_ENOMEM        if a section does not fit its load area,
  *                              the image has more loadable sections than
  *                              @p ELF32_CFG_MAX_SECTIONS or more undefined
- *                              or absolute global symbols than
- *                              @p ELF32_CFG_MAX_ABS_SYMBOLS.
+ *                              global symbols than
+ *                              @p ELF32_CFG_MAX_UNDEF_SYMBOLS.
  *
  * @api
  */
@@ -837,6 +830,12 @@ msg_t elf32Load(elf32_loader_t *elp, uintptr_t *entryp) {
 
   ret = scan_relocations(elp);
   CH_RETURN_ON_ERROR(ret);
+
+  /* Scanning the symbol table linked to the relocation tables, if any.*/
+  if (elp->sym_section != 0U) {
+    ret = scan_symbols(elp);
+    CH_RETURN_ON_ERROR(ret);
+  }
 
   /* Processing all relocation tables.*/
   for (esip = &elp->sections[0];

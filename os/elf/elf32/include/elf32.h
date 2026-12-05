@@ -100,9 +100,9 @@
 
 /**
  * @brief   Size of the scratch buffer embedded in the loader structure.
- * @details The scratch buffer is used for buffering section names and
- *          relocation entries, larger values reduce the number of read
- *          operations on the image source.
+ * @details The scratch buffer is used for buffering section names,
+ *          symbol entries and relocation entries, larger values reduce the
+ *          number of read operations on the image source.
  * @note    The default is 64, values lower than @p ELF32_SCRATCH_MIN are
  *          not allowed.
  */
@@ -111,16 +111,17 @@
 #endif
 
 /**
- * @brief   Maximum number of undefined or absolute global symbols.
- * @details This setting sizes the table of the global symbols whose value
- *          is not an image address, embedded in the loader structure.
- *          Relocation entries referring to those symbols are not applied.
- *          Images containing more such symbols are rejected with
- *          @p CH_RET_ENOMEM.
- * @note    The default is 8.
+ * @brief   Maximum number of undefined global symbols.
+ * @details This setting sizes the table of the undefined (weak) global
+ *          symbols embedded in the loader structure, their value is not
+ *          an image address and relocation entries referring to them are
+ *          not applied. All undefined global symbols in the image symbol
+ *          table are counted, referred or not. Images containing more
+ *          such symbols are rejected with @p CH_RET_ENOMEM.
+ * @note    The default is 4.
  */
-#if !defined(ELF32_CFG_MAX_ABS_SYMBOLS) || defined(__DOXYGEN__)
-#define ELF32_CFG_MAX_ABS_SYMBOLS   8
+#if !defined(ELF32_CFG_MAX_UNDEF_SYMBOLS) || defined(__DOXYGEN__)
+#define ELF32_CFG_MAX_UNDEF_SYMBOLS 4
 #endif
 /** @} */
 
@@ -136,8 +137,8 @@
 #error "invalid ELF32_CFG_SCRATCH_SIZE value"
 #endif
 
-#if ELF32_CFG_MAX_ABS_SYMBOLS < 1
-#error "invalid ELF32_CFG_MAX_ABS_SYMBOLS value"
+#if ELF32_CFG_MAX_UNDEF_SYMBOLS < 1
+#error "invalid ELF32_CFG_MAX_UNDEF_SYMBOLS value"
 #endif
 
 #if ELF32_CFG_STANDALONE == TRUE
@@ -341,10 +342,10 @@ struct elf32_loader {
    */
   uint32_t                      sym_global;
   /**
-   * @brief   Number of used entries in @p abs_symbols.
+   * @brief   Number of used entries in @p undef_symbols.
    * @note    Private field.
    */
-  unsigned                      abs_used;
+  unsigned                      undef_used;
   /**
    * @brief   Architecture backend context.
    * @note    Private field.
@@ -359,10 +360,10 @@ struct elf32_loader {
    */
   elf32_section_info_t          sections[ELF32_CFG_MAX_SECTIONS];
   /**
-   * @brief   Indexes of the undefined or absolute global symbols.
+   * @brief   Indexes of the undefined global symbols.
    * @note    Private field.
    */
-  uint32_t                      abs_symbols[ELF32_CFG_MAX_ABS_SYMBOLS];
+  uint32_t                      undef_symbols[ELF32_CFG_MAX_UNDEF_SYMBOLS];
   /**
    * @brief   Scratch buffer.
    * @note    Private field.

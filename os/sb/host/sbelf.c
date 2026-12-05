@@ -110,9 +110,11 @@ static msg_t vfs_read(void *cookie, size_t offset, void *buf, size_t n) {
  * @retval CH_RET_ENOEXEC       if the image is invalid or has initialized
  *                              data or relocations in the coherent data
  *                              section.
- * @retval CH_RET_ENOMEM        if the image does not fit the main area or
+ * @retval CH_RET_ENOMEM        if the image does not fit the main area,
  *                              requires a coherent data region which is
- *                              not provided or too small.
+ *                              not provided or too small, or has more
+ *                              undefined global symbols than
+ *                              @p ELF32_CFG_MAX_UNDEF_SYMBOLS.
  *
  * @api
  */
