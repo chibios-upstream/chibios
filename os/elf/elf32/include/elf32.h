@@ -109,6 +109,19 @@
 #if !defined(ELF32_CFG_SCRATCH_SIZE) || defined(__DOXYGEN__)
 #define ELF32_CFG_SCRATCH_SIZE      64
 #endif
+
+/**
+ * @brief   Maximum number of undefined or absolute global symbols.
+ * @details This setting sizes the table of the global symbols whose value
+ *          is not an image address, embedded in the loader structure.
+ *          Relocation entries referring to those symbols are not applied.
+ *          Images containing more such symbols are rejected with
+ *          @p CH_RET_ENOMEM.
+ * @note    The default is 8.
+ */
+#if !defined(ELF32_CFG_MAX_ABS_SYMBOLS) || defined(__DOXYGEN__)
+#define ELF32_CFG_MAX_ABS_SYMBOLS   8
+#endif
 /** @} */
 
 /*===========================================================================*/
@@ -121,6 +134,10 @@
 
 #if ELF32_CFG_SCRATCH_SIZE < ELF32_SCRATCH_MIN
 #error "invalid ELF32_CFG_SCRATCH_SIZE value"
+#endif
+
+#if ELF32_CFG_MAX_ABS_SYMBOLS < 1
+#error "invalid ELF32_CFG_MAX_ABS_SYMBOLS value"
 #endif
 
 #if ELF32_CFG_STANDALONE == TRUE
@@ -304,6 +321,31 @@ struct elf32_loader {
    */
   size_t                        shstr_size;
   /**
+   * @brief   Section index of the symbol table, zero if none.
+   * @note    Private field.
+   */
+  unsigned                      sym_section;
+  /**
+   * @brief   Image offset of the symbol table.
+   * @note    Private field.
+   */
+  size_t                        sym_off;
+  /**
+   * @brief   Number of entries in the symbol table.
+   * @note    Private field.
+   */
+  uint32_t                      sym_num;
+  /**
+   * @brief   Index of the first global symbol in the symbol table.
+   * @note    Private field.
+   */
+  uint32_t                      sym_global;
+  /**
+   * @brief   Number of used entries in @p abs_symbols.
+   * @note    Private field.
+   */
+  unsigned                      abs_used;
+  /**
    * @brief   Architecture backend context.
    * @note    Private field.
    */
@@ -316,6 +358,11 @@ struct elf32_loader {
    * @note    Private field.
    */
   elf32_section_info_t          sections[ELF32_CFG_MAX_SECTIONS];
+  /**
+   * @brief   Indexes of the undefined or absolute global symbols.
+   * @note    Private field.
+   */
+  uint32_t                      abs_symbols[ELF32_CFG_MAX_ABS_SYMBOLS];
   /**
    * @brief   Scratch buffer.
    * @note    Private field.
