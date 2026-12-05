@@ -445,7 +445,7 @@ static elf32_section_info_t *find_section(elf32_loader_t *elp,
  */
 static msg_t scan_symbols(elf32_loader_t *elp) {
   elf32_section_header_t sh;
-  size_t done_size, remaining_size;
+  size_t sym_off, done_size, remaining_size;
   uint32_t index;
   msg_t ret;
 
@@ -462,7 +462,7 @@ static msg_t scan_symbols(elf32_loader_t *elp) {
     return CH_RET_ENOEXEC;
   }
 
-  elp->sym_off     = (size_t)sh.sh_offset;
+  sym_off          = (size_t)sh.sh_offset;
   elp->sym_num     = sh.sh_size / ELF32_SYM_ENTSIZE;
   elp->sym_global  = sh.sh_info;
   elp->undef_used  = 0U;
@@ -480,7 +480,7 @@ static msg_t scan_symbols(elf32_loader_t *elp) {
       size = remaining_size;
     }
     ret = image_read(elp,
-                     elp->sym_off +
+                     sym_off +
                      ((size_t)elp->sym_global * ELF32_SYM_ENTSIZE) +
                      done_size,
                      elp->scratch, size);
@@ -566,7 +566,7 @@ static msg_t scan_relocations(elf32_loader_t *elp) {
     }
 
     /* The symbol table linked to the relocation tables is required for
-       classifying the symbols referred by the entries, all tables must
+       classifying the symbols referenced by the entries, all tables must
        link the same symbol table, it is scanned later.*/
     if ((sh.sh_link == 0U) || (sh.sh_link >= elp->sh_num)) {
       return CH_RET_ENOEXEC;
@@ -713,7 +713,6 @@ void elf32ObjectInit(elf32_loader_t *elp, elf32_read_t readfn,
   elp->shstr_off     = (size_t)0;
   elp->shstr_size    = (size_t)0;
   elp->sym_section   = 0U;
-  elp->sym_off       = (size_t)0;
   elp->sym_num       = 0U;
   elp->sym_global    = 0U;
   elp->undef_used    = 0U;

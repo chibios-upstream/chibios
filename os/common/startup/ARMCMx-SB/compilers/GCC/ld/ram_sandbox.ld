@@ -23,8 +23,8 @@ ENTRY(__crt0_entry)
 /* Workaround for newlib 4.6.0 (Arm GNU Toolchain 15.x), __call_exitprocs()
    dereferences the on_exit() arguments pointer without checking it, the
    arguments object is only weakly referenced by atexit(). Forcing it in
-   makes atexit() handlers work, the cost is 268 bytes. Toolchains without
-   the object are not affected.*/
+   makes atexit() handlers work, the cost is 268 bytes per application,
+   also with older newlib versions which check the pointer.*/
 EXTERN(__on_exit_args)
 
 SECTIONS

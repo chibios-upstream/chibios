@@ -116,12 +116,12 @@
  *          symbols embedded in the loader structure, their value is not
  *          an image address and relocation entries referring to them are
  *          not applied. All undefined global symbols in the image symbol
- *          table are counted, referred or not. Images containing more
+ *          table are counted, referenced or not. Images containing more
  *          such symbols are rejected with @p CH_RET_ENOMEM.
- * @note    The default is 4.
+ * @note    The default is 8.
  */
 #if !defined(ELF32_CFG_MAX_UNDEF_SYMBOLS) || defined(__DOXYGEN__)
-#define ELF32_CFG_MAX_UNDEF_SYMBOLS 4
+#define ELF32_CFG_MAX_UNDEF_SYMBOLS 8
 #endif
 /** @} */
 
@@ -326,11 +326,6 @@ struct elf32_loader {
    * @note    Private field.
    */
   unsigned                      sym_section;
-  /**
-   * @brief   Image offset of the symbol table.
-   * @note    Private field.
-   */
-  size_t                        sym_off;
   /**
    * @brief   Number of entries in the symbol table.
    * @note    Private field.
