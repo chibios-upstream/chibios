@@ -15,7 +15,7 @@
 */
 
 /**
- * @file    TIMERv1/hal_st_lld.h
+ * @file    SYSTICKv1/hal_st_lld.h
  * @brief   ST Driver subsystem low level driver header.
  * @details This header is designed to be include-able without having to
  *          include other files from the HAL.
@@ -119,7 +119,6 @@
 /*===========================================================================*/
 /* Derived constants and error checks.                                       */
 /*===========================================================================*/
-
 
 #if (OSAL_ST_MODE == OSAL_ST_MODE_FREERUNNING) &&                           \
     (OSAL_ST_RESOLUTION != 32)
