@@ -457,6 +457,17 @@ static void usb_serve_endpoint(USBDriver *usbp, usbep_t ep, bool is_in) {
   USBInEndpointState *iesp;
   size_t n;
 
+  /* A completion can be pending for an endpoint, or for an endpoint
+     direction, that has no configuration any more: the endpoints have been
+     disabled by a callback served earlier in this same interrupt, or the
+     controller has completed a transaction after its buffer was taken
+     back, which usb_lld_disable_endpoints() cannot exclude on RP2040.
+     There is nothing to serve it with, it is discarded.*/
+  if ((epcp == NULL) ||
+      (is_in ? (epcp->in_state == NULL) : (epcp->out_state == NULL))) {
+    return;
+  }
+
   if (is_in) {
     /* IN endpoint */
     iesp = usbp->epc[ep]->in_state;
