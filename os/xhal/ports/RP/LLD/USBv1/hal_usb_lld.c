@@ -348,6 +348,10 @@ static void usb_prepare_out_ep(hal_usb_driver_c *usbp, usbep_t ep) {
   /* Fill first buffer */
   buf_ctrl = usb_prepare_out_ep_buffer(usbp, ep, 0);
 
+  /* The buffers are always handed over starting from buffer 0, see
+     usb_prepare_in_ep().*/
+  buf_ctrl |= USB_BUFFER_RESET_BUFFER;
+
   /* To avoid short packet, we use single buffered here. */
   /* Single buffered */
   ep_ctrl &= ~(USB_EP_BUFFER_DOUBLE | USB_EP_BUFFER_IRQ_DOUBLE_EN);
@@ -426,6 +430,15 @@ static void usb_prepare_in_ep(hal_usb_driver_c *usbp, usbep_t ep) {
 
   /* Fill first buffer */
   buf_ctrl = usb_prepare_in_ep_buffer(usbp, ep, 0);
+
+  /* The buffers are always handed over starting from buffer 0, and in
+     double buffered mode the controller picks the buffer through a select
+     that it flips after each buffer and that cannot be read. The select is
+     at buffer 0 after a pair has been used up, not after a transfer that
+     was abandoned with one buffer of its pair used: the next pair would
+     then be sent starting from buffer 1. The select is reset on every
+     hand over, the controller clears the bit by itself.*/
+  buf_ctrl |= USB_BUFFER_RESET_BUFFER;
 
   /* Second buffer if required */
   /* The txsize - txlast difference is the size not yet in the buffer */
