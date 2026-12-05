@@ -30,6 +30,25 @@
 #include "hal_mmc_spi.h"
 #endif
 
+/* SD card hot-plug, it requires a card detect line, without one the card
+   is only checked at startup.*/
+#if defined(PORTAB_MMC_SPI) && defined(PORTAB_LINE_SDCD)
+#define SDMON_ENABLED                       TRUE
+#else
+#define SDMON_ENABLED                       FALSE
+#endif
+
+/* Card detect polling interval and insertion debounce time.*/
+#define SDMON_POLL_MS                       10
+#define SDMON_DEBOUNCE_MS                   100
+
+/* Main loop wait, the card detect line is polled at each iteration.*/
+#if SDMON_ENABLED == TRUE
+#define MAIN_LOOP_WAIT                      TIME_MS2I(SDMON_POLL_MS)
+#else
+#define MAIN_LOOP_WAIT                      TIME_MS2I(500)
+#endif
+
 /* Sandbox objects, SB1 runs a shell loaded from /bin, SB2 runs the FreeRTOS
    client.*/
 sb_class_t sbx1, sbx2;
@@ -104,15 +123,26 @@ static const MMCSPIConfig mmc_config = {
   .arg                = NULL
 };
 
-/* FatFS file system on the SD card, it is the SB1 root if available.*/
+/* FatFS file system on the SD card, it is the SB1 root, its content is
+   visible while the card volume is mounted.*/
 static vfs_fatfs_driver_c fatfs_driver;
+
+/* Card volume state.*/
+static bool sd_mounted;
+#endif
+
+#if SDMON_ENABLED == TRUE
+/* Card detect state, insertion is reported after the debounce time.*/
+static bool sd_present;
+static bool sd_debouncing;
+static systime_t sd_since;
 #endif
 
 /* Read-only /bin, the shell is loaded from it.*/
 static vfs_rom_driver_c bin_driver;
 
-/* Private SB1 root, /bin and /dev are mounted over the SD card root, or
-   over an empty root without a card.*/
+/* Private SB1 root, /bin and /dev are mounted over the SD card root, only
+   they are visible while no card is mounted.*/
 static vfs_root_c sb1_root;
 static vfs_streams_driver_c dev_driver;
 
@@ -169,22 +199,17 @@ static const char *sbx2_envp[] = {
 /* Main and generic code.                                                    */
 /*===========================================================================*/
 
-/*
- * Mounts the SD card, if any.
- */
-static bool sd_mount(void) {
 #if defined(PORTAB_MMC_SPI)
+/*
+ * Connects the SD card and mounts its volume.
+ */
+static bool sd_connect(void) {
   msg_t ret;
 
-  mmcSpiObjectInit(&MMCD1, mmc_buffer);
-  if (drvStart(&MMCD1, &mmc_config) != HAL_RET_SUCCESS) {
-    return false;
-  }
   if (mmcSpiConnect(&MMCD1) != HAL_SUCCESS) {
     return false;
   }
 
-  ffdrvObjectInit(&fatfs_driver);
   ret = ffdrvMount("0:", true);
   if (CH_RET_IS_ERROR(ret)) {
     (void)mmcSpiDisconnect(&MMCD1);
@@ -192,27 +217,93 @@ static bool sd_mount(void) {
   }
 
   return true;
+}
+#endif
+
+/*
+ * SD card initialization, the card is mounted if inserted.
+ */
+static bool sd_start(void) {
+#if defined(PORTAB_MMC_SPI)
+
+  mmcSpiObjectInit(&MMCD1, mmc_buffer);
+  if (drvStart(&MMCD1, &mmc_config) != HAL_RET_SUCCESS) {
+    chSysHalt("MMC");
+  }
+  ffdrvObjectInit(&fatfs_driver);
+
+#if SDMON_ENABLED == TRUE
+  sd_present = mmcSpiIsCardInserted(&MMCD1);
+  sd_debouncing = false;
+  sd_mounted = sd_present && sd_connect();
+#else
+  sd_mounted = sd_connect();
+#endif
+
+  return sd_mounted;
 #else
 
   return false;
 #endif
 }
 
+#if SDMON_ENABLED == TRUE
 /*
- * SB1 root initialization, on the SD card if mounted.
+ * Card detect monitor, called periodically from the main thread. On removal
+ * the volume is unmounted and only /bin and /dev remain visible in SB1, on
+ * insertion the card is connected and its volume mounted again. Operations
+ * in progress on the volume complete before the unmount.
  */
-static void init_root(bool sd) {
+static void sd_monitor(void) {
+
+  if (!mmcSpiIsCardInserted(&MMCD1)) {
+    sd_debouncing = false;
+    if (sd_present) {
+      sd_present = false;
+      if (sd_mounted) {
+        (void)ffdrvUnmount("0:");
+        (void)mmcSpiDisconnect(&MMCD1);
+        sd_mounted = false;
+      }
+      chprintf(console, "\nSD card removed\n");
+    }
+    return;
+  }
+
+  if (sd_present) {
+    return;
+  }
+
+  /* The card is reported as inserted after the debounce time.*/
+  if (!sd_debouncing) {
+    sd_debouncing = true;
+    sd_since = chVTGetSystemTimeX();
+    return;
+  }
+  if (chTimeDiffX(sd_since, chVTGetSystemTimeX()) <
+      TIME_MS2I(SDMON_DEBOUNCE_MS)) {
+    return;
+  }
+
+  /* A failed mount is retried only after the card is removed and
+     inserted again.*/
+  sd_debouncing = false;
+  sd_present = true;
+  sd_mounted = sd_connect();
+  chprintf(console, "\nSD card inserted, %s\n",
+           sd_mounted ? "mounted" : "mount failed");
+}
+#endif
+
+/*
+ * SB1 root initialization, on the SD card if available.
+ */
+static void init_root(void) {
   msg_t ret;
 
 #if defined(PORTAB_MMC_SPI)
-  if (sd) {
-    vfsrootObjectInit(&sb1_root, (vfs_fs_c *)&fatfs_driver, "/");
-  }
-  else {
-    vfsrootObjectInit(&sb1_root, NULL, NULL);
-  }
+  vfsrootObjectInit(&sb1_root, (vfs_fs_c *)&fatfs_driver, "/");
 #else
-  (void)sd;
   vfsrootObjectInit(&sb1_root, NULL, NULL);
 #endif
 
@@ -377,12 +468,13 @@ int main(void) {
   nullstmObjectInit(&nullstream);
 
   /*
-   * File systems, the SD card is optional and only checked here.
+   * File systems, the SD card is optional, with a card detect line it is
+   * monitored by the main loop.
    */
   romdrvObjectInit(&bin_driver, &bin_romfs);
   stmdrvObjectInit(&dev_driver, &streams[0]);
-  sd = sd_mount();
-  init_root(sd);
+  sd = sd_start();
+  init_root();
   chprintf(console, "\nSB1 root: %s\n",
            sd ? "SD card, with /bin and /dev" : "/bin and /dev only");
 
@@ -408,13 +500,17 @@ int main(void) {
 
   /*
    * Normal main() thread activity, sandboxes are started and restarted on
-   * termination.
+   * termination, the SD card is mounted and unmounted on insertion and
+   * removal.
    */
   while (true) {
     check_sandbox(&sbx1, "SB1", start_sb1);
     check_sandbox(&sbx2, "SB2", start_sb2);
+#if SDMON_ENABLED == TRUE
+    sd_monitor();
+#endif
 
     /* Waiting for a sandbox event or timeout.*/
-    (void)chEvtWaitAnyTimeout(ALL_EVENTS, TIME_MS2I(500));
+    (void)chEvtWaitAnyTimeout(ALL_EVENTS, MAIN_LOOP_WAIT);
   }
 }
