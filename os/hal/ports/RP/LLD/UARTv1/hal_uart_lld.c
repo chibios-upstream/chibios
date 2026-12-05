@@ -143,14 +143,17 @@ static void uart_start(UARTDriver *uartp) {
     return;
   }
 
-  uartp->uart->UARTIBRD  = idiv;
-  uartp->uart->UARTFBRD  = fdiv;
-
   cr = cfgp->UARTCR & ~UART_CR_CFG_FORBIDDEN;
 
-  /* Registers settings, the LCR_H write also latches dividers values.*/
-  uartp->uart->UARTLCR_H = cfgp->UARTLCR_H & ~UART_LCRH_CFG_FORBIDDEN;
+  /* The PL011 must not have UARTLCR_H, UARTIBRD and UARTFBRD written
+     while it is enabled, this matters when a running driver is
+     restarted, so the UART is disabled first.*/
   uartp->uart->UARTCR    = cr;
+
+  /* Registers settings, the LCR_H write also latches dividers values.*/
+  uartp->uart->UARTIBRD  = idiv;
+  uartp->uart->UARTFBRD  = fdiv;
+  uartp->uart->UARTLCR_H = cfgp->UARTLCR_H & ~UART_LCRH_CFG_FORBIDDEN;
   uartp->uart->UARTIFLS  = cfgp->UARTIFLS;
   uartp->uart->UARTDMACR = cfgp->UARTDMACR;
 
@@ -205,6 +208,17 @@ void uart_lld_init(void) {
 
 /**
  * @brief   Configures and activates the UART peripheral.
+ * @note    Starting a driver already in the @p UART_READY state
+ *          reconfigures it, the UART is disabled before being
+ *          reprogrammed.  The PL011 must not be reprogrammed while a
+ *          character is being transmitted or received, a character in
+ *          progress can be lost or corrupted, and the FIFOs are not
+ *          flushed.  The transmitter must be drained, TX FIFO empty and
+ *          @p BUSY clear, which an idle line does not imply with CTS
+ *          flow control, no character may be arriving and no transmit
+ *          or receive operation may be in progress.  Otherwise call
+ *          @p uartStop() before @p uartStart(), the data still queued
+ *          is then discarded.
  *
  * @param[in] uartp     pointer to the @p UARTDriver object
  *
