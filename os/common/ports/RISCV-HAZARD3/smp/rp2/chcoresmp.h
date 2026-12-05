@@ -250,6 +250,20 @@ static inline core_id_t port_get_core_id(void) {
   return SIO->CPUID;
 }
 
+/**
+ * @brief   Returns the current value of the realtime counter.
+ * @note    In this port the realtime counter is MTIME, shared by both
+ *          cores, it counts at @p RISCV_MTIME_FREQUENCY. The @p mcycle
+ *          counter is local to each core.
+ *
+ * @return              The realtime counter value.
+ */
+#define port_rt_get_counter_value port_rt_get_counter_value
+static inline rtcnt_t port_rt_get_counter_value(void) {
+
+  return *((volatile uint32_t *)(RISCV_SIO_BASE + RISCV_SIO_MTIME_OFFSET));
+}
+
 /*===========================================================================*/
 /* Module late inclusions.                                                   */
 /*===========================================================================*/
