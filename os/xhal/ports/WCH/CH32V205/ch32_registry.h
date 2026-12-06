@@ -66,6 +66,15 @@
 /* USB attributes. The high speed controller, which also operates at full
    speed, is on PB6 (D+) and PB7 (D-).*/
 #define CH32_HAS_USBHS                      TRUE
+
+/* EFL attributes. Every package has 256kB, programmed in 256 bytes pages
+   and erased in 2kB sectors (reference manual sections 27.1 and
+   27.3.5).*/
+#define CH32_HAS_EFL                        TRUE
+#define CH32_FLASH_MEMORY_BASE              0x08000000U
+#define CH32_FLASH_SIZE                     (256U * 1024U)
+#define CH32_FLASH_PAGE_SIZE                256U
+#define CH32_FLASH_SECTOR_SIZE              2048U
 /** @} */
 
 #endif /* CH32_REGISTRY_H */
