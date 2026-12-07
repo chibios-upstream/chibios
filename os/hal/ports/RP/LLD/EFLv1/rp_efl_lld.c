@@ -119,9 +119,7 @@ const flash_descriptor_t *efl_lld_get_descriptor(void *instance) {
  * @retval FLASH_NO_ERROR           if there is no erase operation in progress.
  * @retval FLASH_BUSY_ERASING       if there is an erase operation in progress.
  * @retval FLASH_ERROR_READ         if the read operation failed.
- * @retval FLASH_ERROR_HW_FAILURE   if the read extent falls outside the
- *                                  device or if access to the memory
- *                                  failed.
+ * @retval FLASH_ERROR_HW_FAILURE   if access to the memory failed.
  *
  * @notapi
  */
@@ -131,15 +129,10 @@ flash_error_t efl_lld_read(void *instance, flash_offset_t offset,
   flash_error_t err = FLASH_NO_ERROR;
 
   osalDbgCheck((instance != NULL) && (rp != NULL) && (n > 0U));
-  osalDbgCheck((size_t)offset + n <= (size_t)efl_lld_descriptor.size);
+  osalDbgCheck((offset < efl_lld_descriptor.size) &&
+               (n <= (size_t)(efl_lld_descriptor.size - offset)));
   osalDbgAssert((devp->state == FLASH_READY) || (devp->state == FLASH_ERASE),
                 "invalid state");
-
-  /* Unconditional bounds validation of the read extent, the debug checks
-     are compiled out in release builds. */
-  if ((offset >= RP_FLASH_SIZE) || ((RP_FLASH_SIZE - offset) < n)) {
-    return FLASH_ERROR_HW_FAILURE;
-  }
 
   /* No reading while erasing. */
   if (devp->state == FLASH_ERASE) {
@@ -169,9 +162,7 @@ flash_error_t efl_lld_read(void *instance, flash_offset_t offset,
  * @retval FLASH_NO_ERROR           if there is no erase operation in progress.
  * @retval FLASH_BUSY_ERASING       if there is an erase operation in progress.
  * @retval FLASH_ERROR_PROGRAM      if the program operation failed.
- * @retval FLASH_ERROR_HW_FAILURE   if the program extent falls outside the
- *                                  device or if access to the memory
- *                                  failed.
+ * @retval FLASH_ERROR_HW_FAILURE   if access to the memory failed.
  *
  * @notapi
  */
@@ -182,16 +173,10 @@ flash_error_t efl_lld_program(void *instance, flash_offset_t offset,
   syssts_t sts;
 
   osalDbgCheck((instance != NULL) && (pp != NULL) && (n > 0U));
-  osalDbgCheck((size_t)offset + n <= (size_t)efl_lld_descriptor.size);
+  osalDbgCheck((offset < efl_lld_descriptor.size) &&
+               (n <= (size_t)(efl_lld_descriptor.size - offset)));
   osalDbgAssert((devp->state == FLASH_READY) || (devp->state == FLASH_ERASE),
                 "invalid state");
-
-  /* Unconditional bounds validation of the program extent, the debug
-     checks are compiled out in release builds. The whole request is
-     rejected before any page is programmed. */
-  if ((offset >= RP_FLASH_SIZE) || ((RP_FLASH_SIZE - offset) < n)) {
-    return FLASH_ERROR_HW_FAILURE;
-  }
 
   /* No programming while erasing. */
   if (devp->state == FLASH_ERASE) {
@@ -274,8 +259,7 @@ flash_error_t efl_lld_start_erase_all(void *instance) {
  * @return              An error code.
  * @retval FLASH_NO_ERROR           if there is no erase operation in progress.
  * @retval FLASH_BUSY_ERASING       if there is an erase operation in progress.
- * @retval FLASH_ERROR_HW_FAILURE   if the sector is outside the device or
- *                                  if access to the memory failed.
+ * @retval FLASH_ERROR_HW_FAILURE   if access to the memory failed.
  *
  * @notapi
  */
@@ -290,13 +274,6 @@ flash_error_t efl_lld_start_erase_sector(void *instance,
   osalDbgCheck(sector < efl_lld_descriptor.sectors_count);
   osalDbgAssert((devp->state == FLASH_READY) || (devp->state == FLASH_ERASE),
                 "invalid state");
-
-  /* Unconditional validation of the sector number, the debug check is
-     compiled out in release builds and the offset calculation below
-     wraps for large sector numbers. */
-  if (sector >= RP_FLASH_SECTORS_COUNT) {
-    return FLASH_ERROR_HW_FAILURE;
-  }
 
   /* No erasing while erasing. */
   if (devp->state == FLASH_ERASE) {
@@ -340,8 +317,6 @@ flash_error_t efl_lld_start_erase_sector(void *instance,
  * @return                An error code.
  * @retval FLASH_NO_ERROR           if the block erase completed.
  * @retval FLASH_BUSY_ERASING       if there is an erase operation in progress.
- * @retval FLASH_ERROR_HW_FAILURE   if the block is outside the device or
- *                                  if access to the memory failed.
  *
  * @notapi
  */
@@ -358,13 +333,6 @@ flash_error_t efl_lld_start_erase_block(void *instance,
   osalDbgCheck((erase_size > 0U) && (block < (RP_FLASH_SIZE / erase_size)));
   osalDbgAssert((devp->state == FLASH_READY) || (devp->state == FLASH_ERASE),
                 "invalid state");
-
-  /* Unconditional validation of the block number, the debug check is
-     compiled out in release builds and the offset calculation below
-     wraps for large block numbers. */
-  if ((erase_size == 0U) || (block >= (RP_FLASH_SIZE / erase_size))) {
-    return FLASH_ERROR_HW_FAILURE;
-  }
 
   if (devp->state == FLASH_ERASE) {
     return FLASH_BUSY_ERASING;
@@ -435,8 +403,7 @@ flash_error_t efl_lld_query_erase(void *instance, uint32_t *msec) {
  * @retval FLASH_NO_ERROR           if the sector is erased.
  * @retval FLASH_BUSY_ERASING       if there is an erase operation in progress.
  * @retval FLASH_ERROR_VERIFY       if the verify operation failed.
- * @retval FLASH_ERROR_HW_FAILURE   if the sector is outside the device or
- *                                  if access to the memory failed.
+ * @retval FLASH_ERROR_HW_FAILURE   if access to the memory failed.
  *
  * @notapi
  */
@@ -450,12 +417,6 @@ flash_error_t efl_lld_verify_erase(void *instance, flash_sector_t sector) {
   osalDbgCheck(sector < efl_lld_descriptor.sectors_count);
   osalDbgAssert((devp->state == FLASH_READY) || (devp->state == FLASH_ERASE),
                 "invalid state");
-
-  /* Unconditional validation of the sector number, the debug check is
-     compiled out in release builds. */
-  if (sector >= RP_FLASH_SECTORS_COUNT) {
-    return FLASH_ERROR_HW_FAILURE;
-  }
 
   /* No verifying while erasing. */
   if (devp->state == FLASH_ERASE) {
