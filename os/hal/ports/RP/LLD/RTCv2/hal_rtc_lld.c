@@ -488,8 +488,6 @@ void rtc_lld_init(void) {
  * @brief   Set current time.
  * @note    Fractional seconds part will be silently ignored. There is no
  *          possibility to set it on RP2350 platform.
- * @note    A date/time with the month, the day or the time of day out of
- *          range is ignored.
  * @note    The function can be called from any context.
  *
  * @param[in] rtcp      pointer to RTC driver structure
@@ -500,15 +498,9 @@ void rtc_lld_init(void) {
 void rtc_lld_set_time(RTCDriver *rtcp, const RTCDateTime *timespec) {
   uint64_t milliseconds;
 
+  osalDbgCheck(rtc_datetime_is_valid(timespec));
+
   (void)rtcp;
-
-  /* Out-of-range fields are not converted: a date before the base year,
-     like the one in a zeroed structure, would wrap to a counter value
-     close to 2^64. The current date/time is left unchanged.*/
-  if (!rtc_datetime_is_valid(timespec)) {
-    return;
-  }
-
   milliseconds = rtcdt_to_ms64(timespec);
 
   /* Entering a reentrant critical zone.*/

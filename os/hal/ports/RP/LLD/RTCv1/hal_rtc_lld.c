@@ -196,8 +196,6 @@ void rtc_lld_init(void) {
  * @note    Fractional seconds part will be silently ignored. There is no
  *          possibility to set it on RP2040 platform.
  * @note    The RP2040 handles leap year for years evenly divisible by 4.
- * @note    A date/time with the month, the day or the time of day out of
- *          range is ignored.
  * @note    The function returns once the RTC counters show the new
  *          date/time, a few clk_rtc cycles after it has been loaded.
  * @note    The function can be called from any context.
@@ -209,18 +207,15 @@ void rtc_lld_init(void) {
  */
 void rtc_lld_set_time(RTCDriver *rtcp, const RTCDateTime *timespec) {
   uint32_t setup0, setup1;
+  uint32_t sec, hour, min;
 
-  uint32_t sec = (uint32_t)timespec->millisecond / 1000;
-  uint32_t hour = sec / 3600;
+  osalDbgCheck(rtc_datetime_is_valid(timespec));
+
+  sec = (uint32_t)timespec->millisecond / 1000;
+  hour = sec / 3600;
   sec %= 3600;
-  uint32_t min = sec / 60;
+  min = sec / 60;
   sec %= 60;
-
-  /* Out-of-range fields are not loaded into the RTC, the current
-     date/time is left unchanged. */
-  if (!rtc_datetime_is_valid(timespec)) {
-    return;
-  }
 
   /* Setup register data. */
   setup0 = (RTC_SETUP_0_YEAR(timespec->year + RTC_BASE_YEAR))               |
