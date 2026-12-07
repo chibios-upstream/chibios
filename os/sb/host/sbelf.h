@@ -39,10 +39,10 @@
  *          non-cacheable sandbox region (@p SB_REG_ATTR_DISCOVERABLE set,
  *          @p SB_REG_ATTR_CACHEABLE not set) instead of the main sandbox
  *          memory region.
- * @note    The section is BSS-like, initialized data is not supported.
- *          Memory-type destination regions are entirely zeroed before
- *          loading, device-type regions are pure addressing overlays and
- *          are never written by the loader.
+ * @note    The section is BSS-like, images with initialized data or
+ *          relocations in it are rejected. Writable memory-type destination
+ *          regions are entirely zeroed before loading, other regions are
+ *          pure addressing overlays and are never written by the loader.
  */
 #define SB_ELF_SECTION_NOCACHE          ".nocache"
 

@@ -71,7 +71,7 @@ void sb_fastc_vio_gpio(sb_class_t *sbp, struct port_extctx *ectxp) {
 
   /* API processing.*/
   {
-    const vio_gpio_unit_t *unitp = unitp = &sbp->vioconf->gpios->units[unit];
+    const vio_gpio_unit_t *unitp = &sbp->vioconf->gpios->units[unit];
 
     switch (sub) {
     case SB_VGPIO_WRITE:
@@ -115,7 +115,11 @@ void sb_fastc_vio_gpio(sb_class_t *sbp, struct port_extctx *ectxp) {
         ioportmask_t mask = (ioportmask_t)ectxp->r1;
         uint32_t offset = ectxp->r2;
 
-        if (((mask << offset) & ~unitp->mask) == 0U) {
+        /* The pins, relative to the unit, must be a non-empty subset of
+           the unit pins. The offset is checked first so that every shift
+           is within the port width.*/
+        if ((offset < (uint32_t)PAL_IOPORTS_WIDTH) && (mask != 0U) &&
+            (((uint32_t)mask & ~((uint32_t)unitp->mask >> offset)) == 0U)) {
           palSetGroupMode(unitp->port, mask, (unitp->offset + offset),
                           (iomode_t)ectxp->r3);
         }

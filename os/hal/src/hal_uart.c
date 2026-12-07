@@ -403,7 +403,13 @@ msg_t uartSendTimeout(UARTDriver *uartp, size_t *np,
   /* Waiting for result.*/
   msg = osalThreadSuspendTimeoutS(&uartp->threadtx, timeout);
   if (msg != MSG_OK) {
-    *np -= uartStopSendI(uartp);
+    size_t n = uartStopSendI(uartp);
+
+    /* The operation could have completed before being stopped, in that
+       case all frames have been transmitted.*/
+    if (n != UART_ERR_NOT_ACTIVE) {
+      *np -= n;
+    }
   }
   osalSysUnlock();
 
@@ -450,7 +456,13 @@ msg_t uartSendFullTimeout(UARTDriver *uartp, size_t *np,
   /* Waiting for result.*/
   msg = osalThreadSuspendTimeoutS(&uartp->threadtx, timeout);
   if (msg != MSG_OK) {
-    *np -= uartStopSendI(uartp);
+    size_t n = uartStopSendI(uartp);
+
+    /* The operation could have completed before being stopped, in that
+       case all frames have been transmitted.*/
+    if (n != UART_ERR_NOT_ACTIVE) {
+      *np -= n;
+    }
   }
   osalSysUnlock();
 
@@ -498,7 +510,13 @@ msg_t uartReceiveTimeout(UARTDriver *uartp, size_t *np,
   /* Waiting for result.*/
   msg = osalThreadSuspendTimeoutS(&uartp->threadrx, timeout);
   if (msg != MSG_OK) {
-    *np -= uartStopReceiveI(uartp);
+    size_t n = uartStopReceiveI(uartp);
+
+    /* The operation could have completed before being stopped, in that
+       case all frames have been received.*/
+    if (n != UART_ERR_NOT_ACTIVE) {
+      *np -= n;
+    }
   }
   osalSysUnlock();
 

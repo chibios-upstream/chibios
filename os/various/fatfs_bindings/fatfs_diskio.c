@@ -18,7 +18,11 @@
 #endif
 #endif
 
-#if HAL_USE_MMC_SPI
+#if defined(__CHIBIOS_XHAL_CONF__) && (HAL_USE_SDC == FALSE)
+/* XHAL MMC over SPI, it is a complex driver without a HAL_USE_ switch.*/
+#include "hal_mmc_spi.h"
+extern MMCSPIDriver FATFS_HAL_DEVICE;
+#elif HAL_USE_MMC_SPI
 extern MMCDriver FATFS_HAL_DEVICE;
 #elif HAL_USE_SDC
 extern SDCDriver FATFS_HAL_DEVICE;

@@ -133,7 +133,8 @@ void trng_lld_stop(TRNGDriver *trngp) {
  *          inside the low level implementation.
  *
  * @param[in] trngp             pointer to the @p TRNGDriver object
- * @param[in] size              size of output buffer
+ * @param[in] size              size of output buffer, zero is allowed and
+ *                              generates nothing
  * @param[out] out              output buffer
  * @return                      The operation status.
  * @retval false                if a random number has been generated.
@@ -143,7 +144,7 @@ void trng_lld_stop(TRNGDriver *trngp) {
  */
 bool trng_lld_generate(TRNGDriver *trngp, size_t size, uint8_t *out) {
 
-  while (true) {
+  while (size > 0U) {
     uint32_t r, tmo;
     size_t i;
 
@@ -169,15 +170,15 @@ bool trng_lld_generate(TRNGDriver *trngp, size_t size, uint8_t *out) {
     r = trngp->rng->DR;
 
     /* Writing in the output buffer.*/
-    for (i = 0; i < sizeof (uint32_t) / sizeof (uint8_t); i++) {
+    for (i = 0; (i < sizeof (uint32_t) / sizeof (uint8_t)) && (size > 0U);
+         i++) {
       *out++ = (uint8_t)r;
       r = r >> 8;
       size--;
-      if (size == 0) {
-        return false;
-      }
     }
   }
+
+  return false;
 }
 
 #endif /* HAL_USE_TRNG == TRUE */

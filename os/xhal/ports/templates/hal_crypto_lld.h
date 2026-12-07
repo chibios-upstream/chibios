@@ -140,6 +140,20 @@ struct cry_operation {
   ((((op)->driver != NULL) &&                                               \
     ((op)->generation == (op)->driver->generation)) ? (op)->driver : NULL)
 
+/**
+ * @brief   Initializes an operation context as idle.
+ * @details Required by the HLD, used when a begin function rejects its
+ *          arguments before calling the LLD. The previous content is not
+ *          read. On return cry_lld_operation_driver() returns NULL and
+ *          cry_lld_abort() is valid on the context. May be a macro or a
+ *          function.
+ *
+ * @param[out] op       Operation context.
+ * @notapi
+ */
+#define cry_lld_operation_clear(op)                                         \
+  ((void)memset((op), 0, sizeof (cry_operation_t)))
+
 #ifdef __cplusplus
 extern "C" {
 #endif

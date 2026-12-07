@@ -193,7 +193,8 @@ const struct hal_trng_driver_vmt __hal_trng_driver_vmt = {
  * @brief       Fills a buffer with true random data.
  *
  * @param[in,out] ip            Pointer to a @p hal_trng_driver_c instance.
- * @param[in]     size          Size of output buffer.
+ * @param[in]     size          Size of output buffer, zero is allowed and
+ *                              generates nothing.
  * @param[out]    out           Output buffer.
  * @return                      The operation status.
  * @retval HAL_RET_SUCCESS      Random data generated.
@@ -205,7 +206,7 @@ msg_t trngGenerate(void *ip, size_t size, uint8_t *out) {
   hal_trng_driver_c *self = (hal_trng_driver_c *)ip;
   msg_t msg;
 
-  chDbgCheck((self != NULL) && (size > 0U) && (out != NULL));
+  chDbgCheck((self != NULL) && (out != NULL));
 
   chSysLock();
   chDbgAssert(self->state == HAL_DRV_STATE_READY, "not ready");

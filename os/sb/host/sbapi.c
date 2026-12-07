@@ -166,7 +166,12 @@ void sb_sysc_wait_message(sb_class_t *sbp, struct port_extctx *ectxp) {
 
   if (sbp->base.msg_tp == NULL) {
     sbp->base.msg_tp = sb_msg_wait_timeout_s(TIME_INFINITE);
-    ectxp->r0 = (uint32_t)chMsgGet(sbp->base.msg_tp);
+    if (sbp->base.msg_tp != NULL) {
+      ectxp->r0 = (uint32_t)chMsgGet(sbp->base.msg_tp);
+    }
+    else {
+      ectxp->r0 = MSG_RESET;
+    }
   }
   else {
     thread_t *tp = sbp->base.msg_tp;
@@ -216,12 +221,18 @@ void sb_sysc_reply_message(sb_class_t *sbp, struct port_extctx *ectxp) {
 }
 
 void sb_sysc_wait_one_timeout(sb_class_t *sbp, struct port_extctx *ectxp) {
-
 #if CH_CFG_USE_EVENTS == TRUE
+  eventmask_t events = (eventmask_t)ectxp->r0;
+
   (void)sbp;
 
-  ectxp->r0 = (uint32_t)chEvtWaitOneTimeout((eventmask_t)ectxp->r0,
-                                            (sysinterval_t)ectxp->r1);
+  /* No events can be served from an empty mask.*/
+  if (events == (eventmask_t)0) {
+    ectxp->r0 = (uint32_t)0;
+    return;
+  }
+
+  ectxp->r0 = (uint32_t)chEvtWaitOneTimeout(events, (sysinterval_t)ectxp->r1);
 #else
   (void)sbp;
 
@@ -230,12 +241,18 @@ void sb_sysc_wait_one_timeout(sb_class_t *sbp, struct port_extctx *ectxp) {
 }
 
 void sb_sysc_wait_any_timeout(sb_class_t *sbp, struct port_extctx *ectxp) {
-
 #if CH_CFG_USE_EVENTS == TRUE
+  eventmask_t events = (eventmask_t)ectxp->r0;
+
   (void)sbp;
 
-  ectxp->r0 = (uint32_t)chEvtWaitAnyTimeout((eventmask_t)ectxp->r0,
-                                            (sysinterval_t)ectxp->r1);
+  /* No events can be served from an empty mask.*/
+  if (events == (eventmask_t)0) {
+    ectxp->r0 = (uint32_t)0;
+    return;
+  }
+
+  ectxp->r0 = (uint32_t)chEvtWaitAnyTimeout(events, (sysinterval_t)ectxp->r1);
 #else
   (void)sbp;
 
@@ -244,12 +261,18 @@ void sb_sysc_wait_any_timeout(sb_class_t *sbp, struct port_extctx *ectxp) {
 }
 
 void sb_sysc_wait_all_timeout(sb_class_t *sbp, struct port_extctx *ectxp) {
-
 #if CH_CFG_USE_EVENTS == TRUE
+  eventmask_t events = (eventmask_t)ectxp->r0;
+
   (void)sbp;
 
-  ectxp->r0 = (uint32_t)chEvtWaitAllTimeout((eventmask_t)ectxp->r0,
-                                            (sysinterval_t)ectxp->r1);
+  /* No events can be served from an empty mask.*/
+  if (events == (eventmask_t)0) {
+    ectxp->r0 = (uint32_t)0;
+    return;
+  }
+
+  ectxp->r0 = (uint32_t)chEvtWaitAllTimeout(events, (sysinterval_t)ectxp->r1);
 #else
   (void)sbp;
 
@@ -301,9 +324,9 @@ void sb_sysc_loadelf(sb_class_t *sbp, struct port_extctx *ectxp) {
 
     /* The coherent data section, if present in the image, is mapped onto
        the discoverable non-cacheable region, images requiring it are
-       rejected if no such region is configured. Note, memory-type regions
-       are zeroed on load, only one loaded image at a time can use coherent
-       data within a sandbox.*/
+       rejected if no such region is configured. Note, writable memory
+       regions are zeroed on load, only one loaded image at a time can use
+       coherent data within a sandbox.*/
     ncrp = sbGetDiscoverableRegion(sbp, SB_REG_ATTR_CACHEABLE, 0U);
     ectxp->r0 = (uint32_t)sbElfLoadFile(sbGetRoot(sbp), fname, &ma, ncrp);
   }
