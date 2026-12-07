@@ -456,6 +456,10 @@ typedef uint32_t iopadid_t;
   #define RP_IO_IRQ_BANK0_PRIORITY          2
 #endif
 
+#if !OSAL_IRQ_IS_VALID_PRIORITY(RP_IO_IRQ_BANK0_PRIORITY)
+#error "invalid IRQ priority assigned to IO_BANK0"
+#endif
+
 /**
  * @brief   Enables the PAL events interrupt vector on the calling core.
  * @details The NVIC is a per-core resource and the PAL events interrupts are
