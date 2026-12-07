@@ -1121,7 +1121,14 @@ void usb_lld_stall_in(USBDriver *usbp, usbep_t ep) {
  * @notapi
  */
 void usb_lld_clear_out(USBDriver *usbp, usbep_t ep) {
-    if (ep > 0) {
+    /* The word is shared with the controller, which rewrites it when a
+       transaction ends: an update in place puts the previous contents
+       back, and the buffer with them, if a transaction ends between its
+       load and its store. A host can ask to clear the halt of an endpoint
+       that is not halted while a transfer is in progress, nothing is
+       written then. With the stall set the controller answers STALL and
+       no transaction is expected to end.*/
+    if ((ep > 0) && ((BUF_CTRL(ep).OUT & USB_BUFFER_STALL) != 0U)) {
         BUF_CTRL(ep).OUT &= ~USB_BUFFER_STALL;
     }
     usbp->epc[ep]->out_state->next_pid = 0U;
@@ -1136,7 +1143,9 @@ void usb_lld_clear_out(USBDriver *usbp, usbep_t ep) {
  * @notapi
  */
 void usb_lld_clear_in(USBDriver *usbp, usbep_t ep) {
-    if (ep > 0) {
+    /* Written only when there is a stall to remove, see
+       usb_lld_clear_out().*/
+    if ((ep > 0) && ((BUF_CTRL(ep).IN & USB_BUFFER_STALL) != 0U)) {
         BUF_CTRL(ep).IN &= ~USB_BUFFER_STALL;
     }
     usbp->epc[ep]->in_state->next_pid = 0U;
