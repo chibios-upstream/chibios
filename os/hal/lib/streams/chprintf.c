@@ -257,7 +257,10 @@ int chvprintf(BaseSequentialStream *chp, const char *fmt, va_list ap) {
       }
       if (l < 0) {
         *p++ = '-';
-        l = -l;
+        /* Negate in unsigned arithmetic: -l overflows for LONG_MIN and
+           for INT_MIN widened to long on 32-bit targets. The converter
+           uses the unsigned radix, so the magnitude is right. */
+        l = (long)(0UL - (unsigned long)l);
       }
       else
         if (do_sign) {

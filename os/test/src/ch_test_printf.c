@@ -51,18 +51,21 @@
 static char *test_ltoswd(char *p, long num, int radix, long divisor) {
   int i, c;
   char *q;
-  long l, ll;
+  unsigned long l, ll;
 
-  l = num;
+  /* Unsigned arithmetic, mirroring chprintf(): the remainder and the
+     division use the unsigned radix, so values at or above 2^31 and
+     the magnitude of LONG_MIN convert correctly on 32-bit targets.*/
+  l = (unsigned long)num;
   if (divisor == 0) {
-    ll = num;
+    ll = l;
   } else {
-    ll = divisor;
+    ll = (unsigned long)divisor;
   }
 
   q = p + MAX_FILLER;
   do {
-    c = (int)(l % (long)radix);
+    c = (int)(l % radix);
     c += '0';
     if (c > '9') {
       c += ('A' - '0') - 10;
@@ -261,7 +264,9 @@ int test_vprintf(const char *fmt, va_list ap) {
       }
       if (arg < 0) {
         *p++ = '-';
-        arg = -arg;
+        /* Negate in unsigned arithmetic: -arg overflows for LONG_MIN and
+           for INT_MIN widened to long on 32-bit targets. */
+        arg = (long)(0UL - (unsigned long)arg);
       }
       else
         if (do_sign) {
