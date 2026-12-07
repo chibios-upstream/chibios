@@ -89,7 +89,11 @@ static const UARTConfig default_config = {
  */
 static void uart_enter_rx_idle_loop(UARTDriver *uartp) {
 
-  uartp->uart->UARTIMSC |= UART_UARTIMSC_RXIM | UART_UARTIMSC_RTIM;
+  /* UARTIMSC is updated both by the interrupt handler and by API calls
+     which can execute on the other core, sources are enabled and
+     disabled through the atomic SET and CLR register aliases, never by
+     read-modify-write.*/
+  uartp->uart->SET.UARTIMSC = UART_UARTIMSC_RXIM | UART_UARTIMSC_RTIM;
 }
 
 /**
@@ -327,7 +331,7 @@ void uart_lld_start_send(UARTDriver *uartp, size_t n, const void *txbuf) {
   }
 
   /* Enable TX interrupt to continue draining the buffer from ISR.*/
-  uartp->uart->UARTIMSC |= UART_UARTIMSC_TXIM;
+  uartp->uart->SET.UARTIMSC = UART_UARTIMSC_TXIM;
 }
 
 /**
@@ -345,7 +349,7 @@ size_t uart_lld_stop_send(UARTDriver *uartp) {
   size_t remaining;
 
   /* Disable TX interrupt.*/
-  uartp->uart->UARTIMSC &= ~UART_UARTIMSC_TXIM;
+  uartp->uart->CLR.UARTIMSC = UART_UARTIMSC_TXIM;
 
   remaining = uartp->txsize - uartp->txidx;
   uartp->txbufp = NULL;
@@ -457,7 +461,7 @@ void uart_lld_serve_interrupt(UARTDriver *uartp) {
     if (uartp->txidx >= uartp->txsize) {
 
       /* Disable TX interrupt.*/
-      uartp->uart->UARTIMSC &= ~UART_UARTIMSC_TXIM;
+      uartp->uart->CLR.UARTIMSC = UART_UARTIMSC_TXIM;
 
   #if UART_USE_WAIT == TRUE
       /* Unsupported late-completion path detection must happen here, when
