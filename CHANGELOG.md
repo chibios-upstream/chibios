@@ -1635,6 +1635,13 @@ applied to a maintenance branch are marked *(backported to 21.11.6)*.
   [#354](https://github.com/chibios-upstream/chibios/pull/354),
   [#359](https://github.com/chibios-upstream/chibios/pull/359),
   [#434](https://github.com/chibios-upstream/chibios/pull/434)).
+- [RP] RP USBv1 (classic and XHAL): a SETUP packet pending together with a
+  bus reset was served after the reset even when it had been received
+  before it, so the request was executed on a freshly reset device and its
+  reply was sent in the next control transfer. It is now discarded when it
+  provably predates the reset: the device still has a non-zero address, or
+  the bus is still in the reset condition
+  ([#740](https://github.com/chibios-upstream/chibios/pull/740)).
 - [HAL] Serial over USB input remained inactive after a USB suspend/wakeup cycle on
   STM32 OTG devices. The generic USB driver terminates all pending
   transactions on suspend and the OTG LLD also disables the endpoints in
