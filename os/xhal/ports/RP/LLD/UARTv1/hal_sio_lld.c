@@ -234,8 +234,9 @@ static bool uart_txend_process(SIODriver *siop) {
  *          where required and the driver callback is invoked outside it
  *          as required by its contract.
  * @note    This callback executes on the core which armed the timer, the
- *          timer is only armed from the UART interrupt handler and from
- *          this callback, re-arming from here complies with the virtual
+ *          timer is only armed on the owning core: from the UART
+ *          interrupt handler, from the write paths and from this
+ *          callback, re-arming from here complies with the virtual
  *          timers ownership rule.
  *
  * @param[in] vtp       pointer to the virtual timer
@@ -261,6 +262,35 @@ static void uart_txend_timer_cb(virtual_timer_t *vtp, void *p) {
     chSysLockFromISR();
     chVTSetI(vtp, siop->txend_step, uart_txend_timer_cb, p);
     chSysUnlockFromISR();
+  }
+}
+
+/**
+ * @brief   Starts the TX-end polling from a write path.
+ * @details The PL011 TX interrupt is raised by a transition through the
+ *          TX FIFO trigger level, not by the level itself: a write too
+ *          small to cross it produces no interrupt, the detection
+ *          performed by the interrupt handler would never start and
+ *          @p sioSynchronizeTXEnd() would wait for its whole timeout.
+ *          The polling timer is therefore armed here, unless it is
+ *          already running.
+ * @note    The timer is only touched when the write is performed on the
+ *          core owning the TX-end machinery, see the notes in the driver
+ *          header. A write performed on the other core still relies on
+ *          the TX interrupt alone.
+ * @note    Nothing is done unless the driver is ready, the stop path
+ *          resets the timer after leaving that state, it must not be
+ *          armed again by a late write.
+ * @note    Must be called within a critical section.
+ *
+ * @param[in] siop      pointer to a @p SIODriver object
+ */
+static void uart_txend_start_i(SIODriver *siop) {
+
+  if ((siop->state == HAL_DRV_STATE_READY) &&
+      (SIO->CPUID == siop->core) && !chVTIsArmedI(&siop->txend_vt)) {
+    chVTSetI(&siop->txend_vt, siop->txend_step,
+             uart_txend_timer_cb, (void *)siop);
   }
 }
 #endif /* defined(__CHIBIOS_RT__) */
@@ -704,17 +734,20 @@ size_t sio_lld_write(SIODriver *siop, const uint8_t *buffer, size_t n) {
     wr++;
   }
 
-  /* TX-end tracking, the polling timer must never be armed from here
-     because this function can execute on any core, see the notes in the
-     driver header: the TX generation is incremented and the TX interrupt
-     is unmasked so that TX-end detection is performed by the interrupt
-     handler on the core owning the peripheral.*/
+  /* TX-end tracking, this function can execute on any core, see the
+     notes in the driver header: the TX generation is incremented and the
+     TX interrupt is unmasked so that TX-end detection is performed by
+     the interrupt handler on the core owning the peripheral. The polling
+     timer is only armed when already executing on that core.*/
   if (wr > 0U) {
     syssts_t sts;
 
     sts = chSysGetStatusAndLockX();
     siop->txend_gen++;
     siop->uart->SET.UARTIMSC = UART_UARTIMSC_TXIM;
+#if defined(__CHIBIOS_RT__)
+    uart_txend_start_i(siop);
+#endif
     chSysRestoreStatusX(sts);
   }
 
@@ -762,14 +795,17 @@ void sio_lld_put(SIODriver *siop, uint_fast16_t data) {
     uart_enable_tx_irq(siop);
   }
 
-  /* TX-end tracking, the polling timer must never be armed from here
-     because this function can execute on any core, see the notes in the
-     driver header: the TX generation is incremented and the TX interrupt
-     is unmasked so that TX-end detection is performed by the interrupt
-     handler on the core owning the peripheral.*/
+  /* TX-end tracking, this function can execute on any core, see the
+     notes in the driver header: the TX generation is incremented and the
+     TX interrupt is unmasked so that TX-end detection is performed by
+     the interrupt handler on the core owning the peripheral. The polling
+     timer is only armed when already executing on that core.*/
   sts = chSysGetStatusAndLockX();
   siop->txend_gen++;
   siop->uart->SET.UARTIMSC = UART_UARTIMSC_TXIM;
+#if defined(__CHIBIOS_RT__)
+  uart_txend_start_i(siop);
+#endif
   chSysRestoreStatusX(sts);
 }
 
