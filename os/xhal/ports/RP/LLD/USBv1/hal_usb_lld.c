@@ -79,12 +79,12 @@ static const hal_usb_config_t default_usb_config = {
 /**
  * @brief   EP0 state.
  * @note    The IN and OUT states are separate objects, as in the classic HAL
- *          driver. The phases of a control transfer are sequential, the
- *          completions that the controller reports are not known to be: one
- *          served for the direction that is not in progress must not find,
- *          and modify, the state of the other direction. The per-direction
- *          data PIDs and DPRAM buffer assignments live in the driver
- *          endpoint hardware contexts.
+ *          driver. The phases of a control transfer are sequential, but a
+ *          completion reported by the controller is not guaranteed to belong
+ *          to the phase in progress. A completion served for the direction
+ *          that is not in progress must not find, and modify, the state of
+ *          the other direction. The per-direction data PIDs and DPRAM buffer
+ *          assignments live in the driver endpoint hardware contexts.
  */
 static struct {
   /**
@@ -954,7 +954,7 @@ void usb_lld_disable_endpoints(hal_usb_driver_c *usbp) {
      endpoints and wait, bounded, for the acknowledge before touching
      the buffer controls. RP2040 has the same registers, the abort is
      not used there because RP2040-E2 makes it unusable on RP2040B0 and
-     RP2040B1, see reset_ep0(): its teardown below remains
+     RP2040B1, see usb_revoke_ep0_buffers(): its teardown below remains
      best-effort. */
   USB->ABORT = 0xFFFFFFFCU;
   {
