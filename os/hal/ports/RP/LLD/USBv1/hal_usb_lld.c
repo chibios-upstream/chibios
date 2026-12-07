@@ -334,6 +334,10 @@ static void usb_prepare_out_ep(USBDriver *usbp, usbep_t ep) {
   /* Fill first buffer */
   buf_ctrl = usb_prepare_out_ep_buffer(usbp, ep, 0);
 
+  /* The buffers are always handed over starting from buffer 0, see
+     usb_prepare_in_ep().*/
+  buf_ctrl |= USB_BUFFER_RESET_BUFFER;
+
   /* To avoid short packet, we use single buffered here. */
   /* Single buffered */
   ep_ctrl &= ~(USB_EP_BUFFER_DOUBLE | USB_EP_BUFFER_IRQ_DOUBLE_EN);
@@ -409,6 +413,15 @@ static void usb_prepare_in_ep(USBDriver *usbp, usbep_t ep) {
   /* Fill first buffer */
   buf_ctrl = usb_prepare_in_ep_buffer(usbp, ep, 0);
 
+  /* The buffers are always handed over starting from buffer 0, and in
+     double buffered mode the controller picks the buffer through a select
+     that it flips after each buffer and that cannot be read. The select is
+     at buffer 0 after a pair has been used up, not after a transfer that
+     was abandoned with one buffer of its pair used: the next pair would
+     then be sent starting from buffer 1. The select is reset on every
+     hand over, the controller clears the bit by itself.*/
+  buf_ctrl |= USB_BUFFER_RESET_BUFFER;
+
   /* Second buffer if required */
   /* iesp->txsize - iesp->txlast gives size even not in buffer */
   if (iesp->txsize - iesp->txlast > 0) {
@@ -456,6 +469,17 @@ static void usb_serve_endpoint(USBDriver *usbp, usbep_t ep, bool is_in) {
   USBOutEndpointState *oesp;
   USBInEndpointState *iesp;
   size_t n;
+
+  /* A completion can be pending for an endpoint, or for an endpoint
+     direction, that has no configuration any more: the endpoints have been
+     disabled by a callback served earlier in this same interrupt, or the
+     controller has completed a transaction after its buffer was taken
+     back, which usb_lld_disable_endpoints() cannot exclude on RP2040.
+     There is nothing to serve it with, it is discarded.*/
+  if ((epcp == NULL) ||
+      (is_in ? (epcp->in_state == NULL) : (epcp->out_state == NULL))) {
+    return;
+  }
 
   if (is_in) {
     /* IN endpoint */
@@ -1110,7 +1134,14 @@ void usb_lld_stall_in(USBDriver *usbp, usbep_t ep) {
  * @notapi
  */
 void usb_lld_clear_out(USBDriver *usbp, usbep_t ep) {
-    if (ep > 0) {
+    /* The word is shared with the controller, which rewrites it when a
+       transaction ends: an update in place puts the previous contents
+       back, and the buffer with them, if a transaction ends between its
+       load and its store. A host can ask to clear the halt of an endpoint
+       that is not halted while a transfer is in progress, nothing is
+       written then. With the stall set the controller answers STALL and
+       no transaction is expected to end.*/
+    if ((ep > 0) && ((BUF_CTRL(ep).OUT & USB_BUFFER_STALL) != 0U)) {
         BUF_CTRL(ep).OUT &= ~USB_BUFFER_STALL;
     }
     usbp->epc[ep]->out_state->next_pid = 0U;
@@ -1125,7 +1156,9 @@ void usb_lld_clear_out(USBDriver *usbp, usbep_t ep) {
  * @notapi
  */
 void usb_lld_clear_in(USBDriver *usbp, usbep_t ep) {
-    if (ep > 0) {
+    /* Written only when there is a stall to remove, see
+       usb_lld_clear_out().*/
+    if ((ep > 0) && ((BUF_CTRL(ep).IN & USB_BUFFER_STALL) != 0U)) {
         BUF_CTRL(ep).IN &= ~USB_BUFFER_STALL;
     }
     usbp->epc[ep]->in_state->next_pid = 0U;
