@@ -259,14 +259,14 @@ static uint16_t usb_buffer_next_offset(hal_usb_driver_c *usbp, uint16_t size,
 }
 
 /**
- * @brief   Reset endpoint 0 on a SETUP packet.
- * @details A SETUP packet starts a new control transfer and ends the one
- *          in progress, if any. The controller clears the stall of
- *          endpoint zero by itself, it does not take back a buffer that
- *          has been made available to it: a reply that the host has not
- *          collected, or a reception still waiting for its packet, would
- *          be used for the first packet of the new transfer. Such buffers
- *          are revoked here, with the completions they may have produced.
+ * @brief   Revokes the buffers of endpoint 0.
+ * @details The controller does not take back a buffer of endpoint zero
+ *          that has been made available to it, either on a SETUP packet
+ *          or on a bus reset: a reply that the host has not collected, or
+ *          a reception still waiting for its packet, would be used in the
+ *          data or status stage of the next control transfer. Such
+ *          buffers are revoked here, the callers discard the completions
+ *          of endpoint zero.
  * @note    The buffer controls can be modified safely only after the
  *          controller has acknowledged the abort of the endpoint, as in
  *          @p usb_lld_disable_endpoints(). The abort is not used on
@@ -277,7 +277,7 @@ static uint16_t usb_buffer_next_offset(hal_usb_driver_c *usbp, uint16_t size,
  *          upper layer starts the next transfer, one that the controller
  *          raises anyway is discarded by @p usb_serve_endpoint().
  */
-static void reset_ep0(hal_usb_driver_c *usbp) {
+static void usb_revoke_ep0_buffers(void) {
   const uint32_t available = USB_BUFFER_BUFFER0_AVAILABLE |
                              USB_BUFFER_BUFFER1_AVAILABLE;
 
@@ -302,7 +302,6 @@ static void reset_ep0(hal_usb_driver_c *usbp) {
 #endif
     BUF_CTRL(0).IN  = 0U;
     BUF_CTRL(0).OUT = 0U;
-    USB->CLR.BUFSTATUS = USB_BUFF_STATUS_EP0_IN | USB_BUFF_STATUS_EP0_OUT;
 #if defined(RP2350)
     /* The abort requests are released before the done flags are
        acknowledged, as in usb_lld_disable_endpoints().*/
@@ -310,12 +309,27 @@ static void reset_ep0(hal_usb_driver_c *usbp) {
     USB->CLR.ABORTDONE = USB_EP_ABORT_EP0_IN | USB_EP_ABORT_EP0_OUT;
 #endif
   }
-  else {
-    /* A buffer used up after the SETUP packet was received, before this
-       handler ran, has gone into the new transfer: its completion is not
-       one the upper layer expects.*/
-    USB->CLR.BUFSTATUS = USB_BUFF_STATUS_EP0_IN | USB_BUFF_STATUS_EP0_OUT;
-  }
+}
+
+/**
+ * @brief   Reset endpoint 0 on a SETUP packet.
+ * @details A SETUP packet starts a new control transfer and ends the one
+ *          in progress, if any. The controller clears the stall of
+ *          endpoint zero by itself, the buffers of the superseded
+ *          transfer are revoked here.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ */
+static void reset_ep0(hal_usb_driver_c *usbp) {
+
+  usb_revoke_ep0_buffers();
+
+  /* A completion of endpoint zero raised after usb_lld_serve_interrupt()
+     sampled INTS, and BUFF_STATUS when INTS showed it, by a token
+     answered from a buffer of the superseded transfer, is discarded
+     here. One already pending then has been served before this SETUP
+     packet, BUFF_STATUS is handled before SETUP_REQ.*/
+  USB->CLR.BUFSTATUS = USB_BUFF_STATUS_EP0_IN | USB_BUFF_STATUS_EP0_OUT;
 
   usbp->epd[0].out.next_pid = 1U;
   usbp->epd[0].in.next_pid = 1U;
@@ -824,9 +838,17 @@ const hal_usb_config_t *usb_lld_selcfg(hal_usb_driver_c *usbp,
 void usb_lld_reset(hal_usb_driver_c *usbp) {
     int ep;
 
-    /* EP0 initialization.*/
+    /* EP0 initialization. The buffers of the control transfer interrupted
+       by the bus reset are revoked: left available, a stale reply would
+       be sent to an IN token, or a stale reception would take the OUT
+       data, of the first control transfer on the new bus, which can reach
+       the controller before its SETUP is served. The controller keeps the
+       device address across a bus reset, so the buffers are revoked
+       before the address is set back to zero: until then the device does
+       not answer the default address.*/
     usbp->epc[0] = &ep0config;
     usb_lld_init_endpoint(usbp, 0U);
+    usb_revoke_ep0_buffers();
 
     /* Reset device address. */
     USB->DEVADDRCTRL = 0U;
