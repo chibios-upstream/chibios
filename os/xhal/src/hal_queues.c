@@ -420,7 +420,11 @@ size_t iqReadI(input_queue_t *iqp, uint8_t *bp, size_t n) {
  *          specified amount is returned without waiting. If the queue is
  *          empty then the calling thread is suspended until at least one byte
  *          arrives or the queue is reset or the timeout expires, then a chunk
- *          up to the specified amount is returned.
+ *          up to the specified amount is returned. If the data is taken
+ *          again by another reader before the transfer, the thread suspends
+ *          again for what is left of the timeout; the function returns zero
+ *          only if the timeout expires or the queue is reset before a
+ *          transfer can be made.
  * @note    The function is not atomic, if you need atomicity it is suggested
  *          to use a semaphore or a mutex for mutual exclusion.
  * @note    The callback is invoked after removing a chunk from the queue.
@@ -441,18 +445,36 @@ size_t iqReadI(input_queue_t *iqp, uint8_t *bp, size_t n) {
 size_t iqReadTimeout(input_queue_t *iqp, uint8_t *bp,
                      size_t n, sysinterval_t timeout) {
   qnotify_t nfy = iqp->q_notify;
+  sysinterval_t remaining = timeout;
+  systime_t start;
   size_t done;
 
   chDbgCheck(n > 0U);
 
   chSysLock();
 
+  start = chVTGetSystemTimeX();
   done = qReadI(&iqp->q_queue, bp, n);
-  if (done == (size_t)0) {
-    msg_t msg = chThdEnqueueTimeoutS(&iqp->q_waiting, timeout);
+  /* The data can be taken again by another reader before this thread runs
+     after a wakeup, so the read is retried until it succeeds or the
+     operation is aborted by a timeout or a reset.*/
+  while (done == (size_t)0) {
+    msg_t msg = chThdEnqueueTimeoutS(&iqp->q_waiting, remaining);
 
-    if (msg == MSG_OK) {
-      done = qReadI(&iqp->q_queue, bp, n);
+    if (msg < MSG_OK) {
+      break;
+    }
+    done = qReadI(&iqp->q_queue, bp, n);
+
+    /* A retry waits only for the part of the timeout that is left, so the
+       whole operation never waits longer than the specified timeout.*/
+    if ((done == (size_t)0) && (timeout != TIME_INFINITE)) {
+      sysinterval_t elapsed = chVTTimeElapsedSinceX(start);
+
+      if (elapsed >= timeout) {
+        break;
+      }
+      remaining = timeout - elapsed;
     }
   }
 
