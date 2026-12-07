@@ -263,8 +263,13 @@ static uint16_t usb_buffer_next_offset(USBDriver *usbp, uint16_t size, bool is_d
  *          RP2040B1: there the buffer controls are cleared without the
  *          acknowledge.
  * @note    No completion is expected on endpoint zero from here until the
- *          upper layer starts the next transfer, one that the controller
- *          raises anyway is discarded by @p usb_serve_endpoint().
+ *          upper layer starts the next transfer: the callers clear the
+ *          armed flags of endpoint zero, @p reset_ep0() directly and
+ *          @p usb_lld_reset() through @p usb_lld_init_endpoint(). One
+ *          that the controller raises anyway, for a transaction that
+ *          outlived the revocation, is discarded by
+ *          @p usb_serve_endpoint() if no transfer has been started again
+ *          in its direction by then.
  */
 static void usb_revoke_ep0_buffers(void) {
   const uint32_t available = USB_BUFFER_BUFFER0_AVAILABLE |
@@ -541,11 +546,15 @@ static void usb_serve_endpoint(USBDriver *usbp, usbep_t ep, bool is_in) {
 
   /* A completion is served only for a transfer that the upper layer has
      started and that has not been completed or revoked since. Any other
-     one is discarded: it comes from a buffer left available across a bus
-     reset, or from a transaction that the controller completed after the
-     buffer was taken back without its acknowledge, see reset_ep0(). The
-     upper layer does not expect it, on endpoint zero it would be served
-     against the state of another transfer.*/
+     one is discarded: the upper layer does not expect it, on endpoint
+     zero it would be served against the state of another transfer. One
+     can be raised by a transaction that the controller completed after
+     its buffer was taken back without the acknowledge, on RP2040 or on
+     RP2350 past the bound of the wait, see usb_revoke_ep0_buffers(). It
+     is discarded only while no transfer has been started again in its
+     direction: a late completion in a direction that the upper layer has
+     already restarted cannot be told apart from the completion of the
+     new transfer and is served as one.*/
   if (is_in) {
     /* IN endpoint */
     iesp = usbp->epc[ep]->in_state;
