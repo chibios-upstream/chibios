@@ -204,8 +204,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # Compile and link only, both HAL trees for both devices. The .uf2
-          # images are not built because picotool is not installed.
+          # Compile and link only: the classic HAL demo of each device and
+          # the XHAL multi demo for both devices. The .uf2 images are not
+          # built because picotool is not installed.
           for d in RT-RP2040-PICO RT-RP2350-PICO2; do
             make -C "demos/RP/$d" all
             make -C "demos/RP/$d" clean
