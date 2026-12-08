@@ -191,7 +191,8 @@ const TRNGConfig *trng_lld_selcfg(TRNGDriver *trngp, unsigned cfgnum) {
  *          low level implementation.
  *
  * @param[in,out] trngp         Pointer to the TRNG driver instance.
- * @param[in]     size          Size of output buffer.
+ * @param[in]     size          Size of output buffer, zero is allowed and
+ *                              generates nothing.
  * @param[out]    out           Output buffer.
  * @return                      The operation status.
  *
@@ -199,9 +200,9 @@ const TRNGConfig *trng_lld_selcfg(TRNGDriver *trngp, unsigned cfgnum) {
  */
 msg_t trng_lld_generate(TRNGDriver *trngp, size_t size, uint8_t *out) {
 
-  chDbgCheck((trngp != NULL) && (size > 0U) && (out != NULL));
+  chDbgCheck((trngp != NULL) && (out != NULL));
 
-  while (true) {
+  while (size > 0U) {
     uint32_t r, tmo;
     size_t i;
 
@@ -224,15 +225,14 @@ msg_t trng_lld_generate(TRNGDriver *trngp, size_t size, uint8_t *out) {
 
     r = trngp->rng->DR;
 
-    for (i = 0U; i < sizeof (uint32_t); i++) {
+    for (i = 0U; (i < sizeof (uint32_t)) && (size > 0U); i++) {
       *out++ = (uint8_t)r;
       r >>= 8;
       size--;
-      if (size == 0U) {
-        return HAL_RET_SUCCESS;
-      }
     }
   }
+
+  return HAL_RET_SUCCESS;
 }
 
 #endif /* HAL_USE_TRNG */

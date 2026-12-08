@@ -47,7 +47,7 @@
  *          Pool, reference and descriptor protection remain independent.
  */
 #if !defined(VFS_CFG_USE_MUTUAL_EXCLUSION) || defined(__DOXYGEN__)
-#define VFS_CFG_USE_MUTUAL_EXCLUSION        FALSE
+#define VFS_CFG_USE_MUTUAL_EXCLUSION        TRUE
 #endif
 
 /**

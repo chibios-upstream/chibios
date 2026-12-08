@@ -305,8 +305,8 @@ cryerror_t cryDecryptAESX(CRYDriver *cryp,
  * @retval CRY_ERR_INV_KEY_TYPE the selected key is invalid for this operation.
  * @retval CRY_ERR_INV_KEY_ID   if the specified key identifier is invalid
  *                              or refers to an empty key slot.
- * @retval CRY_ERR_OP_FAILURE   if the operation failed, implementation
- *                              dependent.
+ * @retval CRY_ERR_OP_FAILURE   if @p size is not a multiple of 16 or the
+ *                              operation failed, implementation dependent.
  *
  * @api
  */
@@ -316,10 +316,14 @@ cryerror_t cryEncryptAES_ECB(CRYDriver *cryp,
                              const uint8_t *in,
                              uint8_t *out) {
 
-  osalDbgCheck((cryp != NULL) && (in != NULL) && (out != NULL) &&
-               ((size & (size_t)15) == (size_t)0));
+  osalDbgCheck((cryp != NULL) && (in != NULL) && (out != NULL));
 
   osalDbgAssert(cryp->state == CRY_READY, "not ready");
+
+  /* Only whole blocks can be processed.*/
+  if ((size & (size_t)15) != (size_t)0) {
+    return CRY_ERR_OP_FAILURE;
+  }
 
 #if CRY_LLD_SUPPORTS_AES_ECB == TRUE
   return cry_lld_encrypt_AES_ECB(cryp, key_id, size, in, out);
@@ -358,8 +362,8 @@ cryerror_t cryEncryptAES_ECB(CRYDriver *cryp,
  * @retval CRY_ERR_INV_KEY_TYPE the selected key is invalid for this operation.
  * @retval CRY_ERR_INV_KEY_ID   if the specified key identifier is invalid
  *                              or refers to an empty key slot.
- * @retval CRY_ERR_OP_FAILURE   if the operation failed, implementation
- *                              dependent.
+ * @retval CRY_ERR_OP_FAILURE   if @p size is not a multiple of 16 or the
+ *                              operation failed, implementation dependent.
  *
  * @api
  */
@@ -369,10 +373,14 @@ cryerror_t cryDecryptAES_ECB(CRYDriver *cryp,
                              const uint8_t *in,
                              uint8_t *out) {
 
-  osalDbgCheck((cryp != NULL) && (in != NULL) && (out != NULL) &&
-               ((size & (size_t)15) == (size_t)0));
+  osalDbgCheck((cryp != NULL) && (in != NULL) && (out != NULL));
 
   osalDbgAssert(cryp->state == CRY_READY, "not ready");
+
+  /* Only whole blocks can be processed.*/
+  if ((size & (size_t)15) != (size_t)0) {
+    return CRY_ERR_OP_FAILURE;
+  }
 
 #if CRY_LLD_SUPPORTS_AES_ECB == TRUE
   return cry_lld_decrypt_AES_ECB(cryp, key_id, size, in, out);
@@ -411,8 +419,8 @@ cryerror_t cryDecryptAES_ECB(CRYDriver *cryp,
  * @retval CRY_ERR_INV_KEY_TYPE the selected key is invalid for this operation.
  * @retval CRY_ERR_INV_KEY_ID   if the specified key identifier is invalid
  *                              or refers to an empty key slot.
- * @retval CRY_ERR_OP_FAILURE   if the operation failed, implementation
- *                              dependent.
+ * @retval CRY_ERR_OP_FAILURE   if @p size is not a multiple of 16 or the
+ *                              operation failed, implementation dependent.
  *
  * @api
  */
@@ -424,9 +432,14 @@ cryerror_t cryEncryptAES_CBC(CRYDriver *cryp,
                              const uint8_t *iv) {
 
   osalDbgCheck((cryp != NULL) && (in != NULL) && (out != NULL) &&
-               (iv != NULL) && ((size & (size_t)15) == (size_t)0));
+               (iv != NULL));
 
   osalDbgAssert(cryp->state == CRY_READY, "not ready");
+
+  /* Only whole blocks can be processed.*/
+  if ((size & (size_t)15) != (size_t)0) {
+    return CRY_ERR_OP_FAILURE;
+  }
 
 #if CRY_LLD_SUPPORTS_AES_CBC == TRUE
   return cry_lld_encrypt_AES_CBC(cryp, key_id, size, in, out, iv);
@@ -466,8 +479,8 @@ cryerror_t cryEncryptAES_CBC(CRYDriver *cryp,
  * @retval CRY_ERR_INV_KEY_TYPE the selected key is invalid for this operation.
  * @retval CRY_ERR_INV_KEY_ID   if the specified key identifier is invalid
  *                              or refers to an empty key slot.
- * @retval CRY_ERR_OP_FAILURE   if the operation failed, implementation
- *                              dependent.
+ * @retval CRY_ERR_OP_FAILURE   if @p size is not a multiple of 16 or the
+ *                              operation failed, implementation dependent.
  *
  * @api
  */
@@ -479,9 +492,14 @@ cryerror_t cryDecryptAES_CBC(CRYDriver *cryp,
                              const uint8_t *iv) {
 
   osalDbgCheck((cryp != NULL) && (in != NULL) && (out != NULL) &&
-               (iv != NULL) && ((size & (size_t)15) == (size_t)0));
+               (iv != NULL));
 
   osalDbgAssert(cryp->state == CRY_READY, "not ready");
+
+  /* Only whole blocks can be processed.*/
+  if ((size & (size_t)15) != (size_t)0) {
+    return CRY_ERR_OP_FAILURE;
+  }
 
 #if CRY_LLD_SUPPORTS_AES_CBC == TRUE
   return cry_lld_decrypt_AES_CBC(cryp, key_id, size, in, out, iv);
@@ -1011,8 +1029,8 @@ cryerror_t cryDecryptDESX(CRYDriver *cryp,
  * @retval CRY_ERR_INV_KEY_TYPE the selected key is invalid for this operation.
  * @retval CRY_ERR_INV_KEY_ID   if the specified key identifier is invalid
  *                              or refers to an empty key slot.
- * @retval CRY_ERR_OP_FAILURE   if the operation failed, implementation
- *                              dependent.
+ * @retval CRY_ERR_OP_FAILURE   if @p size is not a multiple of 8 or the
+ *                              operation failed, implementation dependent.
  *
  * @api
  */
@@ -1022,10 +1040,14 @@ cryerror_t cryEncryptDES_ECB(CRYDriver *cryp,
                               const uint8_t *in,
                               uint8_t *out) {
 
-  osalDbgCheck((cryp != NULL) && (in != NULL) && (out != NULL) &&
-               ((size & (size_t)7) == (size_t)0));
+  osalDbgCheck((cryp != NULL) && (in != NULL) && (out != NULL));
 
   osalDbgAssert(cryp->state == CRY_READY, "not ready");
+
+  /* Only whole blocks can be processed.*/
+  if ((size & (size_t)7) != (size_t)0) {
+    return CRY_ERR_OP_FAILURE;
+  }
 
 #if CRY_LLD_SUPPORTS_DES_ECB == TRUE
   return cry_lld_encrypt_DES_ECB(cryp, key_id, size, in, out);
@@ -1063,8 +1085,8 @@ cryerror_t cryEncryptDES_ECB(CRYDriver *cryp,
  * @retval CRY_ERR_INV_KEY_TYPE the selected key is invalid for this operation.
  * @retval CRY_ERR_INV_KEY_ID   if the specified key identifier is invalid
  *                              or refers to an empty key slot.
- * @retval CRY_ERR_OP_FAILURE   if the operation failed, implementation
- *                              dependent.
+ * @retval CRY_ERR_OP_FAILURE   if @p size is not a multiple of 8 or the
+ *                              operation failed, implementation dependent.
  *
  * @api
  */
@@ -1074,10 +1096,14 @@ cryerror_t cryDecryptDES_ECB(CRYDriver *cryp,
                              const uint8_t *in,
                              uint8_t *out) {
 
-  osalDbgCheck((cryp != NULL) && (in != NULL) && (out != NULL) &&
-               ((size & (size_t)7) == (size_t)0));
+  osalDbgCheck((cryp != NULL) && (in != NULL) && (out != NULL));
 
   osalDbgAssert(cryp->state == CRY_READY, "not ready");
+
+  /* Only whole blocks can be processed.*/
+  if ((size & (size_t)7) != (size_t)0) {
+    return CRY_ERR_OP_FAILURE;
+  }
 
 #if CRY_LLD_SUPPORTS_DES_ECB == TRUE
   return cry_lld_decrypt_DES_ECB(cryp, key_id, size, in, out);
@@ -1116,8 +1142,8 @@ cryerror_t cryDecryptDES_ECB(CRYDriver *cryp,
  * @retval CRY_ERR_INV_KEY_TYPE the selected key is invalid for this operation.
  * @retval CRY_ERR_INV_KEY_ID   if the specified key identifier is invalid
  *                              or refers to an empty key slot.
- * @retval CRY_ERR_OP_FAILURE   if the operation failed, implementation
- *                              dependent.
+ * @retval CRY_ERR_OP_FAILURE   if @p size is not a multiple of 8 or the
+ *                              operation failed, implementation dependent.
  *
  * @api
  */
@@ -1129,9 +1155,14 @@ cryerror_t cryEncryptDES_CBC(CRYDriver *cryp,
                              const uint8_t *iv) {
 
   osalDbgCheck((cryp != NULL) && (in != NULL) && (out != NULL) &&
-               (iv != NULL) && ((size & (size_t)7) == (size_t)0));
+               (iv != NULL));
 
   osalDbgAssert(cryp->state == CRY_READY, "not ready");
+
+  /* Only whole blocks can be processed.*/
+  if ((size & (size_t)7) != (size_t)0) {
+    return CRY_ERR_OP_FAILURE;
+  }
 
 #if CRY_LLD_SUPPORTS_DES_CBC == TRUE
   return cry_lld_encrypt_DES_CBC(cryp, key_id, size, in, out, iv);
@@ -1171,8 +1202,8 @@ cryerror_t cryEncryptDES_CBC(CRYDriver *cryp,
  * @retval CRY_ERR_INV_KEY_TYPE the selected key is invalid for this operation.
  * @retval CRY_ERR_INV_KEY_ID   if the specified key identifier is invalid
  *                              or refers to an empty key slot.
- * @retval CRY_ERR_OP_FAILURE   if the operation failed, implementation
- *                              dependent.
+ * @retval CRY_ERR_OP_FAILURE   if @p size is not a multiple of 8 or the
+ *                              operation failed, implementation dependent.
  *
  * @api
  */
@@ -1184,9 +1215,14 @@ cryerror_t cryDecryptDES_CBC(CRYDriver *cryp,
                              const uint8_t *iv) {
 
   osalDbgCheck((cryp != NULL) && (in != NULL) && (out != NULL) &&
-               (iv != NULL) && ((size & (size_t)7) == (size_t)0));
+               (iv != NULL));
 
   osalDbgAssert(cryp->state == CRY_READY, "not ready");
+
+  /* Only whole blocks can be processed.*/
+  if ((size & (size_t)7) != (size_t)0) {
+    return CRY_ERR_OP_FAILURE;
+  }
 
 #if CRY_LLD_SUPPORTS_DES_CBC == TRUE
   return cry_lld_decrypt_DES_CBC(cryp, key_id, size, in, out, iv);

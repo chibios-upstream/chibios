@@ -86,8 +86,6 @@ static inline void cryp_set_key_encrypt(CRYDriver *cryp, uint32_t algomode) {
   cr &= ~(CRYP_CR_KEYSIZE_Msk | CRYP_CR_ALGOMODE_Msk | CRYP_CR_ALGODIR_Msk);
   cr |= cryp->cryp_ksize | algomode | CRYP_CR_CRYPEN;
   CRYP->CR = cr;
-
-  cryp->cryp_ktype = cryp_key_aes_encrypt;
 }
 
 /**
@@ -109,8 +107,6 @@ static inline void cryp_set_key_decrypt(CRYDriver *cryp, uint32_t algomode) {
   cr &= ~(CRYP_CR_KEYSIZE_Msk | CRYP_CR_ALGOMODE_Msk | CRYP_CR_ALGODIR_Msk);
   cr |= cryp->cryp_ksize | algomode | CRYP_CR_ALGODIR | CRYP_CR_CRYPEN;
   CRYP->CR = cr;
-
-  cryp->cryp_ktype = cryp_key_aes_decrypt;
 }
 
 /**
@@ -452,7 +448,6 @@ void cry_lld_start(CRYDriver *cryp) {
   }
 
   /* Resetting trasient key data.*/
-  cryp->cryp_ktype = cryp_key_none;
   cryp->cryp_ksize = 0U;
   cryp->cryp_k[0]  = 0U;
   cryp->cryp_k[1]  = 0U;
@@ -488,6 +483,19 @@ void cry_lld_stop(CRYDriver *cryp) {
     /* Resetting CRYP.*/
     CRYP->CR    = 0U;
     CRYP->DMACR = 0U;
+
+#if STM32_CRY_USE_CRYP1
+    /* Clearing the key, both in the unit and in the driver.*/
+    CRYP->K0LR = 0U;
+    CRYP->K0RR = 0U;
+    CRYP->K1LR = 0U;
+    CRYP->K1RR = 0U;
+    CRYP->K2LR = 0U;
+    CRYP->K2RR = 0U;
+    CRYP->K3LR = 0U;
+    CRYP->K3RR = 0U;
+    memset((void *)cryp->cryp_k, 0, sizeof (cryp->cryp_k));
+#endif
 
 #if STM32_CRY_ENABLED1
     if (&CRYD1 == cryp) {
@@ -612,9 +620,7 @@ cryerror_t cry_lld_encrypt_AES(CRYDriver *cryp,
   }
 
   /* Setting the stored key.*/
-  if (cryp->cryp_ktype != cryp_key_aes_encrypt) {
-    cryp_set_key_encrypt(cryp, CRYP_CR_ALGOMODE_AES_ECB);
-  }
+  cryp_set_key_encrypt(cryp, CRYP_CR_ALGOMODE_AES_ECB);
 
   /* Pushing the AES block in the FIFO, it is assumed to be empty.*/
   CRYP->DIN = __UNALIGNED_UINT32_READ(&in[0]);
@@ -672,9 +678,7 @@ cryerror_t cry_lld_decrypt_AES(CRYDriver *cryp,
   }
 
   /* Setting the stored key.*/
-  if (cryp->cryp_ktype != cryp_key_aes_decrypt) {
-    cryp_set_key_decrypt(cryp, CRYP_CR_ALGOMODE_AES_ECB);
-  }
+  cryp_set_key_decrypt(cryp, CRYP_CR_ALGOMODE_AES_ECB);
 
   /* Pushing the AES block in the FIFO, it is assumed to be empty.*/
   CRYP->DIN = __UNALIGNED_UINT32_READ(&in[0]);
@@ -735,9 +739,7 @@ cryerror_t cry_lld_encrypt_AES_ECB(CRYDriver *cryp,
   }
 
   /* Setting the stored key.*/
-  if (cryp->cryp_ktype != cryp_key_aes_encrypt) {
-    cryp_set_key_encrypt(cryp, CRYP_CR_ALGOMODE_AES_ECB);
-  }
+  cryp_set_key_encrypt(cryp, CRYP_CR_ALGOMODE_AES_ECB);
 
   return cryp_do_transfer(cryp, size, in, out);
 }
@@ -780,9 +782,7 @@ cryerror_t cry_lld_decrypt_AES_ECB(CRYDriver *cryp,
   }
 
   /* Setting the stored key.*/
-  if (cryp->cryp_ktype != cryp_key_aes_decrypt) {
-    cryp_set_key_decrypt(cryp, CRYP_CR_ALGOMODE_AES_ECB);
-  }
+  cryp_set_key_decrypt(cryp, CRYP_CR_ALGOMODE_AES_ECB);
 
   return cryp_do_transfer(cryp, size, in, out);
 }
@@ -830,9 +830,7 @@ cryerror_t cry_lld_encrypt_AES_CBC(CRYDriver *cryp,
 
   /* Setting the stored key and IV.*/
   cryp_set_iv(cryp, iv);
-  if (cryp->cryp_ktype != cryp_key_aes_encrypt) {
-    cryp_set_key_encrypt(cryp, CRYP_CR_ALGOMODE_AES_CBC);
-  }
+  cryp_set_key_encrypt(cryp, CRYP_CR_ALGOMODE_AES_CBC);
 
   return cryp_do_transfer(cryp, size, in, out);
 }
@@ -878,9 +876,7 @@ cryerror_t cry_lld_decrypt_AES_CBC(CRYDriver *cryp,
 
   /* Setting the stored key and IV.*/
   cryp_set_iv(cryp, iv);
-  if (cryp->cryp_ktype != cryp_key_aes_decrypt) {
-    cryp_set_key_decrypt(cryp, CRYP_CR_ALGOMODE_AES_CBC);
-  }
+  cryp_set_key_decrypt(cryp, CRYP_CR_ALGOMODE_AES_CBC);
 
   return cryp_do_transfer(cryp, size, in, out);
 }

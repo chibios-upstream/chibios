@@ -162,6 +162,7 @@ typedef struct {
 #define USB_SIE_STATUS_SUSPENDED            (1U << 4)
 #define USB_SIE_STATUS_LINE_STATE_Pos       2U
 #define USB_SIE_STATUS_LINE_STATE_Msk       (0x3U << USB_SIE_STATUS_LINE_STATE_Pos)
+#define USB_SIE_STATUS_LINE_STATE_SE0       (0x0U << USB_SIE_STATUS_LINE_STATE_Pos)
 #define USB_SIE_STATUS_VBUS_DETECTED        (1U << 0)
 
 /*===========================================================================*/

@@ -269,14 +269,27 @@ void sb_fastc_vio_spi(sb_class_t *sbp, struct port_extctx *ectxp) {
         msg_t msg;
         uint32_t n = ectxp->r1;
         void *rxbuf = (void *)ectxp->r2;
-        size_t bufsize;
+        size_t bufsize, fsize;
 
         if (n == 0U) {
           ectxp->r0 = CH_RET_EINVAL;
           break;
         }
 
-        bufsize = n * spiGetFrameSizeX(unitp->spip);
+        /* The frame size comes from the configuration, valid only while
+           the driver is ready.*/
+        if (drvGetStateX(unitp->spip) != HAL_DRV_STATE_READY) {
+          ectxp->r0 = (uint32_t)HAL_RET_INV_STATE;
+          break;
+        }
+
+        fsize = spiGetFrameSizeX(unitp->spip);
+        if (n > ((size_t)-1 / fsize)) {
+          ectxp->r0 = CH_RET_EINVAL;
+          break;
+        }
+
+        bufsize = n * fsize;
 
         if (!sb_is_valid_coherent_write_range(sbp, rxbuf, bufsize)) {
           ectxp->r0 = (uint32_t)CH_RET_EFAULT;
@@ -302,14 +315,27 @@ void sb_fastc_vio_spi(sb_class_t *sbp, struct port_extctx *ectxp) {
         msg_t msg;
         uint32_t n = ectxp->r1;
         const void *txbuf = (const void *)ectxp->r2;
-        size_t bufsize;
+        size_t bufsize, fsize;
 
         if (n == 0U) {
           ectxp->r0 = CH_RET_EINVAL;
           break;
         }
 
-        bufsize = n * spiGetFrameSizeX(unitp->spip);
+        /* The frame size comes from the configuration, valid only while
+           the driver is ready.*/
+        if (drvGetStateX(unitp->spip) != HAL_DRV_STATE_READY) {
+          ectxp->r0 = (uint32_t)HAL_RET_INV_STATE;
+          break;
+        }
+
+        fsize = spiGetFrameSizeX(unitp->spip);
+        if (n > ((size_t)-1 / fsize)) {
+          ectxp->r0 = CH_RET_EINVAL;
+          break;
+        }
+
+        bufsize = n * fsize;
 
         if (!sb_is_valid_coherent_read_range(sbp, txbuf, bufsize)) {
           ectxp->r0 = (uint32_t)CH_RET_EFAULT;
@@ -336,14 +362,27 @@ void sb_fastc_vio_spi(sb_class_t *sbp, struct port_extctx *ectxp) {
         size_t n = (size_t)ectxp->r1;
         const void *txbuf = (const void *)ectxp->r2;
         void *rxbuf = (void *)ectxp->r3;
-        size_t bufsize;
+        size_t bufsize, fsize;
 
         if (n == 0U) {
           ectxp->r0 = CH_RET_EINVAL;
           break;
         }
 
-        bufsize = n * spiGetFrameSizeX(unitp->spip);
+        /* The frame size comes from the configuration, valid only while
+           the driver is ready.*/
+        if (drvGetStateX(unitp->spip) != HAL_DRV_STATE_READY) {
+          ectxp->r0 = (uint32_t)HAL_RET_INV_STATE;
+          break;
+        }
+
+        fsize = spiGetFrameSizeX(unitp->spip);
+        if (n > ((size_t)-1 / fsize)) {
+          ectxp->r0 = CH_RET_EINVAL;
+          break;
+        }
+
+        bufsize = n * fsize;
 
         if (!sb_is_valid_coherent_write_range(sbp, rxbuf, bufsize)) {
           ectxp->r0 = (uint32_t)CH_RET_EFAULT;

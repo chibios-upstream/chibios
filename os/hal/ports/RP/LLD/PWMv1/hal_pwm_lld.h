@@ -267,6 +267,11 @@
 #error "PWM11 not present in the selected device"
 #endif
 
+/* IRQ priority checks.*/
+#if !OSAL_IRQ_IS_VALID_PRIORITY(RP_PWM_IRQ_WRAP_NUMBER_PRIORITY)
+#error "Invalid IRQ priority assigned to RP_PWM_IRQ_WRAP_NUMBER_PRIORITY"
+#endif
+
 /*===========================================================================*/
 /* Driver data structures and types.                                         */
 /*===========================================================================*/
