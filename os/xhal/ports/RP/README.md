@@ -17,7 +17,7 @@ intentional divergence in this table.
 |---|---|---|
 | `rp_bootrom.c/.h` | `0db31951d5` | debug macros converted |
 | `LLD/GPIOv1` (PAL) | `0db31951d5` | event macros align with XHAL `hal_pal.h` |
-| `LLD/TIMERv1` (ST) | `0db31951d5` | `CH_CFG_ST_TIMEDELTA` replaces the OSAL ST mode selection |
+| `LLD/TIMERv1` (ST) | `0db31951d5` | `CH_CFG_ST_TIMEDELTA` replaces the OSAL ST mode selection; the classic counterpart is now `LLD/SYSTICKv1` |
 | `RP2040/`, `RP2350/` family files | `0db31951d5` | UART shared-vector includes deferred to the SIO stage |
 
 Intentional divergences from the classic tree:
