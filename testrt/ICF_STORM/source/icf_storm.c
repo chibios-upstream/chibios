@@ -459,7 +459,7 @@ void icf_storm_execute(const icf_storm_config_t *cfg) {
 #ifdef PORT_CORE_VARIANT_NAME
   chprintf(cfg->out, "*** Core Variant: %s\r\n", PORT_CORE_VARIANT_NAME);
 #endif
-  chprintf(cfg->out, "*** System Clock: %d\r\n", cfg->sysclk);
+  chprintf(cfg->out, "*** System Clock: %u\r\n", (unsigned)cfg->sysclk);
 #ifdef PORT_INFO
   chprintf(cfg->out, "*** Port Info:    %s\r\n", PORT_INFO);
 #endif
