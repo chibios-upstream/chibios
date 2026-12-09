@@ -131,8 +131,9 @@
  * @brief   Uses the WCH compiler interrupt attribute for fast handlers.
  * @details The attribute makes the compiler emit a handler without register
  *          saving and ending in MRET, relying on hardware stacking. It only
- *          exists in the WCH GCC. When @p FALSE an equivalent stub is used,
- *          which works with any GCC.
+ *          exists in the WCH GCC, any other compiler stops with an error when
+ *          this is @p TRUE. When @p FALSE an equivalent stub is used, which
+ *          works with any GCC.
  */
 #if !defined(RISCV_QINGKE_USE_WCH_INTERRUPT_ATTRIBUTE) || defined(__DOXYGEN__)
 #define RISCV_QINGKE_USE_WCH_INTERRUPT_ATTRIBUTE FALSE
@@ -478,8 +479,9 @@ struct port_context {
  *          found. The stack it uses is that of whatever it preempted, see
  *          @p PORT_INT_REQUIRED_STACK.
  * @note    @p RISCV_QINGKE_USE_WCH_INTERRUPT_ATTRIBUTE requires the WCH
- *          compiler: other compilers ignore the attribute with a warning
- *          and generate a handler that cannot work.
+ *          compiler. Other compilers would only warn about the attribute and
+ *          generate a handler that cannot work, so the macro declares the
+ *          handler once with that warning turned into an error.
  */
 #if (RISCV_QINGKE_SIMPLIFIED_PRIORITY == TRUE) || defined(__DOXYGEN__)
 #ifdef __cplusplus
@@ -491,13 +493,23 @@ struct port_context {
 
 #elif RISCV_QINGKE_USE_WCH_INTERRUPT_ATTRIBUTE == TRUE
 /* Hardware stacking saves the caller-saved registers, the compiler emits no
-   register saving and returns with MRET.*/
+   register saving and returns with MRET. The first declaration makes any
+   compiler that does not know the attribute stop with an error.*/
 #ifdef __cplusplus
   #define PORT_FAST_IRQ_HANDLER(id)                                         \
+    _Pragma("GCC diagnostic push")                                          \
+    _Pragma("GCC diagnostic error \"-Wattributes\"")                        \
+    extern "C" __attribute__((interrupt("WCH-Interrupt-fast")))             \
+    void id(void);                                                          \
+    _Pragma("GCC diagnostic pop")                                           \
     extern "C" __attribute__((interrupt("WCH-Interrupt-fast"))) void id(void)
 
 #else
   #define PORT_FAST_IRQ_HANDLER(id)                                         \
+    _Pragma("GCC diagnostic push")                                          \
+    _Pragma("GCC diagnostic error \"-Wattributes\"")                        \
+    __attribute__((interrupt("WCH-Interrupt-fast"))) void id(void);         \
+    _Pragma("GCC diagnostic pop")                                           \
     __attribute__((interrupt("WCH-Interrupt-fast"))) void id(void)
 #endif
 
