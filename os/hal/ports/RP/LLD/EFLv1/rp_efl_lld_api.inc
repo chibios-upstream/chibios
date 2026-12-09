@@ -4,8 +4,15 @@
  *          other cores, park threads, or perform any other preparation
  *          required before flash becomes temporarily unavailable through XIP.
  * @note    This hook is called in thread context while XIP is still enabled.
+ *
+ * @return              The XIP-off permission.
+ * @retval true         if flash can be taken out of XIP.
+ * @retval false        if the preparation failed, for example because the
+ *                      other core could not be parked. The flash operation
+ *                      then fails with @p FLASH_ERROR_HW_FAILURE without
+ *                      leaving XIP and @p rpEflAfterXipOn() is not called.
  */
-void rpEflBeforeXipOff(void);
+bool rpEflBeforeXipOff(void);
 
 /**
  * @brief   Hook invoked immediately after the RP EFL driver restores XIP.
