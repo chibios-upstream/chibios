@@ -102,6 +102,14 @@
  * @note    The core does not wake up from @p wfi while the @p MIE bit of
  *          @p mstatus is clear, the idle loop executes the instruction
  *          with interrupts enabled.
+ * @note    Measured on a CH32V205: a timer-paced DMA channel keeps
+ *          transferring while the core sleeps and the SysTick keeps
+ *          counting, with the SLEEP bit of the debug configuration
+ *          register clear or set, and the USBHS device controller keeps
+ *          a high speed interrupt endpoint at its full rate with this
+ *          option enabled. The reference manual gives the peripherals as
+ *          running in sleep mode (2.3) but also HCLK as off in it unless
+ *          that bit is set (28.2.1), the latter was not observed.
  */
 #if !defined(RISCV_ENABLE_WFI_IDLE)
 #define RISCV_ENABLE_WFI_IDLE           FALSE

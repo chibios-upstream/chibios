@@ -52,6 +52,10 @@
  * @brief   Value written in the core configuration CSR.
  * @note    The instruction prefetch is enabled, without it the core runs
  *          about three times slower.
+ * @note    Code that masks the interrupts through the CSR 0x800, like the
+ *          vendor's @p __disable_irq(), needs @p CORECFGR_IE_REMAP_EN in
+ *          this value too: the CH32V205 reference manual (9.5.4.4) gives
+ *          that CSR as read only without it.
  */
 #if !defined(CRT0_CORECFGR_INIT) || defined(__DOXYGEN__)
 #define CRT0_CORECFGR_INIT                  CORECFGR_FETCH_MODE1

@@ -51,7 +51,8 @@
  *
  * IMPORTANT: The core resets to address zero, where the table is placed,
  * so the entry zero is a 4-byte J instruction to the startup code (norvc
- * forces no compression). The mtvec base must be aligned to 1024 bytes.
+ * forces no compression). On the QingKe V3 cores the mtvec base must be
+ * aligned to 1024 bytes.
  */
                 .option push
                 .option norelax

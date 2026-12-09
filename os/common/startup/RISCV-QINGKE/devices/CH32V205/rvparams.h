@@ -74,6 +74,9 @@
 
 /**
  * @brief   QingKe custom CSR addresses.
+ * @note    The reference manual (9.5.4.4) gives @p GINTENR as writable only
+ *          when @p CORECFGR_IE_REMAP_EN is set, and as a read only copy of
+ *          @p mstatus otherwise.
  */
 #define CSR_GINTENR                 0x800   /* Mirror of MIE and MPIE       */
 #define CSR_INTSYSCR                0x804   /* Interrupt system control     */
@@ -92,6 +95,7 @@
  * @brief   CORECFGR bit definitions.
  */
 #define CORECFGR_FETCH_MODE1        (1U << 0)   /* Instruction prefetch     */
+#define CORECFGR_IE_REMAP_EN        (1U << 5)   /* GINTENR writable         */
 
 /* Standard RISC-V CSR addresses, MSTATUS/MIE/MCAUSE bit definitions are
    provided by riscv_csr.h (included above).*/
