@@ -34,7 +34,6 @@
 
 /*
  * HAL driver system settings.
- * 8MHz crystal, PLL x18, 144MHz system clock, 72MHz peripheral buses.
  */
 #define CH32_NO_INIT                        FALSE
 #define CH32_HSE_ENABLED                    TRUE
@@ -52,6 +51,12 @@
  */
 #define CH32_IRQ_USART1_PRIORITY            3
 #define CH32_IRQ_USART2_PRIORITY            3
+#define CH32_IRQ_USART3_PRIORITY            3
+#define CH32_IRQ_USART4_PRIORITY            3
+#define CH32_IRQ_USART5_PRIORITY            3
+#define CH32_IRQ_USART6_PRIORITY            3
+#define CH32_IRQ_USART7_PRIORITY            3
+#define CH32_IRQ_USART8_PRIORITY            3
 
 /*
  * ST driver system settings.
