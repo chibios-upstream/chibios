@@ -61,7 +61,7 @@ endif
 
 PROJECT = ch
 
-MCU = rv32imc
+MCU = rv32imc_zba_zbb_zbc_zbs
 
 CHIBIOS  := ../../..
 CONFDIR  := ./cfg

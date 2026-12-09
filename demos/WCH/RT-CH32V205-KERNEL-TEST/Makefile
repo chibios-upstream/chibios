@@ -85,8 +85,9 @@ endif
 PROJECT = ch
 
 # Target settings.
-# Built as RV32IMC, the QingKe V3B has no atomic instructions.
-MCU  = rv32imc
+# The QingKe V3B is RV32IMC with the Zba, Zbb, Zbc and Zbs bit manipulation
+# extensions, there are no atomic instructions.
+MCU  = rv32imc_zba_zbb_zbc_zbs
 
 # Imported source files and paths.
 CHIBIOS  := ../../..
