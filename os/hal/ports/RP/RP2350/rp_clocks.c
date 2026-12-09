@@ -43,6 +43,22 @@
 #define RAMFUNC __attribute__((noinline, section(".ramtext")))
 #endif
 
+#if (RP_QMI_CLKDIV > 0U) || defined(__DOXYGEN__)
+/**
+ * @brief   Boot flash RXDELAY while a slow clock still drives clk_sys.
+ * @note    RXDELAY counts half system clocks from the SCK rising edge and
+ *          the next falling edge follows CLKDIV half system clocks after
+ *          it. At the ring oscillator or crystal frequency the board's
+ *          round trip is negligible, so an RXDELAY above CLKDIV would
+ *          sample the next bit.
+ */
+#if (RP_QMI_RXDELAY > RP_QMI_CLKDIV) || defined(__DOXYGEN__)
+#define RP_QMI_RXDELAY_EARLY            RP_QMI_CLKDIV
+#else
+#define RP_QMI_RXDELAY_EARLY            RP_QMI_RXDELAY
+#endif
+#endif
+
 #if (RP_QMI_USE_CONTINUOUS_READ == TRUE) || defined(__DOXYGEN__)
 /**
  * @brief   Uncached, non-allocating, untranslated alias of the XIP window.
@@ -85,7 +101,7 @@ const halclkcfg_t hal_clkcfg_default = {
   .pll_sys_postdiv1 = RP_PLL_SYS_POSTDIV1,
   .pll_sys_postdiv2 = RP_PLL_SYS_POSTDIV2,
   .qmi_clkdiv       = 0U,
-  .vreg_mv          = 0U
+  .vreg_mv          = RP_VREG_MV
 };
 
 /**
@@ -196,6 +212,66 @@ static void rp_tick_start(uint32_t index, uint32_t cycles) {
   TICKS->TICK[index].CYCLES = cycles;
   TICKS->TICK[index].CTRL = TICKS_CTRL_ENABLE;
 }
+
+#if ((RP_CLOCK_DYNAMIC == TRUE) && (RP_ALLOW_OVERCLOCK == TRUE)) ||         \
+    (RP_VREG_MV > 0U) || defined(__DOXYGEN__)
+/**
+ * @brief   Programs the core voltage regulator.
+ * @details Millivolts are mapped onto the VSEL encoding (1100 mV is
+ *          VSEL 0x0B, 50 mV per step); voltages above 1300 mV would
+ *          require the POWMAN voltage-limit unlock and are rejected by
+ *          validation. Software control through VREG requires the
+ *          regulator control interface to be unlocked first
+ *          (VREG_CTRL.UNLOCK); software cannot relock it, so repeating
+ *          the unlock on every call is harmless. Every POWMAN write
+ *          carries the password.
+ * @note    Also called by @p rp_clock_init() before DATA/BSS
+ *          initialization, it uses no static state.
+ *
+ * @param[in] mv        target voltage, 1100..1300 in steps of 50
+ * @return              @p true on regulator update timeout.
+ */
+static bool rp_clock_set_vreg(uint32_t mv) {
+  uint32_t vsel = 0x0BU + ((mv - 1100U) / 50U);
+  uint32_t vreg, start;
+
+  /* Unlocking the regulator control interface before writing VREG, the
+     SET alias leaves the other VREG_CTRL fields untouched. */
+  POWMAN->SET.VREG_CTRL = POWMAN_PASSWORD | POWMAN_VREG_CTRL_UNLOCK;
+
+  vreg = (POWMAN->VREG & 0xFFFFU & ~POWMAN_VREG_VSEL_Msk) |
+         POWMAN_VREG_VSEL(vsel);
+  POWMAN->VREG = POWMAN_PASSWORD | vreg;
+  start = TIMER0->TIMERAWL;
+  while ((POWMAN->VREG & POWMAN_VREG_UPDATE_IN_PROGRESS) != 0U) {
+    if ((uint32_t)(TIMER0->TIMERAWL - start) > 1000U) {
+      return true;
+    }
+  }
+  return false;
+}
+#endif
+
+#if (RP_QMI_CLKDIV > 0U) || defined(__DOXYGEN__)
+/**
+ * @brief   Programs the boot flash clock divider and read sample delay.
+ * @details Runs from flash, @p rp_clock_init() is called before the RAM
+ *          functions are copied. Only used while clk_sys runs from a slow
+ *          clock, where any read in flight is within timing with either
+ *          setting, or to change RXDELAY alone. Reading the register back
+ *          completes the write before the next step.
+ *
+ * @param[in] clkdiv    CLKDIV value, 1..255
+ * @param[in] rxdelay   RXDELAY value, 0..7
+ */
+static void rp_qmi_set_boot_timing(uint32_t clkdiv, uint32_t rxdelay) {
+
+  QMI->M0_TIMING = (QMI->M0_TIMING &
+                    ~(QMI_TIMING_CLKDIV_Msk | QMI_TIMING_RXDELAY_Msk)) |
+                   QMI_TIMING_CLKDIV(clkdiv) | QMI_TIMING_RXDELAY(rxdelay);
+  (void)QMI->M0_TIMING;
+}
+#endif /* RP_QMI_CLKDIV > 0U */
 
 #if (RP_QMI_MIN_DESELECT_NS > 0U) || defined(__DOXYGEN__)
 /**
@@ -354,6 +430,20 @@ void rp_clock_init(void) {
     /* Wait for clk_ref to switch to ROSC */
   }
 
+#if RP_VREG_MV > 0U
+  /* Core voltage for the PLL_SYS frequency, set while clk_sys still runs
+     from the ring oscillator. */
+  if (rp_clock_set_vreg(RP_VREG_MV)) {
+    halSftFail("VREG update timeout");
+  }
+#endif
+
+#if RP_QMI_CLKDIV > 0U
+  /* Boot flash timing for the PLL_SYS frequency, RXDELAY capped while
+     clk_sys is slow. */
+  rp_qmi_set_boot_timing(RP_QMI_CLKDIV, RP_QMI_RXDELAY_EARLY);
+#endif
+
   /* Initialize PLL_SYS: 12 MHz * 125 / 5 / 2 = 150 MHz. */
   rp_pll_init(PLL_SYS, RP_PLL_SYS_REFDIV, RP_PLL_SYS_VCO_FREQ,
               RP_PLL_SYS_POSTDIV1, RP_PLL_SYS_POSTDIV2);
@@ -386,6 +476,12 @@ void rp_clock_init(void) {
   while ((CLOCKS->CLK[RP_CLK_SYS].SELECTED & 2U) == 0U) {
     /* Wait for switch to aux */
   }
+
+#if (RP_QMI_CLKDIV > 0U) && (RP_QMI_RXDELAY > RP_QMI_CLKDIV)
+  /* PLL_SYS drives clk_sys now, the board's RXDELAY replaces the capped
+     one. */
+  rp_qmi_set_boot_timing(RP_QMI_CLKDIV, RP_QMI_RXDELAY);
+#endif
 
   /* CLK_USB = PLL_USB = 48 MHz */
   CLOCKS->XOR.CLK[RP_CLK_USB].CTRL =
@@ -570,40 +666,6 @@ static bool rp_clock_config_valid(const halclkcfg_t *ccp) {
 }
 
 #if RP_ALLOW_OVERCLOCK == TRUE
-/**
- * @brief   Programs the core voltage regulator.
- * @details Millivolts are mapped onto the VSEL encoding (1100 mV is
- *          VSEL 0x0B, 50 mV per step); voltages above 1300 mV would
- *          require the POWMAN voltage-limit unlock and are rejected by
- *          validation. Software control through VREG requires the
- *          regulator control interface to be unlocked first
- *          (VREG_CTRL.UNLOCK); software cannot relock it, so repeating
- *          the unlock on every call is harmless. Every POWMAN write
- *          carries the password.
- *
- * @param[in] mv        target voltage, 1100..1300 in steps of 50
- * @return              @p true on regulator update timeout.
- */
-static bool rp_clock_set_vreg(uint32_t mv) {
-  uint32_t vsel = 0x0BU + ((mv - 1100U) / 50U);
-  uint32_t vreg, start;
-
-  /* Unlocking the regulator control interface before writing VREG, the
-     SET alias leaves the other VREG_CTRL fields untouched. */
-  POWMAN->SET.VREG_CTRL = POWMAN_PASSWORD | POWMAN_VREG_CTRL_UNLOCK;
-
-  vreg = (POWMAN->VREG & 0xFFFFU & ~POWMAN_VREG_VSEL_Msk) |
-         POWMAN_VREG_VSEL(vsel);
-  POWMAN->VREG = POWMAN_PASSWORD | vreg;
-  start = TIMER0->TIMERAWL;
-  while ((POWMAN->VREG & POWMAN_VREG_UPDATE_IN_PROGRESS) != 0U) {
-    if ((uint32_t)(TIMER0->TIMERAWL - start) > 1000U) {
-      return true;
-    }
-  }
-  return false;
-}
-
 /**
  * @brief   Returns the currently programmed regulator voltage in mV.
  */
