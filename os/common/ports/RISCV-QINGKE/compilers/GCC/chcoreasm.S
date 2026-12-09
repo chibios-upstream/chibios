@@ -146,8 +146,10 @@ __port_thread_start:
  * handler is a plain C function looked up, by interrupt number, in the
  * software table _irq_vectors. Handlers run on the interrupt stack, whose
  * top is kept in MSCRATCH while a thread is running.
- * Compact mode: interrupts nesting is off, interrupts stay disabled until
- * the final MRET, there is exactly one interrupt level.
+ * Compact mode: interrupts nesting is off, a handler cannot be preempted
+ * by another maskable interrupt, there is exactly one interrupt level. The
+ * QingKe V4 keeps MIE set in a handler, the PFIC does the masking, so MIE
+ * is not a reliable indication of it.
  * Advanced mode: interrupts nesting is on. The interrupts dispatched here
  * are those of the kernel class, which do not preempt each other. Those of
  * the fast class must reach their handlers through the VTF channels, never
@@ -194,8 +196,8 @@ __port_irq_entry:
                 lw      t1, 0(t1)
                 jalr    t1
 
-                /* Interrupts are still disabled, the scheduler state cannot
-                   change between this test and the final MRET */
+                /* No other interrupt can be taken, the scheduler state
+                   cannot change between this test and the final MRET */
                 call    chSchIsPreemptionRequired
 
                 /* Back to the thread stack, MSCRATCH holds the interrupt
@@ -208,7 +210,13 @@ __port_irq_entry:
                 .globl  __port_exit_from_isr
                 .type   __port_exit_from_isr, @function
 __port_exit_from_isr:
+                /* MIE is restored by the MRET from MPIE. The QingKe V4
+                   saves MSTATUS with MIE set: written back as it is, it
+                   would open interrupts here on the return from
+                   __port_switch_from_isr, in thread mode, and an interrupt
+                   taken before the MRET would overwrite MEPC */
                 lw      t0, PORT_EXTCTX_MSTATUS_OFFSET(sp)
+                andi    t0, t0, ~MSTATUS_MIE
                 csrw    mstatus, t0
                 lw      t0, PORT_EXTCTX_MEPC_OFFSET(sp)
                 csrw    mepc, t0

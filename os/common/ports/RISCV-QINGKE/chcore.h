@@ -701,10 +701,10 @@ static inline void port_unlock(void) {
 /**
  * @brief   Returns a word representing a critical section status.
  * @details Compact mode: in thread context the status is the @p mstatus
- *          register. Handlers run with interrupts globally disabled whether
- *          or not they hold the kernel lock, there the lock state is the
- *          one tracked by @p port_lock_from_isr() and it is reported in the
- *          MIE position.<br>
+ *          register. Handlers cannot be preempted whether or not they hold
+ *          the kernel lock, there the lock state is the one tracked by
+ *          @p port_lock_from_isr() and it is reported in the MIE
+ *          position.<br>
  *          Advanced mode: in thread context the status is the PFIC
  *          threshold, with bit zero set when interrupts are globally
  *          disabled, which is reported as locked like the compact mode
@@ -744,9 +744,9 @@ static inline syssts_t __port_get_lock_status(void) {
 /**
  * @brief   Kernel-lock action from an interrupt handler.
  * @details Handlers of the kernel class never preempt each other: in the
- *          compact mode they run with interrupts globally disabled, in the
- *          advanced mode they share one preemption level. Only the logical
- *          lock state is recorded.
+ *          compact mode interrupts nesting is off, in the advanced mode
+ *          they share one preemption level. Only the logical lock state is
+ *          recorded.
  * @note    A handler must change neither @p MIE nor the threshold.
  */
 static inline void port_lock_from_isr(void) {
