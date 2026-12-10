@@ -130,8 +130,9 @@
  * @brief   Core voltage set at boot in millivolts, 0 or 1100..1300 in
  *          steps of 50.
  * @details Zero leaves the regulator untouched. Otherwise the regulator
- *          is set before clk_sys switches to PLL_SYS. A non-zero value
- *          requires @p RP_ALLOW_OVERCLOCK, as @p vreg_mv does at runtime.
+ *          is set, and given 1 ms to settle, before clk_sys switches to
+ *          PLL_SYS. A non-zero value requires @p RP_ALLOW_OVERCLOCK, as
+ *          @p vreg_mv does at runtime.
  */
 #if !defined(RP_VREG_MV) || defined(__DOXYGEN__)
 #define RP_VREG_MV                          0U
@@ -139,10 +140,13 @@
 
 /**
  * @brief   Boot flash clock divider, 0 or 1..255.
- * @details Zero keeps the flash timing the bootrom programmed. Otherwise
- *          the QMI CLKDIV and RXDELAY fields are set to this value and
- *          @p RP_QMI_RXDELAY before clk_sys switches to PLL_SYS. Required
- *          for a system frequency above @p RP_CLK_SYS_MAX.
+ * @details Zero keeps the flash timing the boot ROM programmed, CLKDIV 3
+ *          and RXDELAY 2. Otherwise, before clk_sys switches to PLL_SYS,
+ *          the divider in effect is only raised, the one timing field
+ *          that may change while the flash is read; @p hal_lld_init()
+ *          then sets CLKDIV to this value and RXDELAY to
+ *          @p RP_QMI_RXDELAY from RAM. Required for a system frequency
+ *          above @p RP_CLK_SYS_MAX.
  */
 #if !defined(RP_QMI_CLKDIV) || defined(__DOXYGEN__)
 #define RP_QMI_CLKDIV                       0U
@@ -150,15 +154,11 @@
 
 /**
  * @brief   Boot flash read sample delay in half system clocks, 0..7.
- * @details Applied with @p RP_QMI_CLKDIV. A delay above the divider
- *          samples after the next SCK falling edge and relies on the
- *          round trip at the PLL_SYS frequency, so until clk_sys runs
- *          from PLL_SYS the delay is capped at @p RP_QMI_CLKDIV.
- * @note    The few flash reads between the switch to PLL_SYS and the
- *          update use the capped delay at the full frequency.
+ * @details Required with a non-zero @p RP_QMI_CLKDIV and rejected without
+ *          it, so it has no default; the boot ROM programs 2.
  */
-#if !defined(RP_QMI_RXDELAY) || defined(__DOXYGEN__)
-#define RP_QMI_RXDELAY                      0U
+#if defined(__DOXYGEN__)
+#define RP_QMI_RXDELAY                      2U
 #endif
 
 /**
@@ -361,10 +361,13 @@
 
 #if (RP_QMI_CLKDIV < 0) || (RP_QMI_CLKDIV > 255)
 #error "RP_QMI_CLKDIV out of valid range (0-255)"
-#elif (RP_QMI_RXDELAY < 0) || (RP_QMI_RXDELAY > 7)
-#error "RP_QMI_RXDELAY out of valid range (0-7)"
-#elif (RP_QMI_CLKDIV == 0) && (RP_QMI_RXDELAY != 0)
+#elif (RP_QMI_CLKDIV > 0) && !defined(RP_QMI_RXDELAY)
+#error "RP_QMI_CLKDIV requires RP_QMI_RXDELAY"
+#elif (RP_QMI_CLKDIV == 0) && defined(RP_QMI_RXDELAY)
 #error "RP_QMI_RXDELAY requires RP_QMI_CLKDIV"
+#elif (RP_QMI_CLKDIV > 0) &&                                                \
+      ((RP_QMI_RXDELAY < 0) || (RP_QMI_RXDELAY > 7))
+#error "RP_QMI_RXDELAY out of valid range (0-7)"
 #endif
 
 /*
@@ -372,7 +375,7 @@
  * PLL_SYS relocks, with the boot RXDELAY; halclkcfg_t does not carry one.
  */
 #if (RP_CLOCK_DYNAMIC == TRUE) && (RP_QMI_CLKDIV > 0) &&                    \
-    (RP_QMI_RXDELAY > RP_QMI_CLKDIV)
+    defined(RP_QMI_RXDELAY) && (RP_QMI_RXDELAY > RP_QMI_CLKDIV)
 #error "RP_QMI_RXDELAY above RP_QMI_CLKDIV is not supported with RP_CLOCK_DYNAMIC"
 #endif
 

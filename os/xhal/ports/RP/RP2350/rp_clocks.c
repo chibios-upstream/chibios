@@ -38,28 +38,41 @@
  */
 #define RP_ROSC_ASSUMED_HZ      6000000U
 
+/**
+ * @brief   Highest ROSC frequency, see @p RP_ROSC_ASSUMED_HZ.
+ */
+#define RP_ROSC_MAX_HZ          19600000U
+
 #if (RP_CLOCK_DYNAMIC == TRUE) || (RP_QMI_USE_CONTINUOUS_READ == TRUE) ||   \
-    (RP_QMI_MIN_DESELECT_NS > 0U)
+    (RP_QMI_MIN_DESELECT_NS > 0U) || (RP_QMI_CLKDIV > 0U)
 #define RAMFUNC __attribute__((noinline, section(".ramtext")))
 #endif
 
-#if (RP_QMI_CLKDIV > 0U) || defined(__DOXYGEN__)
 /**
- * @brief   Boot flash RXDELAY while a slow clock still drives clk_sys.
- * @note    RXDELAY counts half system clocks from the SCK rising edge and
- *          the next falling edge follows CLKDIV half system clocks after
- *          it. At the ring oscillator or crystal frequency the board's
- *          round trip is negligible, so an RXDELAY above CLKDIV would
- *          sample the next bit.
+ * @brief   Most early TIMER0 ticks in a microsecond.
+ * @note    Until @p rp_clock_init() starts the 1 us ticks a tick is
+ *          @p RP_ROSC_ASSUMED_HZ / 1 MHz ROSC cycles; a wait scaled by
+ *          this is long enough at the fastest ROSC.
  */
-#if (RP_QMI_RXDELAY > RP_QMI_CLKDIV) || defined(__DOXYGEN__)
-#define RP_QMI_RXDELAY_EARLY            RP_QMI_CLKDIV
-#else
-#define RP_QMI_RXDELAY_EARLY            RP_QMI_RXDELAY
-#endif
-#endif
+#define RP_ROSC_TICKS_PER_US                                                \
+  ((RP_ROSC_MAX_HZ + RP_ROSC_ASSUMED_HZ - 1U) / RP_ROSC_ASSUMED_HZ)
 
-#if (RP_QMI_USE_CONTINUOUS_READ == TRUE) || defined(__DOXYGEN__)
+/**
+ * @brief   Regulator update timeout in microseconds.
+ */
+#define RP_VREG_UPDATE_TIMEOUT_US       1000U
+
+/**
+ * @brief   Time given to the core voltage to settle after an update, in
+ *          microseconds.
+ * @note    UPDATE_IN_PROGRESS tracks the register update, not the output
+ *          voltage; pico-sdk waits 1 ms after a change before raising
+ *          clk_sys.
+ */
+#define RP_VREG_SETTLE_US               1000U
+
+#if (RP_QMI_USE_CONTINUOUS_READ == TRUE) || (RP_QMI_CLKDIV > 0U) ||         \
+    defined(__DOXYGEN__)
 /**
  * @brief   Uncached, non-allocating, untranslated alias of the XIP window.
  * @note    Every read through it reaches the flash at the physical offset
@@ -225,51 +238,87 @@ static void rp_tick_start(uint32_t index, uint32_t cycles) {
  *          (VREG_CTRL.UNLOCK); software cannot relock it, so repeating
  *          the unlock on every call is harmless. Every POWMAN write
  *          carries the password.
+ *          An update still in progress is waited out before the write,
+ *          and after the update the output is given
+ *          @p RP_VREG_SETTLE_US to settle.
  * @note    Also called by @p rp_clock_init() before DATA/BSS
  *          initialization, it uses no static state.
  *
- * @param[in] mv        target voltage, 1100..1300 in steps of 50
- * @return              @p true on regulator update timeout.
+ * @param[in] mv            target voltage, 1100..1300 in steps of 50
+ * @param[in] ticks_per_us  most TIMER0 ticks in a microsecond, 1 once
+ *                          @p rp_clock_init() has started the 1 us ticks
+ * @return                  @p true on regulator update timeout.
  */
-static bool rp_clock_set_vreg(uint32_t mv) {
+static bool rp_clock_set_vreg(uint32_t mv, uint32_t ticks_per_us) {
   uint32_t vsel = 0x0BU + ((mv - 1100U) / 50U);
-  uint32_t vreg, start;
+  uint32_t vreg;
 
   /* Unlocking the regulator control interface before writing VREG, the
      SET alias leaves the other VREG_CTRL fields untouched. */
   POWMAN->SET.VREG_CTRL = POWMAN_PASSWORD | POWMAN_VREG_CTRL_UNLOCK;
 
+  if (halRegWaitAllClear32X(&POWMAN->VREG, POWMAN_VREG_UPDATE_IN_PROGRESS,
+                            RP_VREG_UPDATE_TIMEOUT_US * ticks_per_us,
+                            NULL)) {
+    return true;
+  }
   vreg = (POWMAN->VREG & 0xFFFFU & ~POWMAN_VREG_VSEL_Msk) |
          POWMAN_VREG_VSEL(vsel);
   POWMAN->VREG = POWMAN_PASSWORD | vreg;
-  start = TIMER0->TIMERAWL;
-  while ((POWMAN->VREG & POWMAN_VREG_UPDATE_IN_PROGRESS) != 0U) {
-    if ((uint32_t)(TIMER0->TIMERAWL - start) > 1000U) {
-      return true;
-    }
+  if (halRegWaitAllClear32X(&POWMAN->VREG, POWMAN_VREG_UPDATE_IN_PROGRESS,
+                            RP_VREG_UPDATE_TIMEOUT_US * ticks_per_us,
+                            NULL)) {
+    return true;
   }
+  halSftDelayX(RP_VREG_SETTLE_US * ticks_per_us);
+
   return false;
 }
 #endif
 
 #if (RP_QMI_CLKDIV > 0U) || defined(__DOXYGEN__)
 /**
- * @brief   Programs the boot flash clock divider and read sample delay.
- * @details Runs from flash, @p rp_clock_init() is called before the RAM
- *          functions are copied. Only used while clk_sys runs from a slow
- *          clock, where any read in flight is within timing with either
- *          setting, or to change RXDELAY alone. Reading the register back
- *          completes the write before the next step.
- *
- * @param[in] clkdiv    CLKDIV value, 1..255
- * @param[in] rxdelay   RXDELAY value, 0..7
+ * @brief   Widens the boot flash divider for every clock up to PLL_SYS.
+ * @details CLKDIV is the only timing field that may change while the QMI
+ *          is reading, so this runs from flash and leaves RXDELAY to
+ *          @p rp_qmi_init(). The divider is only raised, to the smallest
+ *          value with which the RXDELAY in effect samples no later than
+ *          the next SCK falling edge, valid at any clock, and no earlier
+ *          after the launching edge than the board's timing does, valid
+ *          at the PLL_SYS frequency. An uncached read puts the divider in
+ *          effect before clk_sys changes.
  */
-static void rp_qmi_set_boot_timing(uint32_t clkdiv, uint32_t rxdelay) {
+static void rp_qmi_widen_clkdiv(void) {
+  uint32_t timing, div, rxdelay, sample;
 
-  QMI->M0_TIMING = (QMI->M0_TIMING &
-                    ~(QMI_TIMING_CLKDIV_Msk | QMI_TIMING_RXDELAY_Msk)) |
-                   QMI_TIMING_CLKDIV(clkdiv) | QMI_TIMING_RXDELAY(rxdelay);
-  (void)QMI->M0_TIMING;
+  timing  = QMI->M0_TIMING;
+  div     = (timing & QMI_TIMING_CLKDIV_Msk) >> QMI_TIMING_CLKDIV_Pos;
+  rxdelay = (timing & QMI_TIMING_RXDELAY_Msk) >> QMI_TIMING_RXDELAY_Pos;
+
+  /* The board's sample point, in half system clocks after the SCK falling
+     edge that launches a bit.*/
+  sample  = (uint32_t)RP_QMI_CLKDIV + (uint32_t)RP_QMI_RXDELAY;
+
+  /* Zero encodes the widest divider, 256.*/
+  if (div == 0U) {
+    return;
+  }
+  if (div < rxdelay) {
+    div = rxdelay;
+  }
+  if (div < (uint32_t)RP_QMI_CLKDIV) {
+    div = (uint32_t)RP_QMI_CLKDIV;
+  }
+  if ((div + rxdelay) < sample) {
+    div = sample - rxdelay;
+  }
+  if (div > 255U) {
+    div = 0U;
+  }
+
+  QMI->M0_TIMING = (timing & ~QMI_TIMING_CLKDIV_Msk) | QMI_TIMING_CLKDIV(div);
+  (void)*(volatile const uint32_t *)RP_XIP_NOCACHE_NOALLOC_NOTRANSLATE_BASE;
+  __DSB();
 }
 #endif /* RP_QMI_CLKDIV > 0U */
 
@@ -307,7 +356,8 @@ RAMFUNC static void rp_qmi_set_deselect(uint32_t cycles) {
 }
 #endif /* RP_QMI_MIN_DESELECT_NS > 0U */
 
-#if (RP_QMI_USE_CONTINUOUS_READ == TRUE) || defined(__DOXYGEN__)
+#if (RP_QMI_USE_CONTINUOUS_READ == TRUE) || (RP_QMI_CLKDIV > 0U) ||         \
+    defined(__DOXYGEN__)
 /**
  * @brief   Waits long enough for the QMI to drop chip select.
  * @note    This function MUST be in RAM.
@@ -318,7 +368,33 @@ RAMFUNC static void rp_qmi_wait_deselect(void) {
   for (i = 0U; i < RP_QMI_DESELECT_WAIT_LOOPS; i++) {
   }
 }
+#endif
 
+#if (RP_QMI_CLKDIV > 0U) || defined(__DOXYGEN__)
+/**
+ * @brief   Programs the boot flash divider and read sample delay.
+ * @details RXDELAY may only change while the QMI is idle: the write waits
+ *          until the last XIP read from this core has ended and chip
+ *          select has dropped.
+ * @note    This function MUST be in RAM, interrupts must be masked and the
+ *          other core must not be executing from flash.
+ *
+ * @param[in] clkdiv    CLKDIV value, 1..255
+ * @param[in] rxdelay   RXDELAY value, 0..7
+ */
+RAMFUNC static void rp_qmi_set_timing(uint32_t clkdiv, uint32_t rxdelay) {
+
+  rp_qmi_wait_deselect();
+  QMI->M0_TIMING = (QMI->M0_TIMING &
+                    ~(QMI_TIMING_CLKDIV_Msk | QMI_TIMING_RXDELAY_Msk)) |
+                   QMI_TIMING_CLKDIV(clkdiv) | QMI_TIMING_RXDELAY(rxdelay);
+  (void)QMI->M0_TIMING;
+  __DSB();
+  __ISB();
+}
+#endif /* RP_QMI_CLKDIV > 0U */
+
+#if (RP_QMI_USE_CONTINUOUS_READ == TRUE) || defined(__DOXYGEN__)
 /**
  * @brief   Puts the boot flash in continuous read and checks that it took.
  * @details One read goes out with the command and the continuous read mode
@@ -420,6 +496,13 @@ void rp_clock_init(void) {
 
   rp_xosc_init();
 
+#if RP_QMI_CLKDIV > 0U
+  /* Flash divider safe at the clock clk_sys is about to be parked on, with
+     the timing a previous image may have left, and at the PLL_SYS
+     frequency. The board's timing is applied by rp_qmi_init(). */
+  rp_qmi_widen_clkdiv();
+#endif
+
   /* Switch clk_sys and clk_ref to safe sources */
   CLOCKS->CLR.CLK[RP_CLK_SYS].CTRL = CLOCKS_CLK_SYS_CTRL_SRC_Msk;
   while ((CLOCKS->CLK[RP_CLK_SYS].SELECTED & 1U) == 0U) {
@@ -431,17 +514,11 @@ void rp_clock_init(void) {
   }
 
 #if RP_VREG_MV > 0U
-  /* Core voltage for the PLL_SYS frequency, set while clk_sys still runs
-     from the ring oscillator. */
-  if (rp_clock_set_vreg(RP_VREG_MV)) {
+  /* Core voltage for the PLL_SYS frequency, set and settled while clk_sys
+     still runs from the ring oscillator. */
+  if (rp_clock_set_vreg(RP_VREG_MV, RP_ROSC_TICKS_PER_US)) {
     halSftFail("VREG update timeout");
   }
-#endif
-
-#if RP_QMI_CLKDIV > 0U
-  /* Boot flash timing for the PLL_SYS frequency, RXDELAY capped while
-     clk_sys is slow. */
-  rp_qmi_set_boot_timing(RP_QMI_CLKDIV, RP_QMI_RXDELAY_EARLY);
 #endif
 
   /* Initialize PLL_SYS: 12 MHz * 125 / 5 / 2 = 150 MHz. */
@@ -476,12 +553,6 @@ void rp_clock_init(void) {
   while ((CLOCKS->CLK[RP_CLK_SYS].SELECTED & 2U) == 0U) {
     /* Wait for switch to aux */
   }
-
-#if (RP_QMI_CLKDIV > 0U) && (RP_QMI_RXDELAY > RP_QMI_CLKDIV)
-  /* PLL_SYS drives clk_sys now, the board's RXDELAY replaces the capped
-     one. */
-  rp_qmi_set_boot_timing(RP_QMI_CLKDIV, RP_QMI_RXDELAY);
-#endif
 
   /* CLK_USB = PLL_USB = 48 MHz */
   CLOCKS->XOR.CLK[RP_CLK_USB].CTRL =
@@ -654,6 +725,17 @@ static bool rp_clock_config_valid(const halclkcfg_t *ccp) {
     return false;
   }
 
+  /* RXDELAY is not changed by a switch. Below it the divider would sample
+     past the next SCK falling edge while clk_sys is parked on clk_ref.
+     The boot divider (zero) is not below it: the boot ROM programs
+     CLKDIV 3 and RXDELAY 2, and RP_QMI_RXDELAY above RP_QMI_CLKDIV is
+     rejected with RP_CLOCK_DYNAMIC.*/
+  if ((ccp->qmi_clkdiv != 0U) &&
+      (ccp->qmi_clkdiv < ((QMI->M0_TIMING & QMI_TIMING_RXDELAY_Msk) >>
+                          QMI_TIMING_RXDELAY_Pos))) {
+    return false;
+  }
+
 #if RP_QMI_MIN_DESELECT_NS > 0U
   /* The chip select high time must still fit the field at the target.*/
   if (rp_qmi_deselect_cycles(sys_freq) >
@@ -773,7 +855,7 @@ bool hal_lld_clock_switch_mode(const halclkcfg_t *ccp) {
   /* A raised core voltage must be stable before the frequency goes up;
      a timeout aborts the switch with the clocks untouched. */
   if ((ccp->vreg_mv != 0U) && (ccp->vreg_mv > rp_clock_get_vreg_mv())) {
-    if (rp_clock_set_vreg(ccp->vreg_mv)) {
+    if (rp_clock_set_vreg(ccp->vreg_mv, 1U)) {
       return true;
     }
   }
@@ -845,7 +927,7 @@ bool hal_lld_clock_switch_mode(const halclkcfg_t *ccp) {
      optimization must not make callers believe the frequency change
      failed and skip their driver restarts. */
   if ((ccp->vreg_mv != 0U) && (ccp->vreg_mv < rp_clock_get_vreg_mv())) {
-    (void)rp_clock_set_vreg(ccp->vreg_mv);
+    (void)rp_clock_set_vreg(ccp->vreg_mv, 1U);
   }
 #endif
 
@@ -854,18 +936,25 @@ bool hal_lld_clock_switch_mode(const halclkcfg_t *ccp) {
 #endif /* RP_CLOCK_DYNAMIC == TRUE */
 
 #if (RP_QMI_USE_CONTINUOUS_READ == TRUE) ||                                 \
-    (RP_QMI_MIN_DESELECT_NS > 0U) || defined(__DOXYGEN__)
+    (RP_QMI_MIN_DESELECT_NS > 0U) || (RP_QMI_CLKDIV > 0U) ||                \
+    defined(__DOXYGEN__)
 /**
- * @brief   Applies the boot flash read options.
- * @details Sets the chip select high time from @p RP_QMI_MIN_DESELECT_NS
- *          and, with @p RP_QMI_USE_CONTINUOUS_READ, puts the flash in
- *          continuous read if the bootrom's read format allows it.
+ * @brief   Applies the boot flash timing and read options.
+ * @details Sets the divider and read sample delay from @p RP_QMI_CLKDIV
+ *          and @p RP_QMI_RXDELAY, the chip select high time from
+ *          @p RP_QMI_MIN_DESELECT_NS and, with
+ *          @p RP_QMI_USE_CONTINUOUS_READ, puts the flash in continuous
+ *          read if the bootrom's read format allows it.
  * @note    Called by @p hal_lld_init() before core 1 starts, interrupts
  *          are still masked there.
  *
  * @notapi
  */
 void rp_qmi_init(void) {
+
+#if RP_QMI_CLKDIV > 0U
+  rp_qmi_set_timing(RP_QMI_CLKDIV, RP_QMI_RXDELAY);
+#endif
 
 #if RP_QMI_MIN_DESELECT_NS > 0U
   rp_qmi_set_deselect(rp_qmi_deselect_cycles(rp_clock_get_hz(RP_CLK_SYS)));
