@@ -399,6 +399,9 @@ __port_switch_from_isr:
                 .type   __port_exit_from_isr, @function
 __port_exit_from_isr:
                 csrci   mstatus, 8
+#if RISCV_QINGKE_MASK_FENCE == 1
+                fence.i
+#endif
                 lw      t1, PORT_EXTCTX_ITHRESDR_OFFSET(sp)
                 li      t0, QINGKE_PFIC_BASE
                 sw      t1, QINGKE_PFIC_ITHRESDR(t0)

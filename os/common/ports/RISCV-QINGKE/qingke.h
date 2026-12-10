@@ -24,8 +24,8 @@
  *          SysTick, and the functions for controlling interrupt sources.
  *
  * @note    The definitions come from the CH32V205 reference manual and from
- *          the QingKe V3 processor manual. The register definitions are
- *          usable from assembly modules too.
+ *          the QingKe V3 and V4 processor manuals. The register definitions
+ *          are usable from assembly modules too.
  *
  * @addtogroup RISCV_QINGKE_IRQ
  * @{
@@ -82,8 +82,10 @@
 #define QINGKE_STK_BASE             0xE000F000  /**< SysTick base address   */
 #define QINGKE_STK_CTLR             0x00        /**< Control                */
 #define QINGKE_STK_SR               0x04        /**< Status                 */
-#define QINGKE_STK_CNT              0x08        /**< Counter                */
-#define QINGKE_STK_CMP              0x10        /**< Compare value          */
+#define QINGKE_STK_CNT              0x08        /**< Counter, low word      */
+#define QINGKE_STK_CNTH             0x0C        /**< Counter, high word     */
+#define QINGKE_STK_CMP              0x10        /**< Compare, low word      */
+#define QINGKE_STK_CMPH             0x14        /**< Compare, high word     */
 /** @} */
 
 /**
@@ -95,6 +97,7 @@
 #define QINGKE_STK_CTLR_STCLK       0x04        /**< 1 = HCLK, 0 = HCLK/8   */
 #define QINGKE_STK_CTLR_STRE        0x08        /**< Auto reload            */
 #define QINGKE_STK_CTLR_MODE        0x10        /**< 1 = down counting      */
+#define QINGKE_STK_SR_CNTIF         0x01        /**< Compare match flag     */
 /** @} */
 
 /**
@@ -161,6 +164,15 @@
  */
 #define QINGKE_STK(offset)          QINGKE_REG32(QINGKE_STK_BASE, offset)
 /** @} */
+
+/**
+ * @brief   Instruction appended to a global interrupt mask.
+ */
+#if (RISCV_QINGKE_MASK_FENCE == 1) || defined(__DOXYGEN__)
+#define __QINGKE_MASK_FENCE         "\n\tfence.i"
+#else
+#define __QINGKE_MASK_FENCE         ""
+#endif
 
 /*===========================================================================*/
 /* External declarations.                                                    */
@@ -245,7 +257,8 @@ static inline void qingke_irq_set_fast_vector(uint32_t channel, uint32_t irq,
   uint32_t idr, sts;
 
   channel &= 3U;
-  __asm__ volatile ("csrrci %0, mstatus, 8" : "=r" (sts) : : "memory");
+  __asm__ volatile ("csrrci %0, mstatus, 8" __QINGKE_MASK_FENCE
+                    : "=r" (sts) : : "memory");
   QINGKE_PFIC(QINGKE_PFIC_VTFADDRR + (channel * 4U)) = 0U;
   idr  = QINGKE_PFIC(QINGKE_PFIC_VTFIDR);
   idr &= ~(0xFFU << (channel * 8U));
@@ -275,6 +288,59 @@ static inline void qingke_irq_clear_fast_vector(uint32_t channel) {
 static inline void qingke_irq_force_clear(uint32_t irq) {
 
   QINGKE_PFIC(QINGKE_PFIC_IPRR + ((irq >> 5) * 4U)) = 1U << (irq & 31U);
+}
+
+/**
+ * @brief   Arms the SysTick compare on a deadline of the counter low word.
+ * @details With a 32 bits SysTick the deadline is written as it is. With a
+ *          64 bits SysTick it is extended to the 64 bits value nearest to
+ *          the current count, the deadline must be less than 2^31 cycles
+ *          away from the counter. The high word of the compare is first set
+ *          out of reach, then the low word is written, then the high word:
+ *          the counter cannot match any of the intermediate values.
+ * @note    The match only comes when the counter reaches the compare value.
+ *          A deadline already behind the counter, or reached while it is
+ *          written, gives no match: the caller samples the counter after
+ *          this call and arms a later deadline when the counter is too
+ *          close to, or past, this one.
+ * @note    The caller must keep the SysTick interrupt from preempting
+ *          this function, it is the only writer of the compare.
+ * @note    With a 64 bits SysTick the high word of the counter must not be
+ *          0xFFFFFFFF: the first write would make the old low word of the
+ *          compare matchable. The port starts the counter from zero, at
+ *          HCLK that value is reached after thousands of years.
+ *
+ * @param[in] deadline  counter low word value to be matched
+ */
+static inline void qingke_stk_set_compare(uint32_t deadline) {
+#if RISCV_QINGKE_STK_64BIT == 1
+  uint32_t hi, lo;
+
+  /* Coherent snapshot of the 64 bits count.*/
+  do {
+    hi = QINGKE_STK(QINGKE_STK_CNTH);
+    lo = QINGKE_STK(QINGKE_STK_CNT);
+  } while (hi != QINGKE_STK(QINGKE_STK_CNTH));
+
+  /* High word of the deadline: the one of the count, moved by the carry or
+     borrow of the signed distance between the low words.*/
+  if ((int32_t)(deadline - lo) >= 0) {
+    if (deadline < lo) {
+      hi++;
+    }
+  }
+  else {
+    if (deadline > lo) {
+      hi--;
+    }
+  }
+
+  QINGKE_STK(QINGKE_STK_CMPH) = 0xFFFFFFFFU;
+  QINGKE_STK(QINGKE_STK_CMP)  = deadline;
+  QINGKE_STK(QINGKE_STK_CMPH) = hi;
+#else
+  QINGKE_STK(QINGKE_STK_CMP) = deadline;
+#endif
 }
 
 #endif /* !defined(_FROM_ASM_) */

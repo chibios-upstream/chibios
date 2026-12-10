@@ -45,7 +45,9 @@
 /* Derived constants and error checks.                                       */
 /*===========================================================================*/
 
-#if RISCV_NUM_INTERRUPTS != 85
+/* The table below ends at one of the vector counts of the supported
+   devices.*/
+#if (RISCV_NUM_INTERRUPTS != 55) && (RISCV_NUM_INTERRUPTS != 85)
 #error "unsupported RISCV_NUM_INTERRUPTS value"
 #endif
 
@@ -150,7 +152,7 @@ void _unhandled_irq(void) {
 
 /**
  * @brief   Interrupt vector table.
- * @details Indexed by interrupt number (0-84), the numbers below 16 belong
+ * @details Indexed by interrupt number, the numbers below 16 belong
  *          to the core: 12 is the SysTick, 14 is the software interrupt.
  *          Each entry points to a VectorXX handler function. HAL drivers
  *          provide strong overrides via OSAL_IRQ_HANDLER(VectorXX).
@@ -169,15 +171,24 @@ void (* const _irq_vectors[RISCV_NUM_INTERRUPTS])(void) = {
   VectorA0,       VectorA4,       VectorA8,       VectorAC,        /* 40-43 */
   VectorB0,       VectorB4,       VectorB8,       VectorBC,        /* 44-47 */
   VectorC0,       VectorC4,       VectorC8,       VectorCC,        /* 48-51 */
-  VectorD0,       VectorD4,       VectorD8,       VectorDC,        /* 52-55 */
+  VectorD0,       VectorD4,       VectorD8,                        /* 52-54 */
+#if RISCV_NUM_INTERRUPTS > 55
+  VectorDC,                                                        /*    55 */
   VectorE0,       VectorE4,       VectorE8,       VectorEC,        /* 56-59 */
-  VectorF0,       VectorF4,       VectorF8,       VectorFC,        /* 60-63 */
+  VectorF0,       VectorF4,       VectorF8,                        /* 60-62 */
+#if RISCV_NUM_INTERRUPTS > 63
+  VectorFC,                                                        /*    63 */
   Vector100,      Vector104,      Vector108,      Vector10C,       /* 64-67 */
-  Vector110,      Vector114,      Vector118,      Vector11C,       /* 68-71 */
+  Vector110,      Vector114,                                       /* 68-69 */
+#if RISCV_NUM_INTERRUPTS > 70
+  Vector118,      Vector11C,                                       /* 70-71 */
   Vector120,      Vector124,      Vector128,      Vector12C,       /* 72-75 */
   Vector130,      Vector134,      Vector138,      Vector13C,       /* 76-79 */
   Vector140,      Vector144,      Vector148,      Vector14C,       /* 80-83 */
   Vector150,                                                       /*    84 */
+#endif
+#endif
+#endif
 };
 
 /** @} */

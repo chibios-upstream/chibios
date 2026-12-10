@@ -117,7 +117,10 @@ LIBS      := $(DLIBS) $(ULIBS)
 
 # RISC-V machine flags for QingKe
 # MCU is set by the demo Makefile (e.g., rv32imc), it must not include the
-# A extension on the cores without atomic instructions (V3B, V3C).
+# A extension on the cores without atomic instructions (V3B, V3C). The V4
+# cores have them but their SC always succeeds: those are built with the
+# Zaamo subset alone (rv32imc_zaamo, a name that GCC 15 knows and GCC 12
+# does not), chcore.h stops the build when -march enables LR and SC.
 # zicsr and zifencei are appended here (required for CSR and fence.i
 # instructions, separated from base ISA in newer GCC versions).
 # -mabi=ilp32: 32-bit integer ABI (no floating point)

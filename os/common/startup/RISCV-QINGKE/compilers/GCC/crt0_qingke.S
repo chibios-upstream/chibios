@@ -50,15 +50,11 @@
 
 /**
  * @brief   Value written in the core configuration CSR.
- * @note    The instruction prefetch is enabled, without it the core runs
- *          about three times slower.
- * @note    Code that masks the interrupts through the CSR 0x800, like the
- *          vendor's @p __disable_irq(), needs @p CORECFGR_IE_REMAP_EN in
- *          this value too: the CH32V205 reference manual (9.5.4.4) gives
- *          that CSR as read only without it.
+ * @note    The default is the device's, see
+ *          @p RISCV_QINGKE_CORECFGR_DEFAULT in @p rvparams.h.
  */
 #if !defined(CRT0_CORECFGR_INIT) || defined(__DOXYGEN__)
-#define CRT0_CORECFGR_INIT                  CORECFGR_FETCH_MODE1
+#define CRT0_CORECFGR_INIT                  RISCV_QINGKE_CORECFGR_DEFAULT
 #endif
 
 /**
@@ -71,6 +67,7 @@
 
 /**
  * @brief   Value written in the interrupt nesting control CSR.
+ * @note    Only on the cores that have that CSR.
  */
 #if !defined(CRT0_INESTCR_INIT) || defined(__DOXYGEN__)
 #define CRT0_INESTCR_INIT                   0
@@ -82,11 +79,36 @@
 #error "RISCV-QINGKE port requires CRT0_INTSYSCR_INIT == 0 and CRT0_INESTCR_INIT == 0"
 #endif
 
+/* The core parameters come from the rvparams.h of the device, a missing one
+   would be read as 0 and select the V3B behaviour without a warning.*/
+#if !defined(RISCV_NUM_INTERRUPTS) ||                                       \
+    !defined(RISCV_PFIC_PRIORITY_BITS) ||                                   \
+    !defined(RISCV_QINGKE_CORECFGR_DEFAULT) ||                              \
+    !defined(RISCV_QINGKE_HAS_INESTCR) ||                                   \
+    !defined(RISCV_QINGKE_MASK_FENCE)
+#error "rvparams.h of the device lacks a QingKe core parameter"
+#endif
+
 /* The PFIC enable and pending masks written at startup cover the interrupt
-   numbers 12 to 84.*/
-#if RISCV_NUM_INTERRUPTS != 85
+   numbers from 12 to RISCV_NUM_INTERRUPTS - 1, in up to three words.*/
+#if (RISCV_NUM_INTERRUPTS <= 32) || (RISCV_NUM_INTERRUPTS > 96)
 #error "unsupported RISCV_NUM_INTERRUPTS value"
 #endif
+
+/* Masks of the numbers 12 to 31, 32 to 63 and 64 to 95 that exist.*/
+#define CRT0_PFIC_MASK1                     0xFFFFF000
+#if RISCV_NUM_INTERRUPTS >= 64
+#define CRT0_PFIC_MASK2                     0xFFFFFFFF
+#else
+#define CRT0_PFIC_MASK2                     ((1 << (RISCV_NUM_INTERRUPTS - 32)) - 1)
+#endif
+#if RISCV_NUM_INTERRUPTS > 64
+#define CRT0_PFIC_MASK3                     ((1 << (RISCV_NUM_INTERRUPTS - 64)) - 1)
+#endif
+
+/* The lowest priority level, in every byte of a word.*/
+#define CRT0_PFIC_LOWEST                                                    \
+  ((0xFF & ~(0xFF >> RISCV_PFIC_PRIORITY_BITS)) * 0x01010101)
 
 /**
  * @brief   Stack initialization switch.
@@ -148,6 +170,9 @@ _crt0_entry:
 
                 /* Disable interrupts globally */
                 csrci   mstatus, 0x8            /* Clear MIE bit */
+#if RISCV_QINGKE_MASK_FENCE == 1
+                fence.i
+#endif
 
                 /* Set up the global pointer gp for linker relaxation. */
                 .option push
@@ -164,8 +189,10 @@ _crt0_entry:
                 csrw    CSR_CORECFGR, t0
                 li      t0, CRT0_INTSYSCR_INIT
                 csrw    CSR_INTSYSCR, t0
+#if RISCV_QINGKE_HAS_INESTCR == 1
                 li      t0, CRT0_INESTCR_INIT
                 csrw    CSR_INESTCR, t0
+#endif
 
                 /* Machine mode, interrupts disabled. */
                 li      t0, MSTATUS_MPP_M
@@ -200,15 +227,17 @@ _crt0_entry:
                    reference manual asks for a fence.i after masking
                    interrupts through the PFIC. */
                 li      t0, 0xE000E000          /* PFIC */
-                li      t1, 0xFFFFF000          /* Numbers 12 to 31 */
+                li      t1, CRT0_PFIC_MASK1     /* Numbers 12 to 31 */
                 sw      t1, 0x180(t0)           /* IRER1 */
                 sw      t1, 0x280(t0)           /* IPRR1 */
-                li      t1, 0xFFFFFFFF          /* Numbers 32 to 63 */
+                li      t1, CRT0_PFIC_MASK2     /* Numbers 32 to 63 */
                 sw      t1, 0x184(t0)           /* IRER2 */
                 sw      t1, 0x284(t0)           /* IPRR2 */
-                li      t1, 0x001FFFFF          /* Numbers 64 to 84 */
+#if defined(CRT0_PFIC_MASK3)
+                li      t1, CRT0_PFIC_MASK3     /* Numbers 64 and up */
                 sw      t1, 0x188(t0)           /* IRER3 */
                 sw      t1, 0x288(t0)           /* IPRR3 */
+#endif
                 sw      zero, 0x060(t0)         /* VTFADDRR0 */
                 sw      zero, 0x064(t0)         /* VTFADDRR1 */
                 sw      zero, 0x068(t0)         /* VTFADDRR2 */
@@ -220,7 +249,7 @@ _crt0_entry:
                    reference manual gives the priorities of the entries
                    2, 3, 5, 8 and 9 as fixed. */
                 li      t0, 0xE000E400          /* PFIC priority bytes */
-                li      t1, 0xC0C0C0C0
+                li      t1, CRT0_PFIC_LOWEST
                 li      t2, (RISCV_NUM_INTERRUPTS + 3) / 4
 .Lprioloop:
                 sw      t1, 0(t0)

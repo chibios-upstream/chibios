@@ -174,10 +174,11 @@ void port_init(os_instance_t *oip) {
 #if RISCV_QINGKE_SIMPLIFIED_PRIORITY == FALSE
   /* Advanced mode: hardware stacking, one level of nesting, one preemption
      bit. Interrupts are still globally disabled here.*/
+#if RISCV_QINGKE_HAS_INESTCR == 1
   __asm__ volatile ("csrw 0xBC1, %0" : : "r" (1U));
+#endif
   __asm__ volatile ("csrw 0x804, %0"
-                    : : "r" (INTSYSCR_HWSTKEN | INTSYSCR_INESTEN |
-                             INTSYSCR_PREEMPT_1BIT));
+                    : : "r" (RISCV_QINGKE_INTSYSCR_ADVANCED));
 #endif
 
   /* The kernel requires its own interrupts to be disabled during
@@ -195,6 +196,10 @@ void port_init(os_instance_t *oip) {
     QINGKE_STK(QINGKE_STK_SR)   = 0U;
     QINGKE_STK(QINGKE_STK_CMP)  = 0xFFFFFFFFU;
     QINGKE_STK(QINGKE_STK_CNT)  = 0U;
+#if RISCV_QINGKE_STK_64BIT == 1
+    QINGKE_STK(QINGKE_STK_CMPH) = 0xFFFFFFFFU;
+    QINGKE_STK(QINGKE_STK_CNTH) = 0U;
+#endif
     QINGKE_STK(QINGKE_STK_CTLR) = QINGKE_STK_CTLR_STE | QINGKE_STK_CTLR_STCLK;
   }
 }

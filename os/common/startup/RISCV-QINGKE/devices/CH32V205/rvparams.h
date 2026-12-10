@@ -73,6 +73,60 @@
 #define RISCV_PMP_PRESENT           0
 
 /**
+ * @brief   The core has the interrupt nesting control CSR (0xBC1).
+ */
+#define RISCV_QINGKE_HAS_INESTCR    1
+
+/**
+ * @brief   1 when the SysTick counter and compare registers are 64 bits
+ *          wide, 0 when they are 32 bits wide.
+ * @note    The QingKe V3B SysTick is 32 bits wide, its software interrupt
+ *          request bit is in the status register.
+ */
+#define RISCV_QINGKE_STK_64BIT      0
+
+/**
+ * @brief   A @p fence.i follows every global interrupt mask through
+ *          @p mstatus.
+ * @note    Measured unnecessary on the CH32V205 (a pending interrupt is
+ *          never taken after the @p csrci), the masks through the PFIC are
+ *          always followed by one.
+ */
+#define RISCV_QINGKE_MASK_FENCE     0
+
+/**
+ * @brief   The @p lr.w and @p sc.w instructions form an atomic sequence.
+ * @note    The QingKe V3B has no A extension at all.
+ */
+#define RISCV_QINGKE_LRSC_ATOMIC    0
+
+/**
+ * @brief   The advanced (fast interrupt) kernel mode is supported.
+ * @note    Its hardware stacking and nesting behaviour was measured on the
+ *          CH32V205.
+ */
+#define RISCV_QINGKE_ADVANCED_SUPPORTED 1
+
+/**
+ * @brief   Value written in the interrupt system control CSR by the
+ *          advanced kernel mode.
+ * @note    Hardware stacking, nesting and one preemption bit.
+ */
+#define RISCV_QINGKE_INTSYSCR_ADVANCED  0x00000007U
+
+/**
+ * @brief   Default value written in the core configuration CSR at reset.
+ * @note    The instruction prefetch is enabled, without it the core runs
+ *          about three times slower.
+ * @note    Code that masks the interrupts through the CSR 0x800, like the
+ *          vendor's @p __disable_irq(), needs @p CORECFGR_IE_REMAP_EN in
+ *          the value written at reset too (@p CRT0_CORECFGR_INIT): the
+ *          reference manual (9.5.4.4) gives that CSR as read only without
+ *          it.
+ */
+#define RISCV_QINGKE_CORECFGR_DEFAULT   0x00000001U
+
+/**
  * @brief   QingKe custom CSR addresses.
  * @note    The reference manual (9.5.4.4) gives @p GINTENR as writable only
  *          when @p CORECFGR_IE_REMAP_EN is set, and as a read only copy of

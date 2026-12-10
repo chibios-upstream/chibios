@@ -64,7 +64,7 @@ SECTIONS
        sections with a suffix, which the compiler does not emit, are sorted
        by name. CRT0 walks the pre-init and init arrays forward and the fini
        array backward. */
-    .xtors : ALIGN(4)
+    .xtors (READONLY) : ALIGN(4)
     {
         __preinit_array_base__ = .;
         KEEP(*(SORT(.preinit_array.*)))

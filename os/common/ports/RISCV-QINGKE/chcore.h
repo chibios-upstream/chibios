@@ -19,12 +19,16 @@
 /**
  * @file    RISCV-QINGKE/chcore.h
  * @brief   RISC-V QingKe port macros and structures.
- * @details Port for the WCH QingKe V3B core and its PFIC interrupt controller.
+ * @details Port for the WCH QingKe V3B and V4C cores and their PFIC
+ *          interrupt controller, the core parameters come from the
+ *          @p rvparams.h of the device.
  *          The port has two modes, see @p RISCV_QINGKE_SIMPLIFIED_PRIORITY.
  *          In the compact mode hardware stacking and interrupts nesting are
  *          off and the kernel lock is the @p MIE bit of @p mstatus. In the
  *          advanced mode both are on, the kernel lock is the PFIC priority
  *          threshold and there is a fast interrupts class above the kernel.
+ *          The advanced mode is available only on the cores where it was
+ *          measured, see @p RISCV_QINGKE_ADVANCED_SUPPORTED.
  *
  * @addtogroup RISCV_QINGKE_CORE
  * @{
@@ -155,6 +159,41 @@
 
 #if defined(CH_CFG_SMP_MODE) && (CH_CFG_SMP_MODE != FALSE)
 #error "SMP not supported by this port"
+#endif
+
+/* The core parameters come from the rvparams.h of the device, a missing one
+   would be read as 0 and select the V3B behaviour without a warning.*/
+#if !defined(RISCV_QINGKE_HAS_INESTCR) ||                                   \
+    !defined(RISCV_QINGKE_STK_64BIT) ||                                     \
+    !defined(RISCV_QINGKE_MASK_FENCE) ||                                    \
+    !defined(RISCV_QINGKE_LRSC_ATOMIC) ||                                   \
+    !defined(RISCV_QINGKE_ADVANCED_SUPPORTED) ||                            \
+    !defined(RISCV_QINGKE_INTSYSCR_ADVANCED) ||                             \
+    !defined(RISCV_QINGKE_CORECFGR_DEFAULT) ||                              \
+    !defined(RISCV_PFIC_PRIORITY_BITS) || !defined(RISCV_NUM_INTERRUPTS)
+#error "rvparams.h of the device lacks a QingKe core parameter"
+#endif
+
+/* The advanced mode relies on hardware stacking and nesting behaviour that
+   has to be measured on each core. RISCV_QINGKE_ADVANCED_UNVERIFIED lets a
+   test application be built for the measurement.*/
+#if (RISCV_QINGKE_SIMPLIFIED_PRIORITY == FALSE) &&                          \
+    (RISCV_QINGKE_ADVANCED_SUPPORTED == 0) &&                               \
+    !defined(RISCV_QINGKE_ADVANCED_UNVERIFIED)
+#error "the advanced mode is not supported on this QingKe core"
+#endif
+
+/* An application built with the LR and SC instructions would use them for
+   its atomic operations. RISCV_QINGKE_ALLOW_LRSC lets a test application
+   that probes the instructions be built, it has to be defined for the C
+   and for the assembly modules (UDEFS and UADEFS). The compilers older
+   than the Zaamo and Zalrsc names define __riscv_a or __riscv_atomic for
+   the whole A extension. A Zaamo setting on a core without the A
+   extension (V3B, V3C) is not checked.*/
+#if (defined(__riscv_zalrsc) || defined(__riscv_a) ||                       \
+     (defined(__riscv_atomic) && !defined(__riscv_zaamo))) &&               \
+    (RISCV_QINGKE_LRSC_ATOMIC == 0) && !defined(RISCV_QINGKE_ALLOW_LRSC)
+#error "no atomic LR/SC on this QingKe core, remove A and Zalrsc from -march"
 #endif
 
 /* The thread start code is named after the port mode. The mode option is
@@ -302,17 +341,19 @@
 
 /**
  * @brief   PFIC threshold used as kernel lock in the advanced mode.
- * @details With one preemption bit the priorities 0x80 and 0xC0 form the
- *          kernel class, masked by this threshold, the priorities 0x00 and
- *          0x40 form the fast class, which preempts the kernel class and is
- *          not masked by the kernel lock.
+ * @details Bit 7 of the priority is the preemption bit: the priorities from
+ *          0x80 up form the kernel class, masked by this threshold, the
+ *          priorities below 0x80 form the fast class, which preempts the
+ *          kernel class and is not masked by the kernel lock.
  */
 #define RISCV_QINGKE_KERNEL_THRESHOLD   0x80
 
 /**
  * @brief   Lowest priority, default of the interrupts after startup.
+ * @note    0xC0 with two priority bits, 0xE0 with three.
  */
-#define RISCV_QINGKE_LOWEST_PRIORITY    0xC0
+#define RISCV_QINGKE_LOWEST_PRIORITY    RISCV_QINGKE_PRIORITY_MASK
+
 /** @} */
 
 /**
@@ -550,9 +591,9 @@ struct port_context {
  *          is responsible for the context switch between 2 threads.
  * @note    The implementation of this code affects <b>directly</b> the context
  *          switch performance so optimize here as much as you can.
- * @note    The core has no PMP, the stack check is a software check of the
- *          stack pointer against the working area base of the thread being
- *          switched out.
+ * @note    The stack check is a software check of the stack pointer
+ *          against the working area base of the thread being switched
+ *          out, the port does not use the PMP of the cores that have one.
  *
  * @param[in] ntp       the thread to be switched in
  * @param[in] otp       the thread to be switched out
@@ -672,15 +713,16 @@ static inline bool port_is_isr_context(void) {
  *          Advanced mode: the PFIC threshold is raised to the kernel level,
  *          the fast class stays enabled.
  * @note    Compact mode: the reference manual asks for a @p fence.i after
- *          masking the interrupts through a CSR, it is not used. Measured
- *          on a CH32V205 with an interrupt swept in single cycle steps
- *          across the instruction, from RAM and from flash, at 8 and at
- *          192MHz: no interrupt is taken after it.
+ *          masking the interrupts through a CSR. It is used on the cores
+ *          that set @p RISCV_QINGKE_MASK_FENCE. On the CH32V205 it is not:
+ *          measured with an interrupt swept in single cycle steps across
+ *          the instruction, from RAM and from flash, at 8 and at 192MHz, no
+ *          interrupt is taken after it.
  */
 static inline void port_lock(void) {
 
 #if RISCV_QINGKE_SIMPLIFIED_PRIORITY == TRUE
-  __asm__ volatile ("csrci mstatus, 8" : : : "memory");
+  __asm__ volatile ("csrci mstatus, 8" __QINGKE_MASK_FENCE : : : "memory");
 #else
   /* Measured on a CH32V205: a pending interrupt of the kernel class can
      still be taken during the two instruction slots that follow the
@@ -782,7 +824,7 @@ static inline void port_unlock_from_isr(void) {
  */
 static inline void port_disable(void) {
 
-  __asm__ volatile ("csrci mstatus, 8" : : : "memory");
+  __asm__ volatile ("csrci mstatus, 8" __QINGKE_MASK_FENCE : : : "memory");
 }
 
 /**
@@ -795,7 +837,7 @@ static inline void port_disable(void) {
 static inline void port_suspend(void) {
 
 #if RISCV_QINGKE_SIMPLIFIED_PRIORITY == TRUE
-  __asm__ volatile ("csrci mstatus, 8" : : : "memory");
+  __asm__ volatile ("csrci mstatus, 8" __QINGKE_MASK_FENCE : : : "memory");
 #else
   QINGKE_PFIC(QINGKE_PFIC_ITHRESDR) = RISCV_QINGKE_KERNEL_THRESHOLD;
   __asm__ volatile ("nop\n\tnop\n\tcsrsi mstatus, 8" : : : "memory");
