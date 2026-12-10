@@ -17,23 +17,14 @@
 #ifndef TESTLOG_H
 #define TESTLOG_H
 
-#define LOG_SIZE                12288U
+#include "portab.h"
+
 #define LOG_MAGIC               0x4C4F4732U     /* "LOG2" */
 
 /* Span of the kernel interrupt entry and exit code watched by the coverage
    map, one bit per halfword.*/
 #define COVER_WORDS             8U
 #define COVER_SPAN              (COVER_WORDS * 32U * 2U)
-
-/* TIM2, used raw: there is no HAL in this application.*/
-#define RCC_PB1PCENR            (*(volatile uint32_t *)0x4002101CU)
-#define TIM2_CTLR1              (*(volatile uint32_t *)0x40000000U)
-#define TIM2_DMAINTENR          (*(volatile uint32_t *)0x4000000CU)
-#define TIM2_INTFR              (*(volatile uint32_t *)0x40000010U)
-#define TIM2_CNT                (*(volatile uint32_t *)0x40000024U)
-#define TIM2_PSC                (*(volatile uint32_t *)0x40000028U)
-#define TIM2_ATRLR              (*(volatile uint32_t *)0x4000002CU)
-#define TIM2_IRQ                44U
 
 /* Read back through a debug probe by an external tool, keep the layout:
    32 header words then the text.*/

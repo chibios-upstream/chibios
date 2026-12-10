@@ -17,7 +17,8 @@
 #ifndef TESTLOG_H
 #define TESTLOG_H
 
-#define LOG_SIZE                12288U
+#include "portab.h"
+
 #define LOG_MAGIC               0x4C4F4732U     /* "LOG2" */
 
 /* Read back through a debug probe by an external tool, keep the layout,

@@ -15,8 +15,8 @@
 */
 
 /*
- * Kernel-only test application for the RISCV-QINGKE port on a CH32V205,
- * NIL version.
+ * Kernel-only test application for the RISCV-QINGKE port, NIL version, one
+ * image per device, see make/.
  *
  * No HAL is used. The system tick comes from the core SysTick, left free
  * running by the port as the realtime counter: the tick handler moves the
@@ -40,10 +40,36 @@
 
 #include "testlog.h"
 
-/* The chip runs from the 8MHz internal oscillator after reset.*/
-#define HCLK_FREQUENCY          8000000U
+/* The chip runs from its internal oscillator after reset, HCLK_FREQUENCY
+   is given by portab.h.*/
 #define TICK_PERIOD             (HCLK_FREQUENCY / CH_CFG_ST_FREQUENCY)
 #define TICK_MARGIN             16U
+
+/* Test suites run by this image. On the devices with little flash the
+   two suites can be built as two images.*/
+#if !defined(TEST_RUN_NIL)
+#define TEST_RUN_NIL            TRUE
+#endif
+#if !defined(TEST_RUN_OSLIB)
+#define TEST_RUN_OSLIB          TRUE
+#endif
+
+/* The SysTick counter is set to this value before the system tick starts,
+   its low word wraps about 2^20 cycles later, early in the test run.*/
+#if !defined(TEST_STK_SEED)
+#define TEST_STK_SEED           TRUE
+#endif
+#define STK_SEED_VALUE          0xFFF00000U
+
+/* Negative control of the SysTick wrap check, 64 bits SysTick only: the
+   high word of the compare is set to zero once and never updated, the tick
+   must stop when the counter low word wraps.*/
+#if defined(TEST_STK_FREEZE_CMPH) && (RISCV_QINGKE_STK_64BIT == 0)
+#error "TEST_STK_FREEZE_CMPH needs a 64 bits SysTick"
+#endif
+#if defined(TEST_STK_FREEZE_CMPH) && (TEST_STK_SEED == FALSE)
+#error "TEST_STK_FREEZE_CMPH needs TEST_STK_SEED, the ticks stop at the wrap"
+#endif
 
 volatile struct test_log test_log __attribute__((section(".noinit"), used));
 
@@ -59,7 +85,7 @@ static bool log_line_is_wanted(void) {
   static const char * const keep[] = {
     "--- Test Case", "--- Result", "=== Test Sequence", "Final result",
     "*** ChibiOS", "*** Compiled", "--- Port Info", "--- Core Variant",
-    "--- Compiler"
+    "--- Compiler", "--- SysTick"
   };
   size_t i, j;
 
@@ -95,6 +121,12 @@ static void log_char(uint8_t b) {
     return;
   }
   if (log_line_is_wanted()) {
+    /* On the devices with little RAM the test case titles are cut short,
+       the reader only counts them.*/
+    if ((LOG_TITLE_MAX > 0U) && (log_line_len > LOG_TITLE_MAX) &&
+        (log_line[0] == '-') && (log_line[4] == 'T')) {
+      log_line_len = LOG_TITLE_MAX;
+    }
     if (test_log.length + log_line_len + 1U <= LOG_SIZE) {
       for (i = 0; i < log_line_len; i++) {
         test_log.text[test_log.length++] = log_line[i];
@@ -145,6 +177,106 @@ static const struct BaseSequentialStreamVMT log_vmt = {
 
 static BaseSequentialStream log_stream = {&log_vmt};
 
+static uint32_t stk_seed_cnt;
+
+/*
+ * Arms the SysTick compare.
+ */
+static inline void tick_set_compare(uint32_t cmp) {
+
+#if defined(TEST_STK_FREEZE_CMPH)
+  QINGKE_STK(QINGKE_STK_CMP) = cmp;
+#else
+  qingke_stk_set_compare(cmp);
+#endif
+}
+
+/*
+ * Writes an unsigned number in decimal to the log stream.
+ */
+static void log_u32(uint32_t n) {
+  char buf[10];
+  size_t i = sizeof (buf);
+
+  do {
+    buf[--i] = (char)('0' + (n % 10U));
+    n /= 10U;
+  } while (n != 0U);
+  streamWrite(&log_stream, (const uint8_t *)&buf[i], sizeof (buf) - i);
+}
+
+static void log_str(const char *str) {
+  size_t n = 0U;
+
+  while (str[n] != '\0') {
+    n++;
+  }
+  streamWrite(&log_stream, (const uint8_t *)str, n);
+}
+
+/*
+ * Moves the SysTick counter close to the wrap of its low word, before the
+ * system tick starts. The counter is stopped while it is written.
+ */
+static void stk_seed(void) {
+
+#if TEST_STK_SEED == TRUE
+  QINGKE_STK(QINGKE_STK_CTLR) = QINGKE_STK(QINGKE_STK_CTLR) &
+                                ~QINGKE_STK_CTLR_STE;
+  QINGKE_STK(QINGKE_STK_CNT)  = STK_SEED_VALUE;
+#if RISCV_QINGKE_STK_64BIT == 1
+  QINGKE_STK(QINGKE_STK_CNTH) = 0U;
+#endif
+  QINGKE_STK(QINGKE_STK_CTLR) = QINGKE_STK(QINGKE_STK_CTLR) |
+                                QINGKE_STK_CTLR_STE;
+#endif
+  stk_seed_cnt = QINGKE_STK(QINGKE_STK_CNT);
+}
+
+/*
+ * Judges the system tick over the counter wrap: the low word of the counter
+ * has wrapped, into the high word on a 64 bits SysTick, and the ticks
+ * served match the time elapsed.
+ */
+static bool stk_check(uint32_t cnt) {
+  uint32_t hi, elapsed, expected;
+  bool wrapped;
+
+  elapsed  = cnt - stk_seed_cnt;
+  expected = elapsed / TICK_PERIOD;
+#if RISCV_QINGKE_STK_64BIT == 1
+  hi       = QINGKE_STK(QINGKE_STK_CNTH);
+  wrapped  = hi != 0U;
+#else
+  hi       = 0U;
+  wrapped  = cnt < STK_SEED_VALUE;
+#endif
+#if TEST_STK_SEED == TRUE
+  /* A seed that did not take leaves the counter low, below the seed.*/
+  wrapped  = wrapped && (stk_seed_cnt >= STK_SEED_VALUE);
+#else
+  wrapped  = true;
+#endif
+
+  log_str("--- SysTick wrap: high word ");
+  log_u32(hi);
+  log_str(", ticks ");
+  log_u32(test_log.ticks);
+  log_str(", rescheduled ");
+  log_u32(test_log.ticks_rescheduled);
+  log_str(", expected ");
+  log_u32(expected);
+  log_str("\r\n");
+
+  /* A deadline found already passed is re-armed one period later and
+     counted, it is rare: a run that reschedules often is not judged
+     good.*/
+  return wrapped &&
+         (test_log.ticks <= expected + 1U) &&
+         (test_log.ticks + test_log.ticks_rescheduled + 2U >= expected) &&
+         (test_log.ticks_rescheduled <= (expected / 64U) + 2U);
+}
+
 /*
  * System tick, SysTick compare interrupt.
  */
@@ -161,10 +293,11 @@ CH_IRQ_HANDLER(Vector30) {
 
   /* The match that caused this interrupt is acknowledged before the next
      one is armed, so that a match on the new compare value is never
-     cleared. The software interrupt request in the same register is left
-     as it is: nothing in this application sets it, the read and the write
-     need no protection.*/
-  QINGKE_STK(QINGKE_STK_SR) = QINGKE_STK(QINGKE_STK_SR) & ~1U;
+     cleared. On the V3B the software interrupt request is in the same
+     register and is left as it is: nothing in this application sets it,
+     the read and the write need no protection. On the V4 it is in the
+     control register.*/
+  QINGKE_STK(QINGKE_STK_SR) = QINGKE_STK(QINGKE_STK_SR) & ~QINGKE_STK_SR_CNTIF;
 
   /* The compare is equality-only on a free running counter. After writing
      the next deadline the counter is sampled again. A deadline that is
@@ -176,14 +309,14 @@ CH_IRQ_HANDLER(Vector30) {
      is moved forward unless the match flag shows that it has been seen.*/
   cmp += TICK_PERIOD;
   while (true) {
-    QINGKE_STK(QINGKE_STK_CMP) = cmp;
+    tick_set_compare(cmp);
     do {
       cnt = QINGKE_STK(QINGKE_STK_CNT);
     } while ((cmp - cnt) <= TICK_MARGIN);
     if ((int32_t)(cmp - cnt) > 0) {
       break;
     }
-    if ((QINGKE_STK(QINGKE_STK_SR) & 1U) != 0U) {
+    if ((QINGKE_STK(QINGKE_STK_SR) & QINGKE_STK_SR_CNTIF) != 0U) {
       break;
     }
     cmp = cnt + TICK_PERIOD;
@@ -208,9 +341,13 @@ static void tick_start(void) {
      again by the old compare value.*/
   QINGKE_STK(QINGKE_STK_CTLR) = QINGKE_STK(QINGKE_STK_CTLR) &
                                 ~QINGKE_STK_CTLR_STIE;
+#if defined(TEST_STK_FREEZE_CMPH)
+  QINGKE_STK(QINGKE_STK_CMPH) = 0U;
+#endif
   cmp = QINGKE_STK(QINGKE_STK_CNT) + TICK_PERIOD;
-  QINGKE_STK(QINGKE_STK_CMP) = cmp;
-  QINGKE_STK(QINGKE_STK_SR)  = QINGKE_STK(QINGKE_STK_SR) & ~1U;
+  tick_set_compare(cmp);
+  QINGKE_STK(QINGKE_STK_SR)  = QINGKE_STK(QINGKE_STK_SR) &
+                                ~QINGKE_STK_SR_CNTIF;
   qingke_irq_force_clear(QINGKE_IRQ_SYSTICK);
 
   /* As in the handler, the first deadline is good when the counter, sampled
@@ -223,11 +360,11 @@ static void tick_start(void) {
     if ((int32_t)(cmp - cnt) > 0) {
       break;
     }
-    if ((QINGKE_STK(QINGKE_STK_SR) & 1U) != 0U) {
+    if ((QINGKE_STK(QINGKE_STK_SR) & QINGKE_STK_SR_CNTIF) != 0U) {
       break;
     }
     cmp = cnt + TICK_PERIOD;
-    QINGKE_STK(QINGKE_STK_CMP) = cmp;
+    tick_set_compare(cmp);
   }
   QINGKE_STK(QINGKE_STK_CTLR) = QINGKE_STK(QINGKE_STK_CTLR) |
                                 QINGKE_STK_CTLR_STIE;
@@ -270,12 +407,19 @@ static THD_FUNCTION(Tester, arg) {
      reset before anything interesting happens.*/
   chThdSleepMilliseconds(500);
 
+#if TEST_RUN_NIL == TRUE
   test_log.rt_failed    = (uint32_t)test_execute(&log_stream, &nil_test_suite);
+#endif
+#if TEST_RUN_OSLIB == TRUE
   test_log.oslib_failed = (uint32_t)test_execute(&log_stream,
                                                  &oslib_test_suite);
+#endif
 
   /* Parked with interrupts disabled: a probe can read the log safely.*/
   chSysDisable();
+  if (!stk_check(QINGKE_STK(QINGKE_STK_CNT))) {
+    chSysHalt("SysTick wrap");
+  }
   test_log.status = 1U;
   while (true) {
   }
@@ -319,6 +463,7 @@ int main(void) {
      this point is reached when all of them are sleeping: the tick that
      wakes them up is started here.*/
   chSysInit();
+  stk_seed();
   tick_start();
 
   /* This is now the idle thread loop.*/

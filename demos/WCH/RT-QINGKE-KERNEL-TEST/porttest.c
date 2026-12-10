@@ -74,7 +74,7 @@ static THD_FUNCTION(lw_thread, arg) {
 
 /* TIM2 through the kernel interrupt entry. Once the fast interrupt storm is
    running the timer is routed to its fast handler and must never get here.*/
-CH_IRQ_HANDLER(VectorB0) {
+CH_IRQ_HANDLER(TIM2_IRQ_HANDLER) {
 
   CH_IRQ_PROLOGUE();
 
@@ -203,16 +203,8 @@ static void lockwin_test(void) {
 /* Priorities, preemption and CSR preservation.                              */
 /*===========================================================================*/
 
-/*
- * Four spare interrupt lines pended by software, in priority order: two of
- * the fast class, each routed to its handler through a VTF channel, and two
- * of the kernel class, served through the kernel interrupt entry.
- */
-#define MX_F1                   18U         /* Index 0, VTF channel 1.*/
-#define MX_F2                   19U         /* Index 1, VTF channel 2.*/
-#define MX_K1                   16U         /* Index 2, Vector40.*/
-#define MX_K2                   17U         /* Index 3, Vector44.*/
-
+/* The four spare interrupt lines MX_F1, MX_F2, MX_K1 and MX_K2 are given
+   by portab.h.*/
 #define MX_SW_MEPC              0x00001234U
 
 static const uint8_t mx_irq[4]  = {MX_F1, MX_F2, MX_K1, MX_K2};
@@ -290,14 +282,14 @@ PORT_FAST_IRQ_HANDLER(mx_f2_handler) {
   mx_service(1U);
 }
 
-CH_IRQ_HANDLER(Vector40) {
+CH_IRQ_HANDLER(MX_K1_HANDLER) {
 
   CH_IRQ_PROLOGUE();
   mx_service(2U);
   CH_IRQ_EPILOGUE();
 }
 
-CH_IRQ_HANDLER(Vector44) {
+CH_IRQ_HANDLER(MX_K2_HANDLER) {
 
   CH_IRQ_PROLOGUE();
   mx_service(3U);
@@ -390,12 +382,12 @@ static void matrix_test(void) {
   /* All four pending at once: service order.*/
   test_log.selftest_step = 0x300U;
   mx_reset();
-  __asm__ volatile ("csrci mstatus, 8");
+  __asm__ volatile ("csrci mstatus, 8" __QINGKE_MASK_FENCE : : : "memory");
   for (i = 0U; i < 4U; i++) {
     qingke_irq_force(mx_irq[3U - i]);
   }
   NOPS8();
-  __asm__ volatile ("csrsi mstatus, 8");
+  __asm__ volatile ("csrsi mstatus, 8" : : : "memory");
   mx_wait(4U);
   test_log.pend_order = mx.seq;
 

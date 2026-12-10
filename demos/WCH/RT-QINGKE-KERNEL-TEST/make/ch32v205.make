@@ -91,9 +91,9 @@ MCU  = rv32imc_zba_zbb_zbc_zbs
 
 # Imported source files and paths.
 CHIBIOS  := ../../..
-CONFDIR  := ./cfg
-BUILDDIR := ./build
-DEPDIR   := ./.dep
+CONFDIR  := ./cfg/ch32v205
+BUILDDIR := ./build/ch32v205
+DEPDIR   := ./.dep/ch32v205
 
 # Licensing files.
 include $(CHIBIOS)/os/license/license.mk

@@ -85,36 +85,39 @@ endif
 PROJECT = ch
 
 # Target settings.
-# The QingKe V3B is RV32IMC with the Zba, Zbb, Zbc and Zbs bit manipulation
-# extensions, there are no atomic instructions.
-MCU  = rv32imc_zba_zbb_zbc_zbs
+# The QingKe V4C is RV32IMAC, but its LR and SC execute as plain loads and
+# stores and SC always reports success, so an LR/SC sequence is not atomic.
+# Only the AMO instructions are enabled: a compare-and-swap then fails to
+# link instead of losing updates at run time.
+MCU  = rv32imc_zaamo
 
 # Imported source files and paths.
 CHIBIOS  := ../../..
-CONFDIR  := ./cfg
-BUILDDIR := ./build
-DEPDIR   := ./.dep
+CONFDIR  := ./cfg/ch32x035
+BUILDDIR := ./build/ch32x035
+DEPDIR   := ./.dep/ch32x035
 
 # Licensing files.
 include $(CHIBIOS)/os/license/license.mk
 # Startup files.
-include $(CHIBIOS)/os/common/startup/RISCV-QINGKE/compilers/GCC/mk/startup_ch32v205.mk
+include $(CHIBIOS)/os/common/startup/RISCV-QINGKE/compilers/GCC/mk/startup_ch32x035.mk
 # RTOS files (optional).
-include $(CHIBIOS)/os/nil/nil.mk
+include $(CHIBIOS)/os/rt/rt.mk
 include $(CHIBIOS)/os/common/ports/RISCV-QINGKE/compilers/GCC/mk/port.mk
 # Auto-build files in ./source recursively.
 include $(CHIBIOS)/tools/mk/autobuild.mk
 # Other files (optional).
 include $(CHIBIOS)/os/test/test.mk
-include $(CHIBIOS)/test/nil/nil_test.mk
+include $(CHIBIOS)/test/rt/rt_test.mk
 include $(CHIBIOS)/test/oslib/oslib_test.mk
 
 # Define linker script file here
-LDSCRIPT= $(STARTUPLD)/CH32V205xC.ld
+LDSCRIPT= $(STARTUPLD)/CH32X035x8.ld
 
 # C sources.
 CSRC = $(ALLCSRC) \
        $(TESTSRC) \
+       porttest.c \
        main.c
 
 # C++ sources.
@@ -146,10 +149,13 @@ CPPWARN = -Wall -Wextra -Wundef
 #
 
 # List all user C define here, like -D_DEBUG=1
-# NOTE: The options tested by the port assembly code, the port mode and
-#       the debug options, go in both UDEFS and UADEFS. The advanced
-#       mode is -DRISCV_QINGKE_SIMPLIFIED_PRIORITY=FALSE in both.
-UDEFS =
+# NOTE: The options tested by the port assembly code and the debug
+#       options go in both UDEFS and UADEFS. The QingKe V4C runs the
+#       compact mode only.
+# NOTE: The RT and OSLIB suites together do not fit in the 62KB of flash,
+#       this image runs the RT suite. The OSLIB image is built with
+#       UDEFS=-DTEST_RUN_RT=FALSE on the command line.
+UDEFS = -DTEST_RUN_OSLIB=FALSE
 
 # Define ASM defines here
 UADEFS =
