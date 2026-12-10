@@ -454,20 +454,21 @@ flash_error_t rpEflStartEraseBlock(hal_efl_driver_c *self,
  *          the XIP-off window, otherwise the caller serializes the
  *          driver accesses.  Do not call it with the driver already
  *          acquired through @p flsAcquireExclusive().
- * @note    If @p rpEflBeforeXipOff() refuses the operation the ID is
- *          zeroed and @p FLASH_ERROR_HW_FAILURE is returned.
+ * @note    On any error the ID buffer is zeroed, it is never left stale
+ *          or partially written.
  *
  * @param[in,out] self  pointer to an EFL driver instance
  * @param[out] uid      pointer to an 8-byte buffer for the unique ID
  * @return              An error code.
  * @retval FLASH_NO_ERROR           if the unique ID has been read.
  * @retval FLASH_BUSY_ERASING       if there is an erase operation in progress.
- * @retval FLASH_ERROR_HW_FAILURE   on communication or controller
- *                                  failures, including transfer
- *                                  timeouts and XIP exit/restore
- *                                  failures propagated from the lower
- *                                  layer.  No other error codes are
- *                                  returned by this function.
+ * @retval FLASH_ERROR_HW_FAILURE   if @p rpEflBeforeXipOff() refused the
+ *                                  operation, or on communication or
+ *                                  controller failures, including
+ *                                  transfer timeouts and XIP
+ *                                  exit/restore failures propagated from
+ *                                  the lower layer.  No other error
+ *                                  codes are returned by this function.
  *
  * @api
  */
@@ -492,6 +493,7 @@ flash_error_t rpEflReadUniqueId(hal_efl_driver_c *self, uint8_t *uid) {
 #if HAL_USE_MUTUAL_EXCLUSION == TRUE
     drvUnlock(self);
 #endif
+    memset(uid, 0, RP_FLASH_UNIQUE_ID_SIZE);
     return FLASH_BUSY_ERASING;
   }
 
@@ -517,6 +519,9 @@ flash_error_t rpEflReadUniqueId(hal_efl_driver_c *self, uint8_t *uid) {
 
   if (err == FLASH_NO_ERROR) {
     memcpy(uid, rx + 4U, RP_FLASH_UNIQUE_ID_SIZE);
+  }
+  else {
+    memset(uid, 0, RP_FLASH_UNIQUE_ID_SIZE);
   }
 
   return err;

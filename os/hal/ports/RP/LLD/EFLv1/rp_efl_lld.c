@@ -462,19 +462,20 @@ flash_error_t efl_lld_verify_erase(void *instance, flash_sector_t sector) {
  * @brief   Reads the flash chip's unique ID.
  * @note    The JEDEC 0x4B command is issued at runtime, which requires
  *          exiting and re-entering XIP mode.
- * @note    If @p rpEflBeforeXipOff() refuses the operation the ID is
- *          zeroed and @p FLASH_ERROR_HW_FAILURE is returned.
+ * @note    On any error the ID buffer is zeroed, it is never left stale
+ *          or partially written.
  *
  * @param[in] eflp      pointer to a @p EFlashDriver structure
  * @param[out] uid      pointer to an 8-byte buffer for the unique ID
  * @return              An error code.
  * @retval FLASH_NO_ERROR           if the unique ID has been read.
- * @retval FLASH_ERROR_HW_FAILURE   on communication or controller
- *                                  failures, including transfer
- *                                  timeouts and XIP exit/restore
- *                                  failures propagated from the lower
- *                                  layer.  No other error codes are
- *                                  returned by this function.
+ * @retval FLASH_ERROR_HW_FAILURE   if @p rpEflBeforeXipOff() refused the
+ *                                  operation, or on communication or
+ *                                  controller failures, including
+ *                                  transfer timeouts and XIP
+ *                                  exit/restore failures propagated from
+ *                                  the lower layer.  No other error
+ *                                  codes are returned by this function.
  *
  * @api
  */
@@ -500,6 +501,9 @@ flash_error_t efl_lld_read_unique_id(EFlashDriver *eflp, uint8_t *uid) {
 
   if (err == FLASH_NO_ERROR) {
     memcpy(uid, rx + 4U, RP_FLASH_UNIQUE_ID_SIZE);
+  }
+  else {
+    memset(uid, 0, RP_FLASH_UNIQUE_ID_SIZE);
   }
 
   return err;
