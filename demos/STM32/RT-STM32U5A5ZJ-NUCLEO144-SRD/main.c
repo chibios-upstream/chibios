@@ -68,6 +68,7 @@
 /* Demo data structures and variables.                                       */
 /*===========================================================================*/
 
+#if DEMO_USE_AUTONOMOUS_PROBE == TRUE
 typedef struct __attribute__((aligned(32))) {
   uint32_t CTR1;
   uint32_t CTR2;
@@ -80,6 +81,7 @@ typedef struct __attribute__((aligned(32))) {
 
 DEMO_SRAM4_DATA static demo_lpdma_node_t probe_node;
 DEMO_SRAM4_DATA static uint32_t probe_words[2];
+#endif
 
 static virtual_timer_t stop2_wake_vt;
 static binary_semaphore_t stop2_wake_sem;

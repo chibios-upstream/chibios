@@ -123,13 +123,12 @@ connected. No SWD session was active during the measurements.
   restore failures, and zero timestamp recoveries.
 - The PA1 capture spanning STOP2 entry and timer wake showed a continuous
   0.99996 Hz square wave with 50% duty cycle.
-- An early console wake completed after 5255 ticks (642 ms), without incrementing
+- An early console wake completed after 5311 ticks (649 ms), without incrementing
   the timer-wake count or recording a clock restore failure.
 
 The demo configures an active MSIK consumer, a 4 MHz range, and Stop retention
 in `mcuconf.h`. This keeps MSIK within the 24 MHz Stop limit and its range
 unchanged across wake-up, as required by the upstream clock-resume path.
-Shared HAL and XHAL sources are unchanged.
 
 These tests validate operation and the autonomous signal; supply current was
 not measured.
