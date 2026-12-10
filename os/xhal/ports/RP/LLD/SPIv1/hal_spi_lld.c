@@ -263,6 +263,10 @@ static void spi_lld_serve_tx_interrupt(SPIDriver *spip, uint32_t ct) {
  *          the terminal event is claimed. A service left pending on a
  *          core by a terminated transfer, possibly after a stop performed
  *          by the other core which put the SSP in reset, is discarded.
+ * @note    The system lock, the SMP spinlock, is held while
+ *          @p spi_lld_stop_transfer() waits for up to 8 frames still in
+ *          the TX FIFO to be clocked out, about 1-2 us at the bit rates
+ *          where overruns happen.
  *
  * @param[in] spip      pointer to the @p SPIDriver object
  */
