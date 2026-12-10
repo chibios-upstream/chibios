@@ -4,8 +4,21 @@
  *          other cores, park threads, or perform any other preparation
  *          required before flash becomes temporarily unavailable through XIP.
  * @note    This hook is called in thread context while XIP is still enabled.
+ * @note    A refusal reaches the caller as @p FLASH_ERROR_HW_FAILURE. MFS
+ *          enters @p MFS_ERROR on any flash error and stays there until
+ *          the next @p mfsStart(), so it does not retry the operation.
+ *
+ * @return              The XIP-off permission.
+ * @retval true         if flash can be taken out of XIP.
+ * @retval false        if the preparation failed, for example because the
+ *                      other core could not be parked. The hook must undo
+ *                      whatever it started before returning, such as
+ *                      withdrawing a park request or releasing the other
+ *                      core, because @p rpEflAfterXipOn() is not called
+ *                      after a refusal. The flash operation then fails
+ *                      with @p FLASH_ERROR_HW_FAILURE without leaving XIP.
  */
-void rpEflBeforeXipOff(void);
+bool rpEflBeforeXipOff(void);
 
 /**
  * @brief   Hook invoked immediately after the RP EFL driver restores XIP.
