@@ -720,8 +720,9 @@ __STATIC_INLINE void pioSmConfigSetClkdivX(rp_pio_sm_config_t *cfgp,
 
 /**
  * @brief   Sets the clock divider from a target frequency.
- * @details Computes the 16.8 fixed point divider from the system clock
- *          frequency, same arithmetic as @p pioSmSetFrequencyX().
+ * @details Computes the 16.8 fixed point divider from the current system
+ *          clock frequency, same arithmetic as @p pioSmSetFrequencyX().
+ * @note    A later clock switch does not update the divider.
  *
  * @param[in,out] cfgp  pointer to a rp_pio_sm_config_t structure
  * @param[in] freq_hz   desired PIO clock frequency in Hz
@@ -736,7 +737,7 @@ __STATIC_INLINE void pioSmConfigSetFrequencyX(rp_pio_sm_config_t *cfgp,
 
   /* Wide intermediate: narrowing before the range check could let a
      truncated out-of-range divider pass it.*/
-  div_fp8 = ((uint64_t)RP_CLK_SYS_FREQ << 8) / freq_hz;
+  div_fp8 = ((uint64_t)rp_clock_get_hz(RP_CLK_SYS) << 8) / freq_hz;
 
   /* Divider must be in [1.0, 65536.0]: the target frequency can neither
      exceed the system clock nor undershoot sysclk / 65536.*/
@@ -2170,8 +2171,9 @@ __STATIC_INLINE void pioSmSetPCX(const rp_pio_sm_t *smp, uint32_t addr) {
 
 /**
  * @brief   Sets the clock divider from a target frequency.
- * @details Computes the integer and fractional divider from the system
- *          clock frequency and the desired PIO clock rate.
+ * @details Computes the integer and fractional divider from the current
+ *          system clock frequency and the desired PIO clock rate.
+ * @note    A later clock switch does not update the divider.
  *
  * @param[in] smp       pointer to a rp_pio_sm_t structure
  * @param[in] freq_hz   desired PIO clock frequency in Hz
@@ -2179,7 +2181,7 @@ __STATIC_INLINE void pioSmSetPCX(const rp_pio_sm_t *smp, uint32_t addr) {
  * @special
  */
 __STATIC_INLINE void pioSmSetFrequencyX(const rp_pio_sm_t *smp, uint32_t freq_hz) {
-  uint32_t div_fp8 = ((uint64_t)RP_CLK_SYS_FREQ << 8) / freq_hz;
+  uint32_t div_fp8 = ((uint64_t)rp_clock_get_hz(RP_CLK_SYS) << 8) / freq_hz;
   uint32_t int_part = div_fp8 >> 8;
   uint32_t frac_part = div_fp8 & 0xFFU;
 
