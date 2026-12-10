@@ -54,9 +54,12 @@
  */
 /**
  * @brief   SysTick interrupt priority level.
+ * @note    The default is the most urgent level of the kernel class: 2 with
+ *          two priority bits, 4 with three.
  */
 #if !defined(QINGKE_ST_IRQ_PRIORITY) || defined(__DOXYGEN__)
-#define QINGKE_ST_IRQ_PRIORITY              2
+#define QINGKE_ST_IRQ_PRIORITY                                              \
+  (RISCV_QINGKE_KERNEL_THRESHOLD >> (8 - RISCV_PFIC_PRIORITY_BITS))
 #endif
 
 /**

@@ -88,10 +88,8 @@ CH_IRQ_HANDLER(Vector30) {
 
 /**
  * @brief   Low level ST driver initialization.
- * @note    The counter must already run free on HCLK, as the platform's
- *          clock initialization leaves it: it is not touched here. A
- *          counter left for @p port_init() to start would be started after
- *          this driver, the compare armed here would be lost.
+ * @note    The counter itself is started by the clock initialization or by
+ *          the kernel port, it is not touched here.
  *
  * @notapi
  */
@@ -101,15 +99,18 @@ void st_lld_init(void) {
      compare value is good when the counter, sampled after writing it, has
      not reached it yet.*/
   st_deadline = QINGKE_STK(QINGKE_STK_CNT) + ST_PERIOD;
-  QINGKE_STK(QINGKE_STK_SR)  = QINGKE_STK(QINGKE_STK_SR) & ~ST_SR_CNTIF;
-  QINGKE_STK(QINGKE_STK_CMP) = st_deadline;
+  QINGKE_STK(QINGKE_STK_SR) = QINGKE_STK(QINGKE_STK_SR) & ~ST_SR_CNTIF;
+  qingke_stk_set_compare(st_deadline);
   while ((int32_t)(st_deadline - QINGKE_STK(QINGKE_STK_CNT)) <=
          (int32_t)QINGKE_ST_COMPARE_MARGIN) {
     st_deadline += ST_PERIOD;
-    QINGKE_STK(QINGKE_STK_CMP) = st_deadline;
+    qingke_stk_set_compare(st_deadline);
   }
 
-  /* Compare interrupt enabled.*/
+  /* Compare interrupt enabled. This runs before the kernel enables the
+     interrupts, no handler can change the software interrupt request bit,
+     which is in this register on the cores with a 64 bits SysTick, during
+     the read-modify-write.*/
   QINGKE_STK(QINGKE_STK_CTLR) = QINGKE_STK(QINGKE_STK_CTLR) |
                                 QINGKE_STK_CTLR_STIE;
   pficEnableVector(QINGKE_IRQ_SYSTICK, QINGKE_ST_IRQ_PRIORITY);
@@ -125,8 +126,12 @@ void st_lld_serve_interrupt(void) {
      match on the new compare value is never cleared. The other bits of
      the register are not owned by this driver: the software interrupt
      request is one of them, and in the advanced mode a fast interrupt
-     handler could set it between the read and the write.*/
-#if RISCV_QINGKE_SIMPLIFIED_PRIORITY == FALSE
+     handler could set it between the read and the write. On the cores
+     with a 64 bits SysTick the software interrupt request is in CTLR and
+     the match flag is the only bit of SR, which is written directly.*/
+#if RISCV_QINGKE_STK_64BIT == 1
+  QINGKE_STK(QINGKE_STK_SR) = 0U;
+#elif RISCV_QINGKE_SIMPLIFIED_PRIORITY == FALSE
   {
     uint32_t mstatus;
 
@@ -149,7 +154,7 @@ void st_lld_serve_interrupt(void) {
   while ((int32_t)(st_deadline - QINGKE_STK(QINGKE_STK_CNT)) <=
          (int32_t)QINGKE_ST_COMPARE_MARGIN) {
     st_deadline += ST_PERIOD;
-    QINGKE_STK(QINGKE_STK_CMP) = st_deadline;
+    qingke_stk_set_compare(st_deadline);
     ticks++;
   }
 
