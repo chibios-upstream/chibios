@@ -41,9 +41,6 @@
 #define PORTAB_TEST_IRQ_NUMBER      RP_SPARE_IRQ_0_NUMBER
 #define PORTAB_TEST_IRQ_PRIORITY    0U
 
-/* The Hazard3 port's realtime counter is MTIME, it counts microseconds.*/
-#define PORTAB_TM_UNIT              "us"
-
 /*===========================================================================*/
 /* Module pre-compile time settings.                                         */
 /*===========================================================================*/

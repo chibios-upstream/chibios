@@ -118,7 +118,7 @@ int main(void) {
 #ifdef PORT_CORE_VARIANT_NAME
   chprintf(chp, "*** Core Variant: %s\r\n", PORT_CORE_VARIANT_NAME);
 #endif
-  chprintf(chp, "*** System Clock: %d\r\n", SystemCoreClock);
+  chprintf(chp, "*** System Clock: %u\r\n", (unsigned)SystemCoreClock);
 #ifdef PORT_INFO
   chprintf(chp, "*** Port Info:    %s\r\n", PORT_INFO);
 #endif
