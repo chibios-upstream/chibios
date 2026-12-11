@@ -161,7 +161,9 @@ flash_error_t efl_lld_read(void *instance, flash_offset_t offset,
  * @retval FLASH_NO_ERROR           if there is no erase operation in progress.
  * @retval FLASH_BUSY_ERASING       if there is an erase operation in progress.
  * @retval FLASH_ERROR_PROGRAM      if the program operation failed.
- * @retval FLASH_ERROR_HW_FAILURE   if access to the memory failed.
+ * @retval FLASH_ERROR_HW_FAILURE   if access to the memory failed or
+ *                                  @p rpEflBeforeXipOff() refused the
+ *                                  operation.
  *
  * @notapi
  */
@@ -185,7 +187,10 @@ flash_error_t efl_lld_program(void *instance, flash_offset_t offset,
   devp->state = FLASH_PGM;
 
   /* Allow the application to prepare for XIP becoming unavailable. */
-  rpEflBeforeXipOff();
+  if (!rpEflBeforeXipOff()) {
+    devp->state = FLASH_READY;
+    return FLASH_ERROR_HW_FAILURE;
+  }
 
   /* Program in page-sized chunks.  The source data copy is intentionally
    * done outside the system lock while XIP is still enabled; only the
@@ -257,7 +262,9 @@ flash_error_t efl_lld_start_erase_all(void *instance) {
  * @return              An error code.
  * @retval FLASH_NO_ERROR           if there is no erase operation in progress.
  * @retval FLASH_BUSY_ERASING       if there is an erase operation in progress.
- * @retval FLASH_ERROR_HW_FAILURE   if access to the memory failed.
+ * @retval FLASH_ERROR_HW_FAILURE   if access to the memory failed or
+ *                                  @p rpEflBeforeXipOff() refused the
+ *                                  operation.
  *
  * @notapi
  */
@@ -285,7 +292,10 @@ flash_error_t efl_lld_start_erase_sector(void *instance,
   offset = sector * RP_FLASH_SECTOR_SIZE;
 
   /* Allow the application to prepare for XIP becoming unavailable. */
-  rpEflBeforeXipOff();
+  if (!rpEflBeforeXipOff()) {
+    devp->state = FLASH_READY;
+    return FLASH_ERROR_HW_FAILURE;
+  }
 
   /* Lock the system around the single RAM-resident erase sequence. */
   sts = osalSysGetStatusAndLockX();
@@ -315,6 +325,9 @@ flash_error_t efl_lld_start_erase_sector(void *instance,
  * @return                An error code.
  * @retval FLASH_NO_ERROR           if the block erase completed.
  * @retval FLASH_BUSY_ERASING       if there is an erase operation in progress.
+ * @retval FLASH_ERROR_HW_FAILURE   if access to the memory failed or
+ *                                  @p rpEflBeforeXipOff() refused the
+ *                                  operation.
  *
  * @notapi
  */
@@ -341,7 +354,10 @@ flash_error_t efl_lld_start_erase_block(void *instance,
   offset = block * erase_size;
 
   /* Allow the application to prepare for XIP becoming unavailable. */
-  rpEflBeforeXipOff();
+  if (!rpEflBeforeXipOff()) {
+    devp->state = FLASH_READY;
+    return FLASH_ERROR_HW_FAILURE;
+  }
 
   /* Erase is one uninterrupted RAM-resident XIP-off transaction, so the
    * whole helper runs under syslock. */
@@ -446,17 +462,20 @@ flash_error_t efl_lld_verify_erase(void *instance, flash_sector_t sector) {
  * @brief   Reads the flash chip's unique ID.
  * @note    The JEDEC 0x4B command is issued at runtime, which requires
  *          exiting and re-entering XIP mode.
+ * @note    On any error the ID buffer is zeroed, it is never left stale
+ *          or partially written.
  *
  * @param[in] eflp      pointer to a @p EFlashDriver structure
  * @param[out] uid      pointer to an 8-byte buffer for the unique ID
  * @return              An error code.
  * @retval FLASH_NO_ERROR           if the unique ID has been read.
- * @retval FLASH_ERROR_HW_FAILURE   on communication or controller
- *                                  failures, including transfer
- *                                  timeouts and XIP exit/restore
- *                                  failures propagated from the lower
- *                                  layer.  No other error codes are
- *                                  returned by this function.
+ * @retval FLASH_ERROR_HW_FAILURE   if @p rpEflBeforeXipOff() refused the
+ *                                  operation, or on communication or
+ *                                  controller failures, including
+ *                                  transfer timeouts and XIP
+ *                                  exit/restore failures propagated from
+ *                                  the lower layer.  No other error
+ *                                  codes are returned by this function.
  *
  * @api
  */
@@ -468,7 +487,10 @@ flash_error_t efl_lld_read_unique_id(EFlashDriver *eflp, uint8_t *uid) {
   osalDbgCheck((eflp != NULL) && (uid != NULL));
 
   /* Allow the application to prepare for XIP becoming unavailable. */
-  rpEflBeforeXipOff();
+  if (!rpEflBeforeXipOff()) {
+    memset(uid, 0, RP_FLASH_UNIQUE_ID_SIZE);
+    return FLASH_ERROR_HW_FAILURE;
+  }
 
   sts = osalSysGetStatusAndLockX();
   err = rp_efl_lld_read_uid_full(eflp, rx, sizeof(rx));
@@ -480,15 +502,23 @@ flash_error_t efl_lld_read_unique_id(EFlashDriver *eflp, uint8_t *uid) {
   if (err == FLASH_NO_ERROR) {
     memcpy(uid, rx + 4U, RP_FLASH_UNIQUE_ID_SIZE);
   }
+  else {
+    memset(uid, 0, RP_FLASH_UNIQUE_ID_SIZE);
+  }
 
   return err;
 }
 
 /**
  * @brief   Default RP EFL pre-XIP-off hook.
- * @details Weak no-op implementation applications may override.
+ * @details Weak no-op implementation applications may override, it never
+ *          refuses the flash operation.
+ *
+ * @return              Always @p true.
  */
-CC_WEAK void rpEflBeforeXipOff(void) {
+CC_WEAK bool rpEflBeforeXipOff(void) {
+
+  return true;
 }
 
 /**
