@@ -34,7 +34,7 @@
 
 /*
  * HAL driver system settings.
- * 48MHz internal oscillator, no prescaler.
+ * The 48MHz internal oscillator divided by the HB prescaler.
  */
 #define CH32_NO_INIT                        FALSE
 #define CH32_HPRE                           CH32_HPRE_DIV1
