@@ -42,7 +42,12 @@ static void gpio_init(GPIO_TypeDef *gpiop, uint32_t cfglr, uint32_t cfghr,
 
   gpiop->OUTDR = outdr;
   gpiop->CFGLR = cfglr;
+#if HAL_USE_PAL
+  /* Through the PAL driver, which keeps a copy of it.*/
+  _pal_lld_writecfghr(gpiop, cfghr);
+#else
   gpiop->CFGHR = cfghr;
+#endif
   gpiop->CFGXR = cfgxr;
 }
 

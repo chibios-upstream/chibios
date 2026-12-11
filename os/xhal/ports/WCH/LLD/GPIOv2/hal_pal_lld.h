@@ -63,7 +63,8 @@
 #define PAL_CH32_MODE_ANALOG            (3U << 0U)
 
 /* The pull-down resistor is only implemented on some pads, PA0-PA15 and
-   PC16-PC17 on the CH32X035.*/
+   PC16-PC17 on the CH32X035: a pull-down request leaves the other pads
+   unchanged.*/
 #define PAL_CH32_PUPDR_MASK             (3U << 5U)
 #define PAL_CH32_PUPDR_FLOATING         (0U << 5U)
 #define PAL_CH32_PUPDR_PULLUP           (1U << 5U)
@@ -388,6 +389,7 @@ typedef uint32_t iopadid_t;
 extern "C" {
 #endif
   void _pal_lld_init(void);
+  void _pal_lld_writecfghr(ioportid_t port, uint32_t cfghr);
   void _pal_lld_setgroupmode(ioportid_t port,
                              ioportmask_t mask,
                              iomode_t mode);
