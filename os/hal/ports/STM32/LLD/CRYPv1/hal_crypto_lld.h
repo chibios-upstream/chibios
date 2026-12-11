@@ -276,17 +276,6 @@ typedef uint32_t crykey_t;
 typedef struct CRYDriver CRYDriver;
 
 /**
- * @brief   Type of key stored in CRYP.
- */
-typedef enum {
-  cryp_key_none = 0,
-  cryp_key_des = 1,
-  cryp_key_tdes = 2,
-  cryp_key_aes_encrypt = 3,
-  cryp_key_aes_decrypt = 4
-} cryp_ktype_t;
-
-/**
  * @brief   Driver configuration structure.
  * @note    It could be empty on some architectures.
  */
@@ -317,10 +306,6 @@ struct CRYDriver {
 #endif
   /* End of the mandatory fields.*/
 #if (STM32_CRY_USE_CRYP1 == TRUE) || defined (__DOXYGEN__)
-  /**
-   * @brief   Type of the key currently stored in CRYP.
-   */
-  cryp_ktype_t              cryp_ktype;
   /**
    * @brief   Key size setup value for CR register.
    */

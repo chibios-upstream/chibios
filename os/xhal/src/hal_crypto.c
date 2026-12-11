@@ -53,6 +53,32 @@
 /*===========================================================================*/
 
 /**
+ * @brief       Checks the nonce and tag sizes of AEAD parameters.
+ *
+ * @param[in]     algorithm     AEAD algorithm.
+ * @param[in]     params        AEAD parameters.
+ * @return                      True if the sizes are valid for the algorithm.
+ *
+ * @notapi
+ */
+static bool cry_aead_sizes_valid(cry_algorithm_t algorithm,
+                                 const cry_aead_params_t *params) {
+
+  switch (algorithm) {
+  case CRY_ALG_AES_GCM:
+    return (params->nonce_size > 0U) &&
+           ((params->tag_size == 4U) || (params->tag_size == 8U) ||
+            ((params->tag_size >= 12U) && (params->tag_size <= 16U)));
+  case CRY_ALG_AES_CCM:
+    return (params->nonce_size >= 7U) && (params->nonce_size <= 13U) &&
+           (params->tag_size >= 4U) && (params->tag_size <= 16U) &&
+           ((params->tag_size & 1U) == 0U);
+  default:
+    return false;
+  }
+}
+
+/**
  * @brief       Checks the mathematical description of key material.
  *
  * @param[in]     params        Key parameters.
@@ -394,7 +420,9 @@ msg_t cryCipherBegin(hal_crypto_driver_c *cryp, cry_operation_t *op,
 
 /**
  * @brief       Starts a MAC generation or verification stream.
- * @details     Tag size is explicit; the LLD reports unsupported tag sizes.
+ * @details     Tag size is explicit. A tag size of zero or larger than the
+ *              algorithm output size is rejected with CRY_ERR_ARGUMENT in
+ *              every build, the LLD reports unsupported tag sizes.
  *
  * @param[in]     cryp          Pointer to the Crypto driver.
  * @param[out]    op            Caller-owned operation context, initialized by
@@ -406,6 +434,8 @@ msg_t cryCipherBegin(hal_crypto_driver_c *cryp, cry_operation_t *op,
  * @param[in]     tag_size      Tag size, from one byte up to the algorithm
  *                              output size.
  * @return                      HAL_RET_SUCCESS or a Crypto error code.
+ * @retval CRY_ERR_ARGUMENT     The tag size is zero or larger than the
+ *                              algorithm output size.
  *
  * @api
  */
@@ -414,10 +444,15 @@ msg_t cryMacBegin(hal_crypto_driver_c *cryp, cry_operation_t *op, crykey_t key,
   msg_t msg;
 
   chDbgCheck((cryp != NULL) && (op != NULL) &&
-             (cry_algorithm_class(algorithm) == CRY_CLASS_MAC) &&
-             (tag_size > 0U) && (tag_size <= cry_digest_size(algorithm)));
+             (cry_algorithm_class(algorithm) == CRY_CLASS_MAC));
 
   chDbgAssert(cryp->state == HAL_DRV_STATE_READY, "not ready");
+
+  /* The tag size can come from message data, it is checked in every build.*/
+  if ((tag_size == 0U) || (tag_size > cry_digest_size(algorithm))) {
+    cry_lld_operation_clear(op);
+    return CRY_ERR_ARGUMENT;
+  }
 
   msg = cry_lld_mac_begin(cryp, op, key, algorithm, verify, tag_size);
   if (msg != HAL_RET_SUCCESS) {
@@ -431,7 +466,10 @@ msg_t cryMacBegin(hal_crypto_driver_c *cryp, cry_operation_t *op, crykey_t key,
 /**
  * @brief       Starts authenticated encryption or decryption.
  * @details     All lengths are bytes. CCM requires declared AAD and payload
- *              totals. GCM permits CRY_LENGTH_UNKNOWN. Backends enforce
+ *              totals. GCM permits CRY_LENGTH_UNKNOWN. Nonce and tag sizes are
+ *              checked in every build: GCM requires a non-empty nonce and a
+ *              tag of 4, 8 or 12 to 16 bytes, CCM requires a nonce of 7 to 13
+ *              bytes and an even tag of 4 to 16 bytes. Backends enforce
  *              further limits. Decryption output must remain quarantined until
  *              cryAeadVerify() succeeds.
  *
@@ -444,9 +482,10 @@ msg_t cryMacBegin(hal_crypto_driver_c *cryp, cry_operation_t *op, crykey_t key,
  * @param[in]     direction     Encryption or decryption.
  * @param[in]     params        AEAD parameters, consumed before return.
  * @return                      HAL_RET_SUCCESS or a Crypto error code.
- * @retval CRY_ERR_ARGUMENT     The declared CCM payload size exceeds the
- *                              length field selected by the nonce size,
- *                              reported by the LLD.
+ * @retval CRY_ERR_ARGUMENT     The nonce or tag size is not valid for the
+ *                              algorithm, or the declared CCM payload size
+ *                              exceeds the length field selected by the nonce
+ *                              size, reported by the LLD.
  *
  * @api
  */
@@ -458,21 +497,19 @@ msg_t cryAeadBegin(hal_crypto_driver_c *cryp, cry_operation_t *op,
   chDbgCheck((cryp != NULL) && (op != NULL));
   chDbgCheck((cry_algorithm_class(algorithm) == CRY_CLASS_AEAD) &&
              ((direction == CRY_ENCRYPT) || (direction == CRY_DECRYPT)));
-  chDbgCheck((params != NULL) && (params->nonce != NULL) &&
-             (params->nonce_size > 0U));
-  chDbgCheck((algorithm != CRY_ALG_AES_GCM) ||
-             (params->tag_size == 4U) || (params->tag_size == 8U) ||
-             ((params->tag_size >= 12U) && (params->tag_size <= 16U)));
-  chDbgCheck((algorithm != CRY_ALG_AES_CCM) ||
-             ((params->nonce_size >= 7U) && (params->nonce_size <= 13U)));
-  chDbgCheck((algorithm != CRY_ALG_AES_CCM) ||
-             ((params->tag_size >= 4U) && (params->tag_size <= 16U) &&
-              ((params->tag_size & 1U) == 0U)));
+  chDbgCheck((params != NULL) && (params->nonce != NULL));
   chDbgCheck((algorithm != CRY_ALG_AES_CCM) ||
              ((params->aad_size != CRY_LENGTH_UNKNOWN) &&
               (params->data_size != CRY_LENGTH_UNKNOWN)));
 
   chDbgAssert(cryp->state == HAL_DRV_STATE_READY, "not ready");
+
+  /* Nonce and tag sizes can come from message data, they are checked in
+     every build.*/
+  if (!cry_aead_sizes_valid(algorithm, params)) {
+    cry_lld_operation_clear(op);
+    return CRY_ERR_ARGUMENT;
+  }
 
   msg = cry_lld_aead_begin(cryp, op, key, algorithm, direction, params);
   if (msg != HAL_RET_SUCCESS) {
@@ -549,6 +586,8 @@ msg_t cryMacUpdate(cry_operation_t *op, size_t size, const uint8_t *in) {
  * @param[out]    out_length    Receives the number of bytes produced, or zero
  *                              on failure.
  * @return                      HAL_RET_SUCCESS or a Crypto error code.
+ * @retval CRY_ERR_BUFFER       The produced output does not fit the output
+ *                              buffer.
  *
  * @api
  */
@@ -587,6 +626,8 @@ msg_t cryCipherUpdate(cry_operation_t *op, size_t size, const uint8_t *in,
  * @param[out]    out_length    Receives the number of bytes produced, or zero
  *                              on failure.
  * @return                      HAL_RET_SUCCESS or a Crypto error code.
+ * @retval CRY_ERR_BUFFER       The produced output does not fit the output
+ *                              buffer.
  *
  * @api
  */
@@ -646,6 +687,7 @@ msg_t cryAeadUpdateAAD(cry_operation_t *op, size_t size, const uint8_t *in) {
  * @param[out]    out           Digest output buffer.
  * @param[out]    out_length    Receives the digest size, or zero on failure.
  * @return                      HAL_RET_SUCCESS or a Crypto error code.
+ * @retval CRY_ERR_BUFFER       The digest does not fit the output buffer.
  *
  * @api
  */
@@ -678,6 +720,8 @@ msg_t cryHashFinal(cry_operation_t *op, size_t out_size, uint8_t *out,
  * @param[out]    out_length    Receives the number of bytes produced, or zero
  *                              on failure.
  * @return                      HAL_RET_SUCCESS or a Crypto error code.
+ * @retval CRY_ERR_BUFFER       The produced output does not fit the output
+ *                              buffer.
  *
  * @api
  */
@@ -710,6 +754,7 @@ msg_t cryCipherFinal(cry_operation_t *op, size_t out_size, uint8_t *out,
  * @param[out]    out           Tag output buffer.
  * @param[out]    out_length    Receives the tag size, or zero on failure.
  * @return                      HAL_RET_SUCCESS or a Crypto error code.
+ * @retval CRY_ERR_BUFFER       The tag does not fit the output buffer.
  *
  * @api
  */
@@ -774,6 +819,8 @@ msg_t cryMacVerify(cry_operation_t *op, size_t tag_size, const uint8_t *tag) {
  * @param[in]     tag_size      Tag size selected at Begin, in bytes.
  * @param[out]    tag           Receives the generated tag.
  * @return                      HAL_RET_SUCCESS or a Crypto error code.
+ * @retval CRY_ERR_BUFFER       The produced output does not fit the output
+ *                              buffer.
  *
  * @api
  */
@@ -814,6 +861,8 @@ msg_t cryAeadFinal(cry_operation_t *op, size_t out_size, uint8_t *out,
  * @param[in]     tag           Received tag, or NULL when its size is zero.
  * @return                      HAL_RET_SUCCESS or a Crypto error code.
  * @retval CRY_ERR_AUTH_FAILED  The tag does not authenticate the message.
+ * @retval CRY_ERR_BUFFER       The deferred payload bytes do not fit the
+ *                              output buffer.
  *
  * @api
  */

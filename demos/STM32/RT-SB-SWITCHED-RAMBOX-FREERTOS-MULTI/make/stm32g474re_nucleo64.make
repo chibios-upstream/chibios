@@ -192,6 +192,9 @@ ifeq ($(BENCHMARK),yes)
   UADEFS   += $(DBGDEFS)
 endif
 
+# Single image of the host and of SB2, for the ST-LINK USB drive.
+ADDITIONAL_OUTFILES = $(BUILDDIR)/demo.bin
+
 #
 # End of user section
 ##############################################################################
@@ -217,18 +220,43 @@ include $(RULESPATH)/rules.mk
 # loading its shell from /bin.
 SB2_PROJECT := $(CHIBIOS)/demos/various/SB-CLIENT-FREERTOS
 SB2_MAKE    := make/128k-08060000-16k-2001C000.make
+SB2_BIN     := $(SB2_PROJECT)/build/$(basename $(notdir $(SB2_MAKE)))/sb.bin
+SB2_BASE    := 0x08060000
 
 # The sandbox project uses its own directories, also when the host ones
 # are overridden on the command line.
 SB_DIRS = CONFDIR=./cfg BUILDDIR=./build/$(basename $(notdir $(1)))        \
           DEPDIR=./.dep/$(basename $(notdir $(1)))
 
-.PHONY: sandboxes
-sandboxes:
+# The sandbox make always runs and leaves the image untouched when it is
+# up to date, then make checks the image time again.
+.PHONY: sandboxes FORCE
+FORCE:
+
+$(SB2_BIN): FORCE
 	+$(MAKE) --no-print-directory -C $(SB2_PROJECT) -f $(SB2_MAKE)         \
 	         $(call SB_DIRS,$(SB2_MAKE)) all
 
+sandboxes: $(SB2_BIN)
+
 all: sandboxes
+
+# The sandbox project is cleaned together with the host.
+.PHONY: clean-sandboxes
+clean-sandboxes:
+	+$(MAKE) --no-print-directory -C $(SB2_PROJECT) -f $(SB2_MAKE)         \
+	         $(call SB_DIRS,$(SB2_MAKE)) clean
+
+clean: clean-sandboxes
+
+# Single image for drag-and-drop programming through the ST-LINK USB drive:
+# the host image from the flash base, the SB2 image at its slot base, the
+# gap filled with 0xFF. Only objcopy is used, so it works on any build host.
+$(BUILDDIR)/demo.bin: $(BUILDDIR)/$(PROJECT).elf $(SB2_BIN)
+	@echo Creating $@
+	@$(BIN) --gap-fill 0xff --add-section .sb2_image=$(SB2_BIN)           \
+	        --set-section-flags .sb2_image=alloc,load,readonly,data,contents \
+	        --change-section-address .sb2_image=$(SB2_BASE) $< $@
 
 # Explicitly rebuild the sandbox apps and generate the ROMFS in ./source,
 # the host flash only holds a minimal /bin.

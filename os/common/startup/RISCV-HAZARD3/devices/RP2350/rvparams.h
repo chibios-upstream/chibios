@@ -49,6 +49,13 @@
 #define RISCV_NUM_INTERRUPTS        52
 
 /**
+ * @brief   Number of cores.
+ * @note    The trap handlers index their per-core state by the SIO CPUID
+ *          register, also when the kernel runs on a single core.
+ */
+#define RISCV_NUM_CORES             2
+
+/**
  * @brief   SIO base address for MTIME registers.
  * @note    Hazard3 uses memory-mapped MTIME/MTIMECMP in SIO, not CSRs.
  */

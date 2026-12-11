@@ -116,14 +116,19 @@
  * EPWM0 (eHRPWM), first PWM output on EHRPWM0_A -> Gemstone 40-pin header
  * pin 29 (GPIO5 pad, muxed to EHRPWM0_A by the Linux DT overlay
  * k3-am67a-t3-gem-o1-pwm-epwm0-gpio5.dtbo). The DT owns pinmux + the module
- * clock/power; the firmware only drives EPWM registers.
+ * clock/power; the firmware only drives EPWM registers. Once the PWM driver
+ * is started the firmware owns the module exclusively: no Linux user may
+ * program it from then on, for eCAP as well.
  *
  * The EPWM counter input clock (SYSCLKOUT) is the clock BEFORE the TBCTL
  * HSPCLKDIV/CLKDIV prescale, i.e. the module "fck": confirmed 250 MHz on this
  * board via /sys/kernel/debug/clk/clk_summary and the Linux pwm-tiehrpwm
  * driver (it derives period/duty from clk_get_rate of "fck"). The separate
  * epwm_tbclk gate must be enabled for the counter to run but is NOT a
- * divider. The value itself lives in am67_registry.h as AM67_EPWM_CLOCK.
+ * divider. Linux opens it only while one of its own outputs is enabled, so
+ * the A53 side enables an output once before the firmware starts the
+ * driver and leaves it alone afterwards. The value itself lives in
+ * am67_registry.h as AM67_EPWM_CLOCK.
  */
 #define AM67_EPWM0_BASE         0x23000000U
 

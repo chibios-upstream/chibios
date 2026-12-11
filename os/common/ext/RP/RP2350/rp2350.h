@@ -2165,6 +2165,39 @@ typedef struct {
 #define SPI_SSPIMSC_RORIM_Msk             (1U << SPI_SSPIMSC_RORIM_Pos)
 #define SPI_SSPIMSC_RORIM                 SPI_SSPIMSC_RORIM_Msk
 
+#define SPI_SSPRIS_TXRIS_Pos              3U
+#define SPI_SSPRIS_TXRIS_Msk              (1U << SPI_SSPRIS_TXRIS_Pos)
+#define SPI_SSPRIS_TXRIS                  SPI_SSPRIS_TXRIS_Msk
+#define SPI_SSPRIS_RXRIS_Pos              2U
+#define SPI_SSPRIS_RXRIS_Msk              (1U << SPI_SSPRIS_RXRIS_Pos)
+#define SPI_SSPRIS_RXRIS                  SPI_SSPRIS_RXRIS_Msk
+#define SPI_SSPRIS_RTRIS_Pos              1U
+#define SPI_SSPRIS_RTRIS_Msk              (1U << SPI_SSPRIS_RTRIS_Pos)
+#define SPI_SSPRIS_RTRIS                  SPI_SSPRIS_RTRIS_Msk
+#define SPI_SSPRIS_RORRIS_Pos             0U
+#define SPI_SSPRIS_RORRIS_Msk             (1U << SPI_SSPRIS_RORRIS_Pos)
+#define SPI_SSPRIS_RORRIS                 SPI_SSPRIS_RORRIS_Msk
+
+#define SPI_SSPMIS_TXMIS_Pos              3U
+#define SPI_SSPMIS_TXMIS_Msk              (1U << SPI_SSPMIS_TXMIS_Pos)
+#define SPI_SSPMIS_TXMIS                  SPI_SSPMIS_TXMIS_Msk
+#define SPI_SSPMIS_RXMIS_Pos              2U
+#define SPI_SSPMIS_RXMIS_Msk              (1U << SPI_SSPMIS_RXMIS_Pos)
+#define SPI_SSPMIS_RXMIS                  SPI_SSPMIS_RXMIS_Msk
+#define SPI_SSPMIS_RTMIS_Pos              1U
+#define SPI_SSPMIS_RTMIS_Msk              (1U << SPI_SSPMIS_RTMIS_Pos)
+#define SPI_SSPMIS_RTMIS                  SPI_SSPMIS_RTMIS_Msk
+#define SPI_SSPMIS_RORMIS_Pos             0U
+#define SPI_SSPMIS_RORMIS_Msk             (1U << SPI_SSPMIS_RORMIS_Pos)
+#define SPI_SSPMIS_RORMIS                 SPI_SSPMIS_RORMIS_Msk
+
+#define SPI_SSPICR_RTIC_Pos               1U
+#define SPI_SSPICR_RTIC_Msk               (1U << SPI_SSPICR_RTIC_Pos)
+#define SPI_SSPICR_RTIC                   SPI_SSPICR_RTIC_Msk
+#define SPI_SSPICR_RORIC_Pos              0U
+#define SPI_SSPICR_RORIC_Msk              (1U << SPI_SSPICR_RORIC_Pos)
+#define SPI_SSPICR_RORIC                  SPI_SSPICR_RORIC_Msk
+
 #define SPI_SSPDMACR_TXDMAE_Pos           1U
 #define SPI_SSPDMACR_TXDMAE_Msk           (1U << SPI_SSPDMACR_TXDMAE_Pos)
 #define SPI_SSPDMACR_TXDMAE               SPI_SSPDMACR_TXDMAE_Msk
