@@ -143,8 +143,10 @@ void hal_lld_init(void) {
   pioInit();
 #endif
 
-  /* ARM TIMER0 alarm routing requires binding, Hazard3 MTIMECMP is local.*/
-#if (OSAL_ST_MODE == OSAL_ST_MODE_FREERUNNING) && !defined(__riscv)
+  /* ARM system timer requires binding, in free running mode this enables
+     the TIMER0 alarm 0 vector, in periodic mode this configures the
+     core-local SysTick timer. Hazard3 MTIMECMP is core-local instead.*/
+#if (OSAL_ST_MODE != OSAL_ST_MODE_NONE) && !defined(__riscv)
   stBind();
 #endif
 

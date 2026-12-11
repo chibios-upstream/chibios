@@ -20,16 +20,7 @@ intentional divergence in this table.
 | `LLD/TIMERv1` (ST) | `0db31951d5` | `CH_CFG_ST_TIMEDELTA` replaces the OSAL ST mode selection |
 | `RP2040/`, `RP2350/` family files | `0db31951d5` | UART shared-vector includes deferred to the SIO stage |
 
-Intentional divergences from the classic tree:
-
-- `hal_lld_init()` calls `stBind()` unconditionally on the ARM cores
-  (classic gates it to free running mode, leaving the periodic SysTick
-  path configured by `st_lld_bind()` but never started); on Hazard3 the
-  call is excluded entirely, the MTIMECMP timer being core-local.
-- The ST and PAL headers validate their IRQ priority knobs with
-  `CH_IRQ_IS_VALID_KERNEL_PRIORITY` (classic performs no checks; these
-  handlers take kernel locks, so architectural-only validity would be
-  insufficient).
+Intentional divergences from the classic tree: none at present.
 
 Shared with the classic tree (referenced in place, not forked): startup
 files and kernel ports (`os/common/startup/…`, `os/common/ports/…`), board
