@@ -37,6 +37,13 @@
  *      timeout. A later @p drvStart() accepts only the timeout already
  *      programmed.
  *
+ * @par Expiry
+ *      Measured on the T3 Gemstone O1 (stock Linux image, reaction 0x5):
+ *      when the servicing stops, WDSTATUS reads 0x32 within one timeout,
+ *      but no reset follows. The R5F keeps running and neither the MCU
+ *      domain nor the SoC is reset, Linux does not notice. Where the reset
+ *      reaction is routed is outside this driver.
+ *
  * @addtogroup WDG
  * @{
  */
@@ -122,15 +129,16 @@ void wdg_lld_init(void) {
 /**
  * @brief   Configures and enables the watchdog.
  * @details If the watchdog is already running, from an earlier start in
- *          this boot, its timeout cannot be changed: the start succeeds
- *          only if the configuration asks for the programmed timeout, and
- *          then services it.
+ *          this boot, its configuration cannot be changed: the start
+ *          succeeds only if the configuration asks for the programmed
+ *          timeout and the window and reaction are the driver's (100%
+ *          window, reset), and then services it.
  *
  * @param[in] wdgp      pointer to the @p hal_wdg_driver_c object
  * @return              The operation status.
  * @retval HAL_RET_SUCCESS      if the watchdog is running.
  * @retval HAL_RET_CONFIG_ERROR if the watchdog is already running with a
- *                              different timeout.
+ *                              different timeout, window or reaction.
  * @retval HAL_RET_HW_FAILURE   if the hardware refused the enable.
  *
  * @notapi
@@ -145,7 +153,9 @@ msg_t wdg_lld_start(hal_wdg_driver_c *wdgp) {
   prld = wdg_timeout_to_units(config->timeout_ms) - 1U;
 
   if (rti_get(wdgp, RTI_DWDCTRL) == RTI_DWDCTRL_ENABLE) {
-    if (rti_get(wdgp, RTI_DWDPRLD) != prld) {
+    if ((rti_get(wdgp, RTI_DWDPRLD) != prld) ||
+        (rti_get(wdgp, RTI_WWDSIZECTRL) != RTI_WWDSIZE_100_PERCENT) ||
+        (rti_get(wdgp, RTI_WWDRXNCTRL) != RTI_WWDRXN_RESET)) {
       return HAL_RET_CONFIG_ERROR;
     }
     wdg_lld_reset(wdgp);
@@ -239,8 +249,9 @@ void wdg_lld_reset(hal_wdg_driver_c *wdgp) {
 
 /**
  * @brief   Reads the raw WDSTATUS register.
- * @details Reports the violations that caused or would cause the
- *          reaction.
+ * @details Reports the violation flags of the running watchdog, it
+ *          reads zero while the servicing is in order. Whether the value
+ *          survives the reset caused by an expiry is not verified.
  *
  * @param[in] wdgp      pointer to the @p hal_wdg_driver_c object
  * @return              The raw WDSTATUS register value.

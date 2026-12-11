@@ -125,10 +125,8 @@ extern "C" {
   const hal_wdg_config_t *wdg_lld_selcfg(hal_wdg_driver_c *wdgp,
                                          unsigned cfgnum);
   void wdg_lld_reset(hal_wdg_driver_c *wdgp);
-  /* Diagnostics, not part of the generic WDG class contract. WDSTATUS in
-     particular is safety-relevant: it is how firmware finds out on the
-     next boot that the previous run was terminated by the watchdog rather
-     than a clean restart.*/
+  /* Diagnostics, not part of the generic WDG class contract. Returns the
+     raw WDSTATUS register, the violation flags of the running watchdog.*/
   uint32_t wdg_lld_status(hal_wdg_driver_c *wdgp);
 #ifdef __cplusplus
 }
