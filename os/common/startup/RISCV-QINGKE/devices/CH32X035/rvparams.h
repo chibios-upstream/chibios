@@ -117,7 +117,7 @@
  * @note    Hardware stacking and nesting; with nesting on, bit 7 of the
  *          priority is the preemption bit.
  */
-#define RISCV_QINGKE_INTSYSCR_ADVANCED  0x00000003U
+#define RISCV_QINGKE_INTSYSCR_ADVANCED  (INTSYSCR_HWSTKEN | INTSYSCR_INESTEN)
 
 /**
  * @brief   Default value written in the core configuration CSR at reset.

@@ -247,6 +247,10 @@ static inline void qingke_irq_force(uint32_t irq) {
  *          class before being enabled, and an interrupt with a priority of
  *          the fast class must be routed this way: the kernel interrupt
  *          entry does not support being preempted by itself.
+ * @note    For the advanced kernel mode only: in the compact mode
+ *          @p PORT_FAST_IRQ_HANDLER() declares a plain C function, which a
+ *          VTF channel would enter as a trap handler with hardware stacking
+ *          off, saving nothing and returning with @p ret.
  *
  * @param[in] channel   VTF channel, 0..3
  * @param[in] irq       interrupt number
