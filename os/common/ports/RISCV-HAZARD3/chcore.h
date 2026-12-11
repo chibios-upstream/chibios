@@ -795,15 +795,21 @@ static inline void port_setup_context(struct port_context *ctxp,
   ctxp->sp->ra = (uint32_t)__port_thread_start;
 }
 
+#if !defined(port_rt_get_counter_value)
 /**
  * @brief   Returns the current value of the realtime counter.
+ * @note    In this port the realtime counter is the core cycle counter
+ *          @p mcycle, @p port_init() enables it. It wraps every 2^32
+ *          core clock cycles, about 28.6s at 150MHz.
  *
  * @return              The realtime counter value.
  */
-#if !defined(port_rt_get_counter_value)
 static inline rtcnt_t port_rt_get_counter_value(void) {
-  /* Read MTIME from SIO */
-  return *((volatile uint32_t *)(RISCV_SIO_BASE + RISCV_SIO_MTIME_OFFSET));
+  rtcnt_t cnt;
+
+  __asm__ volatile ("csrr %0, mcycle" : "=r"(cnt));
+
+  return cnt;
 }
 #endif
 
