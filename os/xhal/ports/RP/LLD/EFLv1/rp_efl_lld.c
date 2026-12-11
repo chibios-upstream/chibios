@@ -116,7 +116,8 @@ flash_error_t efl_lld_read(hal_efl_driver_c *self, flash_offset_t offset,
                            size_t n, uint8_t *rp) {
 
   chDbgCheck((self != NULL) && (rp != NULL) && (n > 0U));
-  chDbgCheck((size_t)offset + n <= (size_t)self->descriptor.size);
+  chDbgCheck((offset < self->descriptor.size) &&
+             (n <= (size_t)(self->descriptor.size - offset)));
   chDbgAssert(self->state == FLASH_READ, "invalid state");
 
   /* Read from memory-mapped XIP region. */
@@ -147,7 +148,8 @@ flash_error_t efl_lld_program(hal_efl_driver_c *self, flash_offset_t offset,
   syssts_t sts;
 
   chDbgCheck((self != NULL) && (pp != NULL) && (n > 0U));
-  chDbgCheck((size_t)offset + n <= (size_t)self->descriptor.size);
+  chDbgCheck((offset < self->descriptor.size) &&
+             (n <= (size_t)(self->descriptor.size - offset)));
   chDbgAssert(self->state == FLASH_PGM, "invalid state");
 
   /* Allow the application to prepare for XIP becoming unavailable. */
