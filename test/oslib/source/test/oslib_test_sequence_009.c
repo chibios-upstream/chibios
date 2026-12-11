@@ -549,16 +549,18 @@ static const testcase_t oslib_test_009_004 = {
  *
  * <h2>Test Steps</h2>
  * - [9.5.1] Retrieving a dynamic objects FIFO by name, must not exist.
- * - [9.5.2] Creating a dynamic objects FIFO it must not exists, must
+ * - [9.5.2] Creating a dynamic objects FIFO with a zero object size,
+ *   must fail.
+ * - [9.5.3] Creating a dynamic objects FIFO it must not exists, must
  *   succeed.
- * - [9.5.3] Creating a dynamic objects FIFO with the same name, must
+ * - [9.5.4] Creating a dynamic objects FIFO with the same name, must
  *   fail.
- * - [9.5.4] Retrieving the dynamic objects FIFO by name, must exist,
+ * - [9.5.5] Retrieving the dynamic objects FIFO by name, must exist,
  *   then increasing the reference counter, finally releasing both
  *   references.
- * - [9.5.5] Releasing the first reference to the dynamic objects FIFO
+ * - [9.5.6] Releasing the first reference to the dynamic objects FIFO
  *   must not trigger an assertion.
- * - [9.5.6] Retrieving the dynamic objects FIFO by name again, must
+ * - [9.5.7] Retrieving the dynamic objects FIFO by name again, must
  *   not exist.
  * .
  */
@@ -585,30 +587,42 @@ static void oslib_test_009_005_execute(void) {
   }
   test_end_step(1);
 
-  /* [9.5.2] Creating a dynamic objects FIFO it must not exists, must
-     succeed.*/
+  /* [9.5.2] Creating a dynamic objects FIFO with a zero object size,
+     must fail.*/
   test_set_step(2);
+  {
+    dofp = chFactoryCreateObjectsFIFO("zfifo", 0U, 16U, PORT_NATURAL_ALIGN);
+    if (dofp != NULL) {
+      (void) chFactoryReleaseObjectsFIFO(dofp);
+    }
+    test_assert(dofp == NULL, "created with zero object size");
+  }
+  test_end_step(2);
+
+  /* [9.5.3] Creating a dynamic objects FIFO it must not exists, must
+     succeed.*/
+  test_set_step(3);
   {
     dofp = chFactoryCreateObjectsFIFO("myfifo", 16U, 16U, PORT_NATURAL_ALIGN);
     test_assert(dofp != NULL, "cannot create");
   }
-  test_end_step(2);
+  test_end_step(3);
 
-  /* [9.5.3] Creating a dynamic objects FIFO with the same name, must
+  /* [9.5.4] Creating a dynamic objects FIFO with the same name, must
      fail.*/
-  test_set_step(3);
+  test_set_step(4);
   {
     dyn_objects_fifo_t *dofp1;
 
     dofp1 = chFactoryCreateObjectsFIFO("myfifo", 16U, 16U, PORT_NATURAL_ALIGN);
     test_assert(dofp1 == NULL, "can create");
   }
-  test_end_step(3);
+  test_end_step(4);
 
-  /* [9.5.4] Retrieving the dynamic objects FIFO by name, must exist,
+  /* [9.5.5] Retrieving the dynamic objects FIFO by name, must exist,
      then increasing the reference counter, finally releasing both
      references.*/
-  test_set_step(4);
+  test_set_step(5);
   {
     dyn_objects_fifo_t *dofp1, *dofp2;
 
@@ -627,24 +641,24 @@ static void oslib_test_009_005_execute(void) {
     chFactoryReleaseObjectsFIFO(dofp1);
     test_assert(dofp->element.refs == 1, "references mismatch");
   }
-  test_end_step(4);
+  test_end_step(5);
 
-  /* [9.5.5] Releasing the first reference to the dynamic objects FIFO
+  /* [9.5.6] Releasing the first reference to the dynamic objects FIFO
      must not trigger an assertion.*/
-  test_set_step(5);
+  test_set_step(6);
   {
     chFactoryReleaseObjectsFIFO(dofp);
   }
-  test_end_step(5);
+  test_end_step(6);
 
-  /* [9.5.6] Retrieving the dynamic objects FIFO by name again, must
+  /* [9.5.7] Retrieving the dynamic objects FIFO by name again, must
      not exist.*/
-  test_set_step(6);
+  test_set_step(7);
   {
     dofp = chFactoryFindObjectsFIFO("myfifo");
     test_assert(dofp == NULL, "found");
   }
-  test_end_step(6);
+  test_end_step(7);
 }
 
 static const testcase_t oslib_test_009_005 = {

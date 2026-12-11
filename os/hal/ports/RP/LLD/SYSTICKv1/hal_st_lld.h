@@ -15,7 +15,7 @@
 */
 
 /**
- * @file    TIMERv1/hal_st_lld.h
+ * @file    SYSTICKv1/hal_st_lld.h
  * @brief   ST Driver subsystem low level driver header.
  * @details This header is designed to be include-able without having to
  *          include other files from the HAL.
@@ -120,7 +120,6 @@
 /* Derived constants and error checks.                                       */
 /*===========================================================================*/
 
-
 #if (OSAL_ST_MODE == OSAL_ST_MODE_FREERUNNING) &&                           \
     (OSAL_ST_RESOLUTION != 32)
 #error "OSAL_ST_RESOLUTION must be 32 in OSAL_ST_MODE_FREERUNNING mode"
@@ -141,6 +140,30 @@
 #define RP_ST_USE_SYSTICK                   FALSE
 #define RP_ST_USE_TIMER                     FALSE
 
+#endif
+
+#if RP_ST_USE_SYSTICK == TRUE
+#if !OSAL_IRQ_IS_VALID_PRIORITY(RP_IRQ_SYSTICK_PRIORITY)
+#error "invalid IRQ priority assigned to SysTick"
+#endif
+#endif
+
+#if RP_ST_USE_TIMER == TRUE
+#if !OSAL_IRQ_IS_VALID_PRIORITY(RP_IRQ_TIMER0_ALARM0_PRIORITY)
+#error "invalid IRQ priority assigned to TIMER0 alarm 0"
+#endif
+
+#if !OSAL_IRQ_IS_VALID_PRIORITY(RP_IRQ_TIMER0_ALARM1_PRIORITY)
+#error "invalid IRQ priority assigned to TIMER0 alarm 1"
+#endif
+
+#if !OSAL_IRQ_IS_VALID_PRIORITY(RP_IRQ_TIMER0_ALARM2_PRIORITY)
+#error "invalid IRQ priority assigned to TIMER0 alarm 2"
+#endif
+
+#if !OSAL_IRQ_IS_VALID_PRIORITY(RP_IRQ_TIMER0_ALARM3_PRIORITY)
+#error "invalid IRQ priority assigned to TIMER0 alarm 3"
+#endif
 #endif
 
 /*===========================================================================*/

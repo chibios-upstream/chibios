@@ -40,8 +40,11 @@
  *          startup code from flash without being parkable yet. A core
  *          started by other means is the application's responsibility
  *          (do not perform flash operations before it is ready).
+ *
+ * @return              Always @p true, a failure to park the other core
+ *                      halts the system.
  */
-void rpEflBeforeXipOff(void) {
+bool rpEflBeforeXipOff(void) {
 
 #if RP_CORE1_START == TRUE
   if (!__port_lockout_other_ready()) {
@@ -56,6 +59,8 @@ void rpEflBeforeXipOff(void) {
 #endif
 
   __port_flash_lockout();
+
+  return true;
 }
 
 /**

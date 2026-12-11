@@ -174,8 +174,8 @@ typedef uint32_t eventflags_t;
  * @details Decorates a variable declaration for placement in the
  *          @p .nocache section, mapped by the loader onto the coherent
  *          (non-cacheable) region exported by the host, if any.
- * @note    The section is BSS-like, initializers are not supported, the
- *          whole region is zeroed at load time.
+ * @note    The section is BSS-like, images with initializers in it are
+ *          rejected by the loader, the whole region is zeroed at load time.
  * @note    For DMA buffers an explicit cache-line alignment is advisable,
  *          for example <tt>static SB_NOCACHE uint8_t buf[256]
  *          __attribute__((aligned(32)));</tt>.
@@ -865,7 +865,8 @@ static inline uint32_t sbMsgReply(msg_t msg) {
  *                      - @a SB_TIME_INFINITE no timeout.
  *                      .
  * @return              The mask of the lowest event id served and cleared.
- * @retval 0            if the operation has timed out.
+ * @retval 0            if the operation has timed out or @p events is
+ *                      empty.
  *
  * @api
  */
@@ -890,7 +891,8 @@ static inline eventmask_t sbEventWaitOneTimeout(eventmask_t events,
  *                      - @a SB_TIME_INFINITE no timeout.
  *                      .
  * @return              The mask of the served and cleared events.
- * @retval 0            if the operation has timed out.
+ * @retval 0            if the operation has timed out or @p events is
+ *                      empty.
  *
  * @api
  */
@@ -914,7 +916,8 @@ static inline eventmask_t sbEventWaitAnyTimeout(eventmask_t events,
  *                      - @a SB_TIME_INFINITE no timeout.
  *                      .
  * @return              The mask of the served and cleared events.
- * @retval 0            if the operation has timed out.
+ * @retval 0            if the operation has timed out or @p events is
+ *                      empty.
  *
  * @api
  */

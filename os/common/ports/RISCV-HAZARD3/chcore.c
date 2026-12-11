@@ -106,6 +106,9 @@ _Static_assert(sizeof (bool) == 1U,
  * @brief   Flags indicating a pending context switch.
  * @note    In SMP mode each core has its own preemption flag indexed
  *          by SIO->CPUID.
+ * @note    The trap code indexes by SIO->CPUID in all modes. Without SMP
+ *          the kernel only uses the element of core zero, the other
+ *          element is for a core started by the application.
  * @note    Non-static: accessed directly from assembly in vectors_hazard3.S
  *          and chcoreasm.S for inline preemption check/clear.
  */
@@ -113,22 +116,24 @@ _Static_assert(sizeof (bool) == 1U,
 volatile bool port_preemption_pending[PORT_CORES_NUMBER];
 #define PREEMPT_PENDING port_preemption_pending[SIO->CPUID]
 #else
-volatile bool port_preemption_pending;
-#define PREEMPT_PENDING port_preemption_pending
+volatile bool port_preemption_pending[RISCV_NUM_CORES];
+#define PREEMPT_PENDING port_preemption_pending[0]
 #endif
 
 /**
  * @brief   ISR nesting counter.
  * @details Incremented on ISR entry, decremented on exit. Supports preemptive
  *          nesting (max ~4 levels with Xh3irq priorities).
+ * @note    One counter per core in all modes, see the note on
+ *          @p port_preemption_pending.
  * @note    Non-static: accessed from assembly in vectors_hazard3.S.
  */
 #if CH_CFG_SMP_MODE == TRUE
 volatile uint8_t port_isr_nesting[PORT_CORES_NUMBER];
 #define ISR_NESTING port_isr_nesting[SIO->CPUID]
 #else
-volatile uint8_t port_isr_nesting;
-#define ISR_NESTING port_isr_nesting
+volatile uint8_t port_isr_nesting[RISCV_NUM_CORES];
+#define ISR_NESTING port_isr_nesting[0]
 #endif
 
 /*===========================================================================*/
@@ -331,6 +336,11 @@ void port_init(os_instance_t *oip) {
 
   /* The port time conversions assume the default 1MHz tick source.*/
   MTIME_CTRL = (MTIME_CTRL & ~MTIME_CTRL_FULLSPEED) | MTIME_CTRL_EN;
+
+#if !defined(port_rt_get_counter_value)
+  /* The realtime counter is mcycle, which is inhibited at reset.*/
+  __asm__ volatile ("csrc mcountinhibit, %0" : : "r"(MCOUNTINHIBIT_CY));
+#endif
 
 #if CH_CFG_ST_TIMEDELTA == 0
   /* Periodic mode: arm first tick. */

@@ -64,6 +64,27 @@ static uint16_t dummyrx;
 /*===========================================================================*/
 
 /**
+ * @brief   Discards a pending TX DMA completion.
+ * @details The TX sequence of a transfer ends before the RX one and its
+ *          completion is only meaningful in case of error, which stops
+ *          the transfer. When the RX channel has the lower index the
+ *          shared DMA handler serves the RX completion first, a transfer
+ *          started from the end callback, or by a thread woken on the
+ *          other core, would then find the TX completion of the previous
+ *          transfer still pending and the handler would serve it on the
+ *          restarted, busy, channel. The RX completion handler discards
+ *          the TX event before the transfer is ended, the event is also
+ *          discarded before the channels are armed again.
+ *
+ * @param[in] spip      pointer to the @p SPIDriver object
+ */
+static void spi_lld_discard_tx_event(SPIDriver *spip) {
+
+  spip->dmatx->dma->INTS0 = spip->dmatx->chnmask;
+  spip->dmatx->dma->INTS1 = spip->dmatx->chnmask;
+}
+
+/**
  * @brief   Shared end-of-rx service routine.
  *
  * @param[in] spip      pointer to the @p SPIDriver object
@@ -81,6 +102,10 @@ static void spi_lld_serve_rx_interrupt(SPIDriver *spip, uint32_t ct) {
     RP_SPI_DMA_ERROR_HOOK(spip);
 #endif
   }
+
+  /* The TX sequence ends before the RX one, its completion is consumed
+     here, before the transfer is ended, whatever the channels order.*/
+  spi_lld_discard_tx_event(spip);
 
   /* Portable SPI ISR code defined in the high level driver, note, it is
      a macro.*/
@@ -323,6 +348,8 @@ void spi_lld_stop(SPIDriver *spip) {
  */
 void spi_lld_ignore(SPIDriver *spip, size_t n) {
 
+  spi_lld_discard_tx_event(spip);
+
   dmaChannelSetDestinationX(spip->dmarx, (uint32_t)&dummyrx);
   dmaChannelSetCounterX(spip->dmarx, (uint32_t)n);
   dmaChannelSetModeX(spip->dmarx, spip->rxdmamode);
@@ -353,6 +380,8 @@ void spi_lld_ignore(SPIDriver *spip, size_t n) {
 void spi_lld_exchange(SPIDriver *spip, size_t n,
                       const void *txbuf, void *rxbuf) {
 
+  spi_lld_discard_tx_event(spip);
+
   dmaChannelSetDestinationX(spip->dmarx, (uint32_t)rxbuf);
   dmaChannelSetCounterX(spip->dmarx, (uint32_t)n);
   dmaChannelSetModeX(spip->dmarx, spip->rxdmamode | DMA_CTRL_TRIG_INCR_WRITE);
@@ -380,6 +409,8 @@ void spi_lld_exchange(SPIDriver *spip, size_t n,
  */
 void spi_lld_send(SPIDriver *spip, size_t n, const void *txbuf) {
 
+  spi_lld_discard_tx_event(spip);
+
   dmaChannelSetDestinationX(spip->dmarx, (uint32_t)&dummyrx);
   dmaChannelSetCounterX(spip->dmarx, (uint32_t)n);
   dmaChannelSetModeX(spip->dmarx, spip->rxdmamode);
@@ -406,6 +437,8 @@ void spi_lld_send(SPIDriver *spip, size_t n, const void *txbuf) {
  * @notapi
  */
 void spi_lld_receive(SPIDriver *spip, size_t n, void *rxbuf) {
+
+  spi_lld_discard_tx_event(spip);
 
   dmaChannelSetDestinationX(spip->dmarx, (uint32_t)rxbuf);
   dmaChannelSetCounterX(spip->dmarx, (uint32_t)n);

@@ -59,7 +59,7 @@ trng_lld_driver_fields;]]></verbatim>
             <method name="trngGenerate" ctype="msg_t">
               <brief>Fills a buffer with true random data.</brief>
               <param name="size" ctype="size_t" dir="in">
-                Size of output buffer.
+                Size of output buffer, zero is allowed and generates nothing.
               </param>
               <param name="out" ctype="uint8_t *" dir="out">
                 Output buffer.
@@ -71,7 +71,7 @@ trng_lld_driver_fields;]]></verbatim>
               <implementation><![CDATA[
 msg_t msg;
 
-chDbgCheck((self != NULL) && (size > 0U) && (out != NULL));
+chDbgCheck((self != NULL) && (out != NULL));
 
 chSysLock();
 chDbgAssert(self->state == HAL_DRV_STATE_READY, "not ready");

@@ -580,12 +580,23 @@ _software_interrupt_handler:
                 ret
                 .size   _software_interrupt_handler, . - _software_interrupt_handler
 
+                /* The default handlers below stop the core. With the SMP
+                   kernel the other core is notified first through the panic
+                   latch of the SMP port, otherwise it would keep running or
+                   wait forever for the kernel spinlock when this core owns
+                   it. */
+
                 /* Default unhandled interrupt handler */
                 .globl  _unhandled_interrupt
                 .weak   _unhandled_interrupt
                 .type   _unhandled_interrupt, @function
 _unhandled_interrupt:
+#if CH_CFG_SMP_MODE == TRUE
+                call    __port_smp_notify_panic
+1:              j       1b
+#else
                 j       _unhandled_interrupt
+#endif
                 .size   _unhandled_interrupt, . - _unhandled_interrupt
 
                 /* Default unhandled exception handler */
@@ -593,19 +604,39 @@ _unhandled_interrupt:
                 .weak   _unhandled_exception
                 .type   _unhandled_exception, @function
 _unhandled_exception:
+#if CH_CFG_SMP_MODE == TRUE
+                call    __port_smp_notify_panic
+1:              j       1b
+#else
                 j       _unhandled_exception
+#endif
                 .size   _unhandled_exception, . - _unhandled_exception
 
 #if CH_DBG_ENABLE_STACK_CHECK == TRUE
                 /* Default ISR stack overflow handler.
-                   Disables interrupts and spins. Override with a strong
-                   symbol for custom behavior (e.g. fault LED). */
+                   Disables interrupts and spins. With the SMP kernel it
+                   first notifies the other core from the top of this core's
+                   ISR stack. On entry a0 holds the CPUID. Override with a
+                   strong symbol for custom behavior (e.g. fault LED). */
                 .globl  _isr_stack_overflow
                 .weak   _isr_stack_overflow
                 .type   _isr_stack_overflow, @function
 _isr_stack_overflow:
                 csrci   mstatus, 0x8
+#if CH_CFG_SMP_MODE == TRUE
+                /* The C call below must not run on the exhausted ISR stack.
+                   This core never returns, so sp is moved back to the top of
+                   its own ISR stack, selected by the CPUID that both stack
+                   checks leave in a0. */
+                bnez    a0, 2f
+                la      sp, __main_stack_end__
+                j       3f
+2:              la      sp, __c1_main_stack_end__
+3:              call    __port_smp_notify_panic
+1:              j       1b
+#else
                 j       _isr_stack_overflow
+#endif
                 .size   _isr_stack_overflow, . - _isr_stack_overflow
 #endif
 

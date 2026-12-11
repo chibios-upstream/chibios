@@ -78,13 +78,15 @@ static const hal_usb_config_t default_usb_config = {
 
 /**
  * @brief   EP0 state.
- * @note    The IN and OUT states can share the same memory because control
- *          transfer phases are strictly sequential; the per-direction data
- *          PIDs and DPRAM buffer assignments, which must survive phases of
- *          the opposite direction, live in the driver endpoint hardware
- *          contexts instead.
+ * @note    The IN and OUT states are separate objects, as in the classic HAL
+ *          driver. The phases of a control transfer are sequential, but a
+ *          completion reported by the controller is not guaranteed to belong
+ *          to the phase in progress. A completion served for the direction
+ *          that is not in progress must not find, and modify, the state of
+ *          the other direction. The per-direction data PIDs and DPRAM buffer
+ *          assignments live in the driver endpoint hardware contexts.
  */
-static union {
+static struct {
   /**
    * @brief   IN EP0 state.
    */
@@ -259,9 +261,75 @@ static uint16_t usb_buffer_next_offset(hal_usb_driver_c *usbp, uint16_t size,
 }
 
 /**
- * @brief   Reset endpoint 0.
+ * @brief   Revokes the buffers of endpoint 0.
+ * @details The controller does not take back a buffer of endpoint zero
+ *          that has been made available to it, either on a SETUP packet
+ *          or on a bus reset: a reply that the host has not collected, or
+ *          a reception still waiting for its packet, would be used in the
+ *          data or status stage of the next control transfer. Such
+ *          buffers are revoked here, the callers discard the completions
+ *          of endpoint zero.
+ * @note    The buffer controls can be modified safely only after the
+ *          controller has acknowledged the abort of the endpoint, as in
+ *          @p usb_lld_disable_endpoints(). The abort is not used on
+ *          RP2040, where RP2040-E2 makes it unusable on RP2040B0 and
+ *          RP2040B1: there the buffer controls are cleared without the
+ *          acknowledge.
+ */
+static void usb_revoke_ep0_buffers(void) {
+  const uint32_t available = USB_BUFFER_BUFFER0_AVAILABLE |
+                             USB_BUFFER_BUFFER1_AVAILABLE;
+
+  if (((BUF_CTRL(0).IN | BUF_CTRL(0).OUT) & available) != 0U) {
+#if defined(RP2350)
+    uint32_t start = TIMER0->TIMERAWL;
+
+    /* Bounded wait, the acknowledge comes when the endpoint is idle.
+       With the abort requested the controller answers NAK to every new
+       access to the endpoint, so only a transaction already in progress
+       can delay the acknowledge, and for much less than the bound. If it
+       does not come the buffers are taken back anyway, as in
+       usb_lld_disable_endpoints(): left available, they would be sent
+       in the new transfer, which is what this function prevents.*/
+    USB->SET.ABORT = USB_EP_ABORT_EP0_IN | USB_EP_ABORT_EP0_OUT;
+    while ((USB->ABORTDONE & (USB_EP_ABORT_EP0_IN | USB_EP_ABORT_EP0_OUT)) !=
+           (USB_EP_ABORT_EP0_IN | USB_EP_ABORT_EP0_OUT)) {
+      if ((uint32_t)(TIMER0->TIMERAWL - start) > 1000U) {
+        break;
+      }
+    }
+#endif
+    BUF_CTRL(0).IN  = 0U;
+    BUF_CTRL(0).OUT = 0U;
+#if defined(RP2350)
+    /* The abort requests are released before the done flags are
+       acknowledged, as in usb_lld_disable_endpoints().*/
+    USB->CLR.ABORT = USB_EP_ABORT_EP0_IN | USB_EP_ABORT_EP0_OUT;
+    USB->CLR.ABORTDONE = USB_EP_ABORT_EP0_IN | USB_EP_ABORT_EP0_OUT;
+#endif
+  }
+}
+
+/**
+ * @brief   Reset endpoint 0 on a SETUP packet.
+ * @details A SETUP packet starts a new control transfer and ends the one
+ *          in progress, if any. The controller clears the stall of
+ *          endpoint zero by itself, the buffers of the superseded
+ *          transfer are revoked here.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
  */
 static void reset_ep0(hal_usb_driver_c *usbp) {
+
+  usb_revoke_ep0_buffers();
+
+  /* A completion of endpoint zero raised after usb_lld_serve_interrupt()
+     sampled INTS, and BUFF_STATUS when INTS showed it, by a token
+     answered from a buffer of the superseded transfer, is discarded
+     here. One already pending then has been served before this SETUP
+     packet, BUFF_STATUS is handled before SETUP_REQ.*/
+  USB->CLR.BUFSTATUS = USB_BUFF_STATUS_EP0_IN | USB_BUFF_STATUS_EP0_OUT;
+
   usbp->epd[0].out.next_pid = 1U;
   usbp->epd[0].in.next_pid = 1U;
 }
@@ -348,6 +416,10 @@ static void usb_prepare_out_ep(hal_usb_driver_c *usbp, usbep_t ep) {
   /* Fill first buffer */
   buf_ctrl = usb_prepare_out_ep_buffer(usbp, ep, 0);
 
+  /* The buffers are always handed over starting from buffer 0, see
+     usb_prepare_in_ep().*/
+  buf_ctrl |= USB_BUFFER_RESET_BUFFER;
+
   /* To avoid short packet, we use single buffered here. */
   /* Single buffered */
   ep_ctrl &= ~(USB_EP_BUFFER_DOUBLE | USB_EP_BUFFER_IRQ_DOUBLE_EN);
@@ -427,6 +499,15 @@ static void usb_prepare_in_ep(hal_usb_driver_c *usbp, usbep_t ep) {
   /* Fill first buffer */
   buf_ctrl = usb_prepare_in_ep_buffer(usbp, ep, 0);
 
+  /* The buffers are always handed over starting from buffer 0, and in
+     double buffered mode the controller picks the buffer through a select
+     that it flips after each buffer and that cannot be read. The select is
+     at buffer 0 after a pair has been used up, not after a transfer that
+     was abandoned with one buffer of its pair used: the next pair would
+     then be sent starting from buffer 1. The select is reset on every
+     hand over, the controller clears the bit by itself.*/
+  buf_ctrl |= USB_BUFFER_RESET_BUFFER;
+
   /* Second buffer if required */
   /* The txsize - txlast difference is the size not yet in the buffer */
   if (iesp->txsize - iesp->txlast > 0) {
@@ -474,6 +555,17 @@ static void usb_serve_endpoint(hal_usb_driver_c *usbp, usbep_t ep, bool is_in) {
   USBOutEndpointState *oesp;
   USBInEndpointState *iesp;
   size_t n;
+
+  /* A completion can be pending for an endpoint, or for an endpoint
+     direction, that has no configuration any more: the endpoints have been
+     disabled by a callback served earlier in this same interrupt, or the
+     controller has completed a transaction after its buffer was taken
+     back, which usb_lld_disable_endpoints() cannot exclude on RP2040.
+     There is nothing to serve it with, it is discarded.*/
+  if ((epcp == NULL) ||
+      (is_in ? (epcp->in_state == NULL) : (epcp->out_state == NULL))) {
+    return;
+  }
 
   if (is_in) {
     /* IN endpoint */
@@ -741,9 +833,17 @@ const hal_usb_config_t *usb_lld_selcfg(hal_usb_driver_c *usbp,
 void usb_lld_reset(hal_usb_driver_c *usbp) {
     int ep;
 
-    /* EP0 initialization.*/
+    /* EP0 initialization. The buffers of the control transfer interrupted
+       by the bus reset are revoked: left available, a stale reply would
+       be sent to an IN token, or a stale reception would take the OUT
+       data, of the first control transfer on the new bus, which can reach
+       the controller before its SETUP is served. The controller keeps the
+       device address across a bus reset, so the buffers are revoked
+       before the address is set back to zero: until then the device does
+       not answer the default address.*/
     usbp->epc[0] = &ep0config;
     usb_lld_init_endpoint(usbp, 0U);
+    usb_revoke_ep0_buffers();
 
     /* Reset device address. */
     USB->DEVADDRCTRL = 0U;
@@ -876,8 +976,10 @@ void usb_lld_disable_endpoints(hal_usb_driver_c *usbp) {
      set, transaction admitted); the hardware defines EP_ABORT_DONE as
      the point where they are safe to modify. Abort all non-EP0
      endpoints and wait, bounded, for the acknowledge before touching
-     the buffer controls. RP2040 silicon lacks these registers, its
-     teardown below remains best-effort. */
+     the buffer controls. RP2040 has the same registers, the abort is
+     not used there because RP2040-E2 makes it unusable on RP2040B0 and
+     RP2040B1, see usb_revoke_ep0_buffers(): its teardown below remains
+     best-effort. */
   USB->ABORT = 0xFFFFFFFCU;
   {
     uint32_t start = TIMER0->TIMERAWL;
@@ -1077,7 +1179,14 @@ void usb_lld_stall_in(hal_usb_driver_c *usbp, usbep_t ep) {
  * @notapi
  */
 void usb_lld_clear_out(hal_usb_driver_c *usbp, usbep_t ep) {
-    if (ep > 0) {
+    /* The word is shared with the controller, which rewrites it when a
+       transaction ends: an update in place puts the previous contents
+       back, and the buffer with them, if a transaction ends between its
+       load and its store. A host can ask to clear the halt of an endpoint
+       that is not halted while a transfer is in progress, nothing is
+       written then. With the stall set the controller answers STALL and
+       no transaction is expected to end.*/
+    if ((ep > 0) && ((BUF_CTRL(ep).OUT & USB_BUFFER_STALL) != 0U)) {
         BUF_CTRL(ep).OUT &= ~USB_BUFFER_STALL;
     }
     usbp->epd[ep].out.next_pid = 0U;
@@ -1092,7 +1201,9 @@ void usb_lld_clear_out(hal_usb_driver_c *usbp, usbep_t ep) {
  * @notapi
  */
 void usb_lld_clear_in(hal_usb_driver_c *usbp, usbep_t ep) {
-    if (ep > 0) {
+    /* Written only when there is a stall to remove, see
+       usb_lld_clear_out().*/
+    if ((ep > 0) && ((BUF_CTRL(ep).IN & USB_BUFFER_STALL) != 0U)) {
         BUF_CTRL(ep).IN &= ~USB_BUFFER_STALL;
     }
     usbp->epd[ep].in.next_pid = 0U;
@@ -1125,19 +1236,40 @@ void usb_lld_serve_interrupt(hal_usb_driver_c *usbp) {
    * pre-reset snapshot are equally stale, so the handler stops here;
    * anything still genuinely pending re-enters the interrupt. */
   if (ints & USB_INTS_BUS_RESET) {
-    USB->CLR.SIESTATUS = USB_SIE_STATUS_BUS_RESET;
+    uint32_t stale;
 
     /* Suspend/resume causes captured in this snapshot predate the reset
-       and are discarded. SETUP_REC is deliberately preserved: when
-       interrupt service was delayed past the end of the reset condition
-       the same snapshot can already hold the first genuine SETUP of the
-       fresh bus, and discarding it would force a host retry. The sticky
-       flag makes the handler re-enter after the reset processing and
-       serve that SETUP against clean state; a stale pre-reset SETUP
-       handled the same way is harmless because a new SETUP always
-       supersedes EP0 state. */
-    USB->CLR.SIESTATUS = USB_SIE_STATUS_SUSPENDED |
-                         USB_SIE_STATUS_RESUME;
+       and are discarded. */
+    stale = USB_SIE_STATUS_SUSPENDED | USB_SIE_STATUS_RESUME;
+
+    /* A SETUP can be pending together with the reset when the interrupt
+       service was delayed. One received after the reset is the first
+       SETUP of the fresh bus: SETUP_REC is left set, the handler
+       re-enters after the reset processing and serves it against clean
+       state, discarding it would force a host retry. One received before
+       the reset must not be served: the request would be executed, and
+       its reply left in the endpoint zero buffer for the next transfer,
+       in a device that the host has just reset. The two status bits do
+       not tell the order, the SETUP is known to predate the reset in two
+       cases:
+       - The device still has a non-zero address. The address is cleared
+         by usb_lld_reset() only, the controller keeps it across a bus
+         reset, and a host addresses a device at zero after a reset, so
+         that SETUP was accepted at the old address.
+       - The bus is still in the reset condition, SE0 in the line
+         state: no packet can have followed the reset yet.
+       What is left is a reset that is over, pending in a device at
+       address zero. There the SETUP is served, it is normally the first
+       one of the enumeration; a stale one cannot be told apart there and
+       is served too. */
+    if (((USB->DEVADDRCTRL & USB_ADDR_ENDP0_ADDRESS_Msk) != 0U) ||
+        ((USB->SIESTATUS & USB_SIE_STATUS_LINE_STATE_Msk) ==
+         USB_SIE_STATUS_LINE_STATE_SE0)) {
+      stale |= USB_SIE_STATUS_SETUP_REC;
+    }
+
+    USB->CLR.SIESTATUS = USB_SIE_STATUS_BUS_RESET;
+    USB->CLR.SIESTATUS = stale;
 
     _usb_reset(usbp);
     return;

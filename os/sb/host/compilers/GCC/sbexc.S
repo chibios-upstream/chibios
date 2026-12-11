@@ -195,14 +195,17 @@ UsageFault_Handler:
 1:              b           1b
 
                 .align      2
-                .thumb_func
                 .weak       HardFault_Handler_SB
                 .weak       MemManage_Handler_SB
                 .weak       BusFault_Handler_SB
                 .weak       UsageFault_Handler_SB
+                .thumb_func
 HardFault_Handler_SB:
+                .thumb_func
 MemManage_Handler_SB:
+                .thumb_func
 BusFault_Handler_SB:
+                .thumb_func
 UsageFault_Handler_SB:
                 ldr         r3, =_unhandled_exception
                 bx          r3

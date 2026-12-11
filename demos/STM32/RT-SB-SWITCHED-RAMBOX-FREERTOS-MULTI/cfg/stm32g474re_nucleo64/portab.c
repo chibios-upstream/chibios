@@ -66,16 +66,26 @@ void portab_setup(void) {
   palSetPadMode(GPIOB, 12U, PAL_MODE_OUTPUT_PUSHPULL |
                             PAL_STM32_OSPEED_HIGHEST);
   palSetPad(GPIOB, 12U);
+
+#if defined(PORTAB_LINE_SDCD)
+  /* SD card detect switch.*/
+  palSetLineMode(PORTAB_LINE_SDCD, PAL_MODE_INPUT_PULLUP);
+#endif
 }
 
 /*
- * No card detect switch, the card presence is detected at connection.
+ * Card detect switch, without one the card presence is detected at
+ * connection.
  */
 bool portab_mmc_is_inserted(void *arg) {
 
   (void)arg;
 
+#if defined(PORTAB_LINE_SDCD)
+  return palReadLine(PORTAB_LINE_SDCD) == PORTAB_SDCD_INSERTED;
+#else
   return true;
+#endif
 }
 
 /*

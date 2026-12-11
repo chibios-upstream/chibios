@@ -28,6 +28,10 @@
 
 #if (CH_CFG_SMP_MODE == TRUE) || defined(__DOXYGEN__)
 
+/* In periodic mode chcore.h does not include this header, it is required
+   for port_timer_enable().*/
+#include "chcoresmp_timer.h"
+
 /*===========================================================================*/
 /* Module local definitions.                                                 */
 /*===========================================================================*/
@@ -53,7 +57,10 @@ uint32_t __port_panic_pending[PORT_CORES_NUMBER];
 /*===========================================================================*/
 
 /**
- * @brief   Cores which completed SMP initialization.
+ * @brief   Cores able to service flash-lockout requests.
+ * @details Set by the first FIFO interrupt service of each core, at its
+ *          startup unlock, or by its first @p __port_flash_lockout() if
+ *          that service did not happen yet.
  * @note    A core which never started must not be waited for in the
  *          lockout handshake.
  */
@@ -296,6 +303,71 @@ static bool port_lockout_handshake(uint32_t token) {
   }
 }
 
+/**
+ * @brief   Marks this core as able to service flash-lockout requests.
+ * @details Called by any FIFO interrupt service while this core is not
+ *          ready. @p __port_smp_init() pends the interrupt so that the
+ *          first service happens at the startup unlock, after any pending
+ *          interrupt or exception of higher priority. Also called by
+ *          @p __port_flash_lockout() if that service did not happen yet.
+ * @note    The other core can hold lockout admission for a flash
+ *          operation which started while this core was not ready. Waiting
+ *          in RAM with interrupts masked keeps this core off XIP from here
+ *          until that operation ends.
+ */
+CC_NO_INLINE CC_SECTION(".ramtext")
+static void port_smp_startup_complete(void) {
+  uint32_t primask;
+
+  primask = __get_PRIMASK();
+  __disable_irq();
+
+  /* Checking again with interrupts masked. A thread caller can be
+     preempted after its own check by the FIFO interrupt, which publishes
+     readiness. Once this core is ready, the other core can hold
+     admission while it waits for this core to answer a lockout request,
+     and waiting here masked would never answer it. The other core sends
+     no such request to a core which is not ready.*/
+  if (__atomic_load_n(&port_lockout_ready[SIO->CPUID],
+                      __ATOMIC_RELAXED) != 0U) {
+    __set_PRIMASK(primask);
+    return;
+  }
+
+  /* Admission is held through the complete flash operation. Waiting
+     here in RAM keeps this core off XIP until the operation ends. It
+     is intentionally unbounded like port_fifo_lockout_wait(): the
+     holder can be completing a legitimate long flash operation, a
+     holder which halted instead is detected by the inlined check.*/
+  while (SIO->SPINLOCK[PORT_LOCKOUT_SPINLOCK_NUMBER] == 0U) {
+    if (port_is_panic_pending()) {
+      __port_smp_halt_from_ram();
+    }
+  }
+  __DMB();
+
+  __atomic_store_n(&port_lockout_ready[SIO->CPUID], 1U, __ATOMIC_RELEASE);
+
+  __DMB();
+  SIO->SPINLOCK[PORT_LOCKOUT_SPINLOCK_NUMBER] = (uint32_t)SIO;
+
+  __set_PRIMASK(primask);
+}
+
+/**
+ * @brief   Publishes flash-lockout readiness of this core if not done yet.
+ * @note    The FIFO handler calls this ahead of its IRQ prologue, so the
+ *          one-time wait is not accounted by the IRQ statistics, the
+ *          trace or the IRQ prologue hook.
+ */
+static inline void port_fifo_ready_check(void) {
+
+  if (__atomic_load_n(&port_lockout_ready[port_get_core_id()],
+                      __ATOMIC_RELAXED) == 0U) {
+    port_smp_startup_complete();
+  }
+}
+
 /*===========================================================================*/
 /* Module interrupt handlers.                                                */
 /*===========================================================================*/
@@ -308,6 +380,10 @@ static bool port_lockout_handshake(uint32_t token) {
  * @isr
  */
 CH_IRQ_HANDLER(VectorA4) {
+
+  /* Ahead of the prologue, which can take the kernel lock. The wait
+     inside checks for a panic of the other core.*/
+  port_fifo_ready_check();
 
   CH_IRQ_PROLOGUE();
 
@@ -366,6 +442,35 @@ CH_IRQ_HANDLER(VectorA4) {
   CH_IRQ_EPILOGUE();
 }
 
+/**
+ * @brief   Unhandled exceptions handler.
+ * @details Overrides the weak handler in the startup vectors file, which
+ *          is a silent endless loop. Faults and unexpected interrupts on
+ *          one core are escalated to a system halt in order to run the
+ *          halt hook and to notify the other core, which could otherwise
+ *          spin forever on a kernel spinlock owned by this core or keep
+ *          running alone.
+ * @note    Handlers defined by the application for single vectors take
+ *          precedence, this function is only reached through the default
+ *          vectors.
+ * @note    This is a strong definition, with SMP an application cannot
+ *          define its own @p _unhandled_exception, the system halt hook
+ *          is the place for application-specific fault actions.
+ * @note    The function uses the exception stack before the notification,
+ *          a fault taken with an exhausted or corrupted main stack is not
+ *          reported to the other core.
+ */
+/*lint -save -e9075 [8.4] All symbols are invoked from asm context.*/
+void _unhandled_exception(void) {
+
+  /* The other core is notified first, chSysHalt() can fault again when
+     the exception was caused by corrupted kernel data.*/
+  __port_smp_notify_panic();
+
+  chSysHalt("unhandled exception");
+}
+/*lint -restore*/
+
 /*===========================================================================*/
 /* Module exported functions.                                                */
 /*===========================================================================*/
@@ -391,7 +496,12 @@ void __port_smp_notify_panic(void) {
 /**
  * @brief   SMP-related port initialization.
  * @details Acquires the global kernel lock which is released by the final
- *          @p chSysUnlock() in the instance startup path.
+ *          @p chSysUnlock() in the instance startup path. The FIFO
+ *          interrupt of this core is left pending; its first service, at
+ *          that unlock, publishes the flash-lockout readiness of the core.
+ * @note    Do not disable the FIFO interrupt or clear its pending state
+ *          before the startup unlock. Code which reconfigures it in that
+ *          window must pend it again.
  *
  * @param[in, out] oip  pointer to the @p os_instance_t structure
  */
@@ -400,58 +510,20 @@ void __port_smp_init(os_instance_t *oip) {
   /* Entering the initial global I-Lock state.*/
   port_spinlock_take();
 
-#if CH_CFG_ST_TIMEDELTA > 0
-  /* Activating timer for this instance.*/
+  /* Activating timer for this instance, the per-core TIMER0 alarm in free
+     running mode, the core-local SysTick timer in periodic mode.*/
   port_timer_enable(oip);
-#endif
 
   /* FIFO handler for this core. RP2350 uses a single shared IRQ 25.*/
   SIO->FIFO_ST = SIO_FIFO_ST_ROE | SIO_FIFO_ST_WOF;
   NVIC_SetPriority(SIO_IRQ_FIFOn, CORTEX_MINIMUM_PRIORITY);
   NVIC_EnableIRQ(SIO_IRQ_FIFOn);
 
-  if (port_is_panic_pending()) {
-    NVIC_SetPendingIRQ(SIO_IRQ_FIFOn);
-  }
+  /* Pended unconditionally: the first service, at the startup unlock,
+     publishes flash-lockout readiness and handles an early panic.*/
+  NVIC_SetPendingIRQ(SIO_IRQ_FIFOn);
 
   (void)oip;
-}
-
-/**
- * @brief   Marks this core as able to service flash-lockout requests.
- * @details Called after the first startup unlock has lowered the local
- *          interrupt mask. Subsequent unlocks leave the one-shot state
- *          unchanged.
- */
-CC_NO_INLINE CC_SECTION(".ramtext")
-void __port_smp_startup_complete(void) {
-  core_id_t core_id;
-  uint32_t primask;
-
-  core_id = (core_id_t)SIO->CPUID;
-  if (__atomic_load_n(&port_lockout_ready[core_id],
-                      __ATOMIC_RELAXED) == 0U) {
-    primask = __get_PRIMASK();
-    __disable_irq();
-
-    if (__atomic_load_n(&port_lockout_ready[core_id],
-                        __ATOMIC_RELAXED) == 0U) {
-      /* Admission is held through the complete flash operation. Waiting
-         here in RAM keeps this core off XIP until the operation ends. It
-         is intentionally unbounded like port_fifo_lockout_wait(): the
-         holder can be completing a legitimate long flash operation.*/
-      while (SIO->SPINLOCK[PORT_LOCKOUT_SPINLOCK_NUMBER] == 0U) {
-      }
-      __DMB();
-
-      __atomic_store_n(&port_lockout_ready[core_id], 1U, __ATOMIC_RELEASE);
-
-      __DMB();
-      SIO->SPINLOCK[PORT_LOCKOUT_SPINLOCK_NUMBER] = (uint32_t)SIO;
-    }
-
-    __set_PRIMASK(primask);
-  }
 }
 
 /**
@@ -472,6 +544,12 @@ void __port_flash_lockout(void) {
               __port_irq_enabled(__port_get_irq_status()) &&
               ((__get_PRIMASK() & 1U) == 0U),
               "not in thread context");
+
+  /* Readiness of this core is normally published by the FIFO interrupt
+     pended in __port_smp_init(). If that pend was lost it is published
+     here, before this core can own admission: a first FIFO service while
+     this core holds admission would wait for it forever.*/
+  port_fifo_ready_check();
 
   /* Publishing the lockout intent atomically before contending for the
      hardware lock. A same-core caller finding the flag set would spin
@@ -574,11 +652,13 @@ void __port_flash_unlockout(void) {
 }
 
 /**
- * @brief   Tells whether the other core completed SMP initialization.
- * @details Until this returns @p true the other core may be executing
- *          startup code from flash without being parkable; callers which
- *          know the core was started must wait for readiness before the
- *          first lockout.
+ * @brief   Tells whether the other core can be parked for a lockout.
+ * @details The other core becomes ready at the first service of its FIFO
+ *          interrupt, which happens at its startup unlock, or at its own
+ *          first lockout request if that service did not happen. Until
+ *          then it may be executing startup code from flash without being
+ *          parkable; callers which know the core was started must wait for
+ *          readiness before the first lockout.
  *
  * @return              @p true if the other core can be parked.
  */

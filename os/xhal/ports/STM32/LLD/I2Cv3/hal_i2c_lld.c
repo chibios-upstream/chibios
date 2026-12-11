@@ -234,9 +234,9 @@ static void i2c_lld_set_address(hal_i2c_driver_c *i2cp, i2caddr_t addr) {
 
   /* Address alignment depends on the addressing mode selected.*/
   if ((i2c_lld_getcfg(i2cp)->cr2 & I2C_CR2_ADD10) == 0U)
-    dp->CR2 = (uint32_t)addr << 1U;
+    dp->CR2 = ((uint32_t)addr & 0x7FU) << 1U;
   else
-    dp->CR2 = (uint32_t)addr;
+    dp->CR2 = (uint32_t)addr & I2C_CR2_SADD;
 }
 
 /**
