@@ -910,8 +910,8 @@ CC_FORCE_INLINE
 static inline hal_crypto_driver_c *cryObjectInit(hal_crypto_driver_c *self) {
   extern const struct hal_crypto_driver_vmt __hal_crypto_driver_vmt;
 
-  return (hal_crypto_driver_c *) __cry_objinit_impl(self,
-                                                    &__hal_crypto_driver_vmt);
+  return (hal_crypto_driver_c *)__cry_objinit_impl(self,
+                                                   &__hal_crypto_driver_vmt);
 }
 /** @} */
 

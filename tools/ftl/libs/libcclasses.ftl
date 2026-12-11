@@ -1131,8 +1131,8 @@ ${s}
 [#-- The impl returns void *; the cast keeps the generated inline valid C++,
      where an implicit void * conversion is an error rather than a warning.--]
 [@ccode.GenerateFunctionCall indent      = ccode.indentation
-                             destination = "return (" + classctype + " *)"
-                             name        = "__" + classnamespace + "_objinit_impl"
+                             destination = "return"
+                             name        = "(" + classctype + " *)__" + classnamespace + "_objinit_impl"
                              params      = params /]
 }
 /** @} */
@@ -1186,8 +1186,8 @@ CC_FORCE_INLINE
 [#-- The impl returns void *; the cast keeps the generated inline valid C++,
      where an implicit void * conversion is an error rather than a warning.--]
 [@ccode.GenerateFunctionCall indent      = ccode.indentation
-                             destination = "return (" + classctype + " *)"
-                             name        = "__" + classnamespace + "_objinit_impl"
+                             destination = "return"
+                             name        = "(" + classctype + " *)__" + classnamespace + "_objinit_impl"
                              params      = params /]
 }
 /** @} */

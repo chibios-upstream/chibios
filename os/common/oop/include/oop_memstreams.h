@@ -153,8 +153,8 @@ static inline memory_stream_c *memstmObjectInit(memory_stream_c *self,
                                                 size_t eos) {
   extern const struct memory_stream_vmt __memory_stream_vmt;
 
-  return (memory_stream_c *) __memstm_objinit_impl(self, &__memory_stream_vmt,
-                                                   buffer, size, eos);
+  return (memory_stream_c *)__memstm_objinit_impl(self, &__memory_stream_vmt,
+                                                  buffer, size, eos);
 }
 /** @} */
 
