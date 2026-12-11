@@ -34,11 +34,11 @@
 
 /*
  * HAL driver system settings.
- * 48MHz internal oscillator, no prescaler.
+ * The 48MHz internal oscillator divided by the HB prescaler.
  */
 #define CH32_NO_INIT                        FALSE
-/* The test runs at 48MHz, a build may select another prescaler: the USB
-   controller is clocked by the HSI whatever the HB clock.*/
+/* A build may select another prescaler, the USB controller is clocked by
+   the HSI whatever the HB clock.*/
 #if !defined(CH32_HPRE)
 #define CH32_HPRE                           CH32_HPRE_DIV1
 #endif
@@ -70,7 +70,7 @@
 #define CH32_SIO_USE_USART8                 FALSE
 
 /*
- * USB driver system settings. The board supplies VDD from VBUS, 5V.
+ * USB driver system settings.
  */
 #define CH32_USB_USE_USBFS                  TRUE
 #define CH32_USB_USBFS_VDD_5V               TRUE

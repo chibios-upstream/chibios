@@ -47,7 +47,11 @@
  * The 48MHz internal oscillator divided by the HB prescaler.
  */
 #define CH32_NO_INIT                        ${doc.CH32_NO_INIT!"FALSE"}
+/* A build may select another prescaler, the USB controller is clocked by
+   the HSI whatever the HB clock.*/
+#if !defined(CH32_HPRE)
 #define CH32_HPRE                           ${doc.CH32_HPRE!"CH32_HPRE_DIV1"}
+#endif
 
 /*
  * IRQ system settings.
@@ -56,6 +60,7 @@
 #define CH32_IRQ_USART2_PRIORITY            ${doc.CH32_IRQ_USART2_PRIORITY!"6"}
 #define CH32_IRQ_USART3_PRIORITY            ${doc.CH32_IRQ_USART3_PRIORITY!"6"}
 #define CH32_IRQ_USART4_PRIORITY            ${doc.CH32_IRQ_USART4_PRIORITY!"6"}
+#define CH32_IRQ_USBFS_PRIORITY             ${doc.CH32_IRQ_USBFS_PRIORITY!"5"}
 
 /*
  * ST driver system settings.
@@ -73,5 +78,11 @@
 #define CH32_SIO_USE_USART6                 ${doc.CH32_SIO_USE_USART6!"FALSE"}
 #define CH32_SIO_USE_USART7                 ${doc.CH32_SIO_USE_USART7!"FALSE"}
 #define CH32_SIO_USE_USART8                 ${doc.CH32_SIO_USE_USART8!"FALSE"}
+
+/*
+ * USB driver system settings.
+ */
+#define CH32_USB_USE_USBFS                  ${doc.CH32_USB_USE_USBFS!"FALSE"}
+#define CH32_USB_USBFS_VDD_5V               ${doc.CH32_USB_USBFS_VDD_5V!"TRUE"}
 
 #endif /* XMCUCONF_H */
