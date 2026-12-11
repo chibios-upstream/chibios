@@ -1,0 +1,1586 @@
+/*
+    ChibiOS - Copyright (C) 2006-2026 Giovanni Di Sirio.
+
+    Licensed under the Apache License, Version 2.0 (the "License");
+    you may not use this file except in compliance with the License.
+    You may obtain a copy of the License at
+
+        http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing, software
+    distributed under the License is distributed on an "AS IS" BASIS,
+    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+    See the License for the specific language governing permissions and
+    limitations under the License.
+*/
+
+/**
+ * @file    USBHSv2/hal_usb_lld.c
+ * @brief   WCH USBHS (second generation) USB subsystem low level driver
+ *          source.
+ *
+ * @addtogroup USB
+ * @{
+ */
+
+#include <string.h>
+
+#include "hal.h"
+
+#if (HAL_USE_USB == TRUE) || defined(__DOXYGEN__)
+
+/*===========================================================================*/
+/* Driver local definitions.                                                 */
+/*===========================================================================*/
+
+/**
+ * @brief   Endpoint zero packet size, the only one allowed at high speed.
+ */
+#define EP0_MAX_SIZE                        64U
+
+/**
+ * @brief   Largest packet size the USB allows on an endpoint other than
+ *          zero, that of a high speed interrupt endpoint.
+ */
+#define USBHS_MAX_PACKET_SIZE               1024U
+
+/**
+ * @brief   Interrupt sources always enabled while the driver is active.
+ */
+#define USBHS_INT_DEFAULT                   (USBHS_INT_BUS_RST  |           \
+                                             USBHS_INT_SUSPEND  |           \
+                                             USBHS_INT_TRANSFER |           \
+                                             USBHS_INT_LINK_RDY)
+
+/**
+ * @brief   A SETUP packet has been received and not yet served.
+ */
+#define USBHS_SETUP_LATCHED                 (USBHS_EP_DONE | USBHS_EP_R_SETUP_IS)
+
+/**
+ * @brief   Counts an IN packet that was late for the host.
+ * @details @p ctrl is the control register of the IN direction as read
+ *          before the driver writes it, which clears the flag.
+ */
+#if (CH32_USB_USBHS_NAK_STATISTICS == TRUE) || defined(__DOXYGEN__)
+#define usb_count_in_nak(usbp, ep, ctrl)                                    \
+  do {                                                                      \
+    if (((ctrl) & USBHS_EP_NAK_ACT) != 0U) {                                \
+      (usbp)->in_naks[ep]++;                                                \
+    }                                                                       \
+  } while (false)
+#else
+#define usb_count_in_nak(usbp, ep, ctrl)                                    \
+  do {                                                                      \
+    (void)(ctrl);                                                           \
+  } while (false)
+#endif
+
+/**
+ * @brief   Toggle field for a data PID.
+ */
+#define USBHS_EP_TOG(pid)                                                   \
+  (((pid) != 0U) ? USBHS_EP_TOG_DATA1 : USBHS_EP_TOG_DATA0)
+
+/*===========================================================================*/
+/* Driver exported variables.                                                */
+/*===========================================================================*/
+
+/**
+ * @brief   USB1 driver identifier.
+ */
+#if (CH32_USB_USE_USBHS == TRUE) || defined(__DOXYGEN__)
+hal_usb_driver_c USBD1;
+
+static const hal_usb_config_t default_usb_config = {
+};
+#endif
+
+/*===========================================================================*/
+/* Driver local variables and types.                                         */
+/*===========================================================================*/
+
+/**
+ * @brief   EP0 state.
+ * @note    It is an union because IN and OUT endpoints are never used at the
+ *          same time for EP0.
+ */
+static union {
+  /**
+   * @brief   IN EP0 state.
+   */
+  USBInEndpointState in;
+  /**
+   * @brief   OUT EP0 state.
+   */
+  USBOutEndpointState out;
+} ep0_state;
+
+/**
+ * @brief   EP0 initialization structure.
+ */
+static const USBEndpointConfig ep0config = {
+  .ep_mode          = USB_EP_MODE_TYPE_CTRL,
+  .setup_cb         = _usb_ep0setup,
+  .in_cb            = _usb_ep0in,
+  .out_cb           = _usb_ep0out,
+  .in_maxsize       = (uint16_t)EP0_MAX_SIZE,
+  .out_maxsize      = (uint16_t)EP0_MAX_SIZE,
+  .in_state         = &ep0_state.in,
+  .out_state        = &ep0_state.out,
+  .ep_buffers       = 1U,
+  .setup_buf        = NULL
+};
+
+/**
+ * @brief   Endpoint zero buffer.
+ * @note    The controller has a single buffer for SETUP packets, OUT data
+ *          and IN data of endpoint zero.
+ */
+static uint32_t ep0_buffer[EP0_MAX_SIZE / 4U];
+
+/**
+ * @brief   Copy of an OUT packet of endpoint zero.
+ * @details A packet goes to its destination only after checking that a
+ *          SETUP packet has not replaced it in the endpoint buffer while it
+ *          was being copied.
+ */
+static uint8_t ep0_snapshot[EP0_MAX_SIZE];
+
+/**
+ * @brief   Buffers pool of the other endpoints.
+ * @note    The controller requires buffers aligned to four bytes.
+ */
+static uint32_t ep_buffers[CH32_USB_USBHS_BUFFERS_SIZE / 4U];
+
+#if (CH32_USB_USBHS_HIGH_SPEED == TRUE) || defined(__DOXYGEN__)
+/**
+ * @brief   Payload of the test packet, USB 2.0 specification 7.1.20.
+ */
+static const uint8_t usb_test_packet[53] = {
+  0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+  0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA, 0xAA,
+  0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE, 0xEE,
+  0xFE, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+  0x7F, 0xBF, 0xDF, 0xEF, 0xF7, 0xFB, 0xFD,
+  0xFC, 0x7E, 0xBF, 0xDF, 0xEF, 0xF7, 0xFB, 0xFD, 0x7E
+};
+
+/**
+ * @brief   Buffer the test packet is sent from.
+ * @note    The controller takes the packet from RAM. The buffers pool is
+ *          not used: its content belongs to the endpoints.
+ */
+static uint32_t test_packet_buffer[(sizeof usb_test_packet + 3U) / 4U];
+#endif
+
+/*===========================================================================*/
+/* Driver local functions.                                                   */
+/*===========================================================================*/
+
+/**
+ * @brief   Takes a buffer from the endpoints buffers pool.
+ * @pre     The space has been checked by the caller.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ * @param[in] size      buffer size, a multiple of four
+ * @return              The buffer pointer.
+ */
+static uint8_t *usb_buffer_alloc(hal_usb_driver_c *usbp, size_t size) {
+  uint8_t *p;
+
+  p = (uint8_t *)ep_buffers + usbp->noffset;
+  usbp->noffset = (uint16_t)(usbp->noffset + size);
+
+  return p;
+}
+
+/**
+ * @brief   Checks if a SETUP packet is waiting to be served.
+ * @details The packet is in the endpoint zero buffer and the completion
+ *          flag of the receiver is its only trace: until the interrupt
+ *          handler has taken it, the buffer must not be written and the
+ *          receiver control register must not be written as a whole.
+ *
+ * @param[in] u         pointer to the registers block
+ * @return              The check result.
+ */
+static inline bool usb_setup_is_latched(wch_usbhs_t *u) {
+
+  return (bool)((u->UEP[0].RX_CTRL & USBHS_SETUP_LATCHED) ==
+                USBHS_SETUP_LATCHED);
+}
+
+/**
+ * @brief   Response of an endpoint direction that has no packet to
+ *          exchange.
+ *
+ * @param[in] sidep     pointer to the endpoint direction context
+ * @return              The response field value.
+ */
+static inline uint8_t usb_idle_response(const wch_usbhs_ep_side_t *sidep) {
+
+  return sidep->halted ? (uint8_t)USBHS_EP_RES_STALL :
+                         (uint8_t)USBHS_EP_RES_NAK;
+}
+
+/**
+ * @brief   Latches the negotiated speed if the link is up.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ */
+static void usb_latch_speed(hal_usb_driver_c *usbp) {
+  uint8_t mis;
+
+  mis = usbp->usbhs->MIS_ST;
+  if ((mis & USBHS_MIS_ST_READY) != 0U) {
+    usbp->high_speed = (bool)((mis & USBHS_MIS_ST_HS_MOD) != 0U);
+    usbp->link_ready = true;
+  }
+}
+
+/**
+ * @brief   Makes the next packet of an IN transfer available to the host.
+ * @note    An halted endpoint answers STALL, the packet is exchanged after
+ *          the halt condition has been cleared.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ * @param[in] ep        endpoint number
+ */
+static void usb_prepare_in(hal_usb_driver_c *usbp, usbep_t ep) {
+  wch_usbhs_t *u = usbp->usbhs;
+  const USBEndpointConfig *epcp = usbp->epc[ep];
+  USBInEndpointState *iesp = epcp->in_state;
+  wch_usbhs_ep_side_t *sidep = &usbp->epd[ep].in;
+  size_t n;
+  uint8_t pid;
+
+  /* In a test mode nothing is exchanged any more, the transfer stays
+     pending.*/
+  if (usb_lld_in_test_mode(usbp)) {
+    return;
+  }
+
+  /* A new SETUP packet supersedes whatever endpoint zero was doing, the
+     packet is in the buffer that this function would overwrite.*/
+  if ((ep == 0U) && usb_setup_is_latched(u)) {
+    return;
+  }
+
+  /* Size of this packet, zero for a zero size transfer.*/
+  n = iesp->txsize - iesp->txlast;
+  if (n > (size_t)epcp->in_maxsize) {
+    n = (size_t)epcp->in_maxsize;
+  }
+  if (n > 0U) {
+    memcpy(sidep->buf, iesp->txbuf + iesp->txlast, n);
+  }
+
+  if (ep == 0U) {
+    /* The controller does not protect the shared buffer: a SETUP packet
+       can be received while the buffer is being written. What has been
+       written is recorded: when a SETUP packet is served the buffer is
+       compared with it, see usb_serve_ep0(). A packet already flagged is
+       not exposed to the host. A SETUP packet received between the check
+       below and the write of TX_CTRL is exposed with the IN packet over it:
+       that is the case recognized by the comparison.*/
+    usbp->ep0_staged_valid = (bool)(n >= sizeof usbp->ep0_staged);
+    if (usbp->ep0_staged_valid) {
+      memcpy(usbp->ep0_staged, iesp->txbuf + iesp->txlast,
+             sizeof usbp->ep0_staged);
+    }
+    if (usb_setup_is_latched(u)) {
+      return;
+    }
+  }
+  iesp->txlast += n;
+
+  pid = sidep->next_pid;
+  sidep->next_pid ^= 1U;
+  sidep->armed = true;
+
+  u->UEP[ep].T_LEN   = (uint16_t)n;
+  usb_count_in_nak(usbp, ep, u->UEP[ep].TX_CTRL);
+  u->UEP[ep].TX_CTRL = (uint8_t)(USBHS_EP_KEEP_FLAGS | USBHS_EP_TOG(pid) |
+                                 (sidep->halted ? USBHS_EP_RES_STALL :
+                                                  USBHS_EP_RES_ACK));
+}
+
+/**
+ * @brief   Makes an OUT endpoint accept the next packet of a transfer.
+ * @note    An halted endpoint answers STALL, the packet is exchanged after
+ *          the halt condition has been cleared.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ * @param[in] ep        endpoint number
+ */
+static void usb_prepare_out(hal_usb_driver_c *usbp, usbep_t ep) {
+  wch_usbhs_t *u = usbp->usbhs;
+  wch_usbhs_ep_side_t *sidep = &usbp->epd[ep].out;
+
+  /* In a test mode nothing is exchanged any more, the transfer stays
+     pending.*/
+  if (usb_lld_in_test_mode(usbp)) {
+    return;
+  }
+
+  /* Writing the whole register would acknowledge a SETUP packet not yet
+     served, which supersedes this transfer anyway.*/
+  if ((ep == 0U) && usb_setup_is_latched(u)) {
+    return;
+  }
+
+  sidep->armed = true;
+  u->UEP[ep].RX_CTRL = (uint8_t)(USBHS_EP_KEEP_FLAGS |
+                                 USBHS_EP_TOG(sidep->next_pid) |
+                                 (sidep->halted ? USBHS_EP_RES_STALL :
+                                                  USBHS_EP_RES_ACK));
+}
+
+/**
+ * @brief   Serves the end of an IN transaction.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ * @param[in] ep        endpoint number
+ */
+static void usb_serve_in(hal_usb_driver_c *usbp, usbep_t ep) {
+  wch_usbhs_t *u = usbp->usbhs;
+  wch_usbhs_ep_side_t *sidep = &usbp->epd[ep].in;
+  USBInEndpointState *iesp;
+
+  /* The event is acknowledged and the endpoint answers NAK until the next
+     packet is ready.*/
+  sidep->armed = false;
+  if (ep == 0U) {
+    usbp->ep0_staged_valid = false;
+  }
+  u->UEP[ep].TX_CTRL = usb_idle_response(sidep);
+
+  /* Events of transfers that are no more active are discarded.*/
+  if ((usbp->epc[ep] == NULL) ||
+      ((usbp->transmitting & (uint16_t)(1U << ep)) == 0U)) {
+    return;
+  }
+
+  /* The txlast field is the size sent plus the size of the last packet.*/
+  iesp = usbp->epc[ep]->in_state;
+  iesp->txcnt = iesp->txlast;
+  if (iesp->txcnt < iesp->txsize) {
+    /* Transfer not completed, there are more packets to send.*/
+    usb_prepare_in(usbp, ep);
+  }
+  else {
+    /* Transfer complete.*/
+    _usb_isr_invoke_in_cb(usbp, ep);
+  }
+}
+
+/**
+ * @brief   Serves the end of an OUT transaction.
+ * @note    The packet is taken out of the endpoint buffer before the
+ *          completion is acknowledged: on endpoint zero a SETUP packet can
+ *          replace it in the buffer as soon as that is done.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ * @param[in] ep        endpoint number
+ * @param[in] rxctrl    receive control register value
+ */
+static void usb_serve_out(hal_usb_driver_c *usbp, usbep_t ep, uint8_t rxctrl) {
+  wch_usbhs_t *u = usbp->usbhs;
+  const USBEndpointConfig *epcp = usbp->epc[ep];
+  wch_usbhs_ep_side_t *sidep = &usbp->epd[ep].out;
+  USBOutEndpointState *oesp = NULL;
+  size_t n;
+  bool active, match;
+
+  /* Events of transfers that are no more active are discarded. A packet
+     with an unexpected PID is a retransmission by an host that lost the
+     handshake of the previous one: it has been acknowledged again and it
+     is not data.*/
+  active = (bool)((epcp != NULL) &&
+                  ((usbp->receiving & (uint16_t)(1U << ep)) != 0U));
+  match  = (bool)(active && ((rxctrl & USBHS_EP_R_TOG_MATCH) != 0U));
+
+  n = 0U;
+  if (match) {
+    /* Size received, never more than what was asked or than the endpoint
+       buffer can hold.*/
+    oesp = epcp->out_state;
+    n = (size_t)u->UEP_RX[ep].RX_LEN;
+    if (n > oesp->rxsize) {
+      n = oesp->rxsize;
+    }
+    if (n > (size_t)epcp->out_maxsize) {
+      n = (size_t)epcp->out_maxsize;
+    }
+    if (ep == 0U) {
+      /* The packet is copied aside first. If a SETUP packet has taken its
+         place in the buffer the copy is not reliable: the transfer is
+         superseded and its destination is left untouched, the caller
+         serves the SETUP packet.*/
+      memcpy(ep0_snapshot, sidep->buf, n);
+      if ((u->UEP[0].RX_CTRL & USBHS_EP_R_SETUP_IS) != 0U) {
+        return;
+      }
+      if (n > 0U) {
+        memcpy(oesp->rxbuf, ep0_snapshot, n);
+      }
+    }
+    else if (n > 0U) {
+      memcpy(oesp->rxbuf, sidep->buf, n);
+    }
+
+    if (n > 0U) {
+      oesp->rxbuf += n;
+    }
+    oesp->rxcnt  += n;
+    oesp->rxsize -= n;
+    oesp->rxpkts -= 1U;
+    sidep->next_pid ^= 1U;
+  }
+
+  /* A clear halt request served while this packet was waiting: the
+     sequence restarts from DATA0 after it.*/
+  if (sidep->restart) {
+    sidep->restart  = false;
+    sidep->next_pid = 0U;
+  }
+
+  /* The event is acknowledged. The controller has already stopped accepting
+     packets on this endpoint, it does that after each one.*/
+  sidep->armed = false;
+  u->UEP[ep].RX_CTRL = (uint8_t)(USBHS_EP_TOG(sidep->next_pid) |
+                                 usb_idle_response(sidep));
+
+  if (!active) {
+    return;
+  }
+  if (!match) {
+    usb_prepare_out(usbp, ep);
+    return;
+  }
+
+  /* Short packet or all packets have been received.*/
+  if ((oesp->rxpkts == 0U) || (n < (size_t)epcp->out_maxsize)) {
+    /* Transfer complete.*/
+    _usb_isr_invoke_out_cb(usbp, ep);
+  }
+  else {
+    /* Transfer not completed, there are more packets to receive.*/
+    usb_prepare_out(usbp, ep);
+  }
+}
+
+/**
+ * @brief   Serves the endpoint zero events.
+ * @details All the traffic of endpoint zero shares one buffer and a SETUP
+ *          packet can arrive at any time, also in place of the packet a
+ *          transfer was waiting for: it is taken out of the buffer before
+ *          anything else is done.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ */
+static void usb_serve_ep0(hal_usb_driver_c *usbp) {
+  wch_usbhs_t *u = usbp->usbhs;
+  uint8_t rxctrl, txctrl;
+  bool damaged;
+
+  rxctrl = u->UEP[0].RX_CTRL;
+  txctrl = u->UEP[0].TX_CTRL;
+  if ((rxctrl & USBHS_SETUP_LATCHED) != USBHS_SETUP_LATCHED) {
+
+    /* Ordinary completions. The end of a status stage can enter a test
+       mode, nothing else is served then.*/
+    if ((txctrl & USBHS_EP_DONE) != 0U) {
+      usb_serve_in(usbp, 0U);
+      if (usb_lld_in_test_mode(usbp)) {
+        return;
+      }
+    }
+    if ((rxctrl & USBHS_EP_DONE) == 0U) {
+      return;
+    }
+
+    /* An OUT packet nobody is waiting for while an IN packet is waiting to
+       be sent: the host has moved to the status stage of a control read
+       without taking, or without acknowledging, the rest of the data. The
+       IN packet is withdrawn: the data stage is over and the buffer it is
+       in may have been written by the OUT packet. The request ends, as
+       far as the upper layer is concerned, with the next SETUP packet.*/
+    if (((usbp->receiving & 1U) == 0U) && usbp->epd[0].in.armed) {
+      usbp->epd[0].in.armed  = false;
+      usbp->ep0_staged_valid = false;
+      u->UEP[0].TX_CTRL = usb_idle_response(&usbp->epd[0].in);
+    }
+    usb_serve_out(usbp, 0U, rxctrl);
+
+    /* A SETUP packet received while the OUT packet was being served: its
+       completion flag can have been cleared together with the one of the
+       OUT packet, it is served now.*/
+    if ((u->UEP[0].RX_CTRL & USBHS_EP_R_SETUP_IS) == 0U) {
+      return;
+    }
+    txctrl = u->UEP[0].TX_CTRL;
+  }
+
+  /* SETUP packet. If the buffer still begins with the IN packet that was
+     last written in it then that packet has been written over the SETUP
+     one, see usb_prepare_in(): the request is unknown. A SETUP packet only
+     partly overwritten, or overwritten by a packet shorter than itself, is
+     not recognized: the controller gives no way to tell.*/
+  memcpy(usbp->setup_pkt, ep0_buffer, sizeof usbp->setup_pkt);
+  damaged = (bool)(usbp->ep0_staged_valid &&
+                   (memcmp(usbp->setup_pkt, usbp->ep0_staged,
+                           sizeof usbp->setup_pkt) == 0));
+
+  /* The end of the last IN packet of a control transfer and the next SETUP
+     packet are often pending together, the former is served first. A
+     transfer interrupted half way by a SETUP packet is abandoned instead,
+     going on with it would write the buffer.*/
+  if (((txctrl & USBHS_EP_DONE) != 0U) &&
+      (ep0_state.in.txlast >= ep0_state.in.txsize)) {
+    usb_serve_in(usbp, 0U);
+    if (usb_lld_in_test_mode(usbp)) {
+      return;
+    }
+  }
+
+  /* Both directions restart from DATA1 and stop answering, this also
+     acknowledges the events and removes a stall condition.*/
+  usbp->ep0_staged_valid    = false;
+  usbp->epd[0].in.next_pid  = 1U;
+  usbp->epd[0].in.armed     = false;
+  usbp->epd[0].in.halted    = damaged;
+  usbp->epd[0].out.next_pid = 1U;
+  usbp->epd[0].out.armed    = false;
+  usbp->epd[0].out.halted   = damaged;
+  if (damaged) {
+    /* The request is unknown, it fails and the host tries again.*/
+    u->UEP[0].TX_CTRL = (uint8_t)(USBHS_EP_TOG_DATA1 | USBHS_EP_RES_STALL);
+    u->UEP[0].RX_CTRL = (uint8_t)(USBHS_EP_TOG_DATA1 | USBHS_EP_RES_STALL);
+    return;
+  }
+  u->UEP[0].TX_CTRL = (uint8_t)(USBHS_EP_TOG_DATA1 | USBHS_EP_RES_NAK);
+  if (((usbp->setup_pkt[0] & 0x80U) != 0U) &&
+      ((usbp->setup_pkt[6] | usbp->setup_pkt[7]) != 0U)) {
+    /* Control read: the status stage is accepted from now on. The host
+       starts it when it has all the data it wants, also when the
+       handshake of the last data packet got lost and the transfer does
+       not look complete from this side.*/
+    u->UEP[0].RX_CTRL = (uint8_t)(USBHS_EP_TOG_DATA1 | USBHS_EP_RES_ACK);
+  }
+  else {
+    u->UEP[0].RX_CTRL = (uint8_t)(USBHS_EP_TOG_DATA1 | USBHS_EP_RES_NAK);
+  }
+
+  /* The speed is normally known by now, this covers a link event that got
+     lost.*/
+  if (!usbp->link_ready) {
+    usb_latch_speed(usbp);
+  }
+
+  _usb_isr_invoke_setup_cb(usbp, 0U);
+}
+
+/**
+ * @brief   Withdraws the packets waiting on all the endpoints.
+ * @details The transfers are being cancelled by the upper layer, nothing
+ *          must be exchanged with the host on their behalf from now on.
+ *          The PID of an IN packet that has not been sent is used again by
+ *          the next one.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ */
+static void usb_withdraw_packets(hal_usb_driver_c *usbp) {
+  wch_usbhs_t *u = usbp->usbhs;
+  wch_usbhs_ep_context_t *epdp;
+  usbep_t ep;
+  uint8_t ctrl;
+
+  /* Endpoint zero. A SETUP packet waiting to be served is left alone, it
+     starts a new request.*/
+  epdp = &usbp->epd[0];
+  usbp->ep0_staged_valid = false;
+  if (epdp->in.armed) {
+    epdp->in.armed = false;
+    u->UEP[0].TX_CTRL = (uint8_t)(USBHS_EP_TOG(epdp->in.next_pid) |
+                                  usb_idle_response(&epdp->in));
+  }
+  if (!usb_setup_is_latched(u)) {
+    epdp->out.armed = false;
+    u->UEP[0].RX_CTRL = (uint8_t)(USBHS_EP_TOG(epdp->out.next_pid) |
+                                  usb_idle_response(&epdp->out));
+  }
+
+  for (ep = 1U; ep <= (usbep_t)USB_MAX_ENDPOINTS; ep++) {
+    if (usbp->epc[ep] == NULL) {
+      continue;
+    }
+    epdp = &usbp->epd[ep];
+    if (epdp->in.armed) {
+      epdp->in.armed = false;
+      if ((u->UEP[ep].TX_CTRL & USBHS_EP_DONE) == 0U) {
+        epdp->in.next_pid ^= 1U;
+      }
+      u->UEP[ep].TX_CTRL = usb_idle_response(&epdp->in);
+    }
+    if (epdp->out.armed) {
+      epdp->out.armed = false;
+      ctrl = u->UEP[ep].RX_CTRL;
+      if (((ctrl & USBHS_EP_DONE) != 0U) &&
+          ((ctrl & USBHS_EP_R_TOG_MATCH) != 0U)) {
+        /* Received and acknowledged, the packet is lost with the
+           transfer but the sequence goes on. A repeated packet does not
+           advance it.*/
+        epdp->out.next_pid ^= 1U;
+      }
+      u->UEP[ep].RX_CTRL = (uint8_t)(USBHS_EP_TOG(epdp->out.next_pid) |
+                                     usb_idle_response(&epdp->out));
+    }
+  }
+}
+
+/**
+ * @brief   Takes the device off the bus.
+ * @details The link layer is held in reset and the device is disabled,
+ *          the packets waiting on the endpoints are withdrawn. A SETUP
+ *          packet not yet served is from the connection that has just
+ *          ended, it is discarded with its completion flag. The link is not
+ *          ready any more and its speed is unknown.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ */
+static void usb_leave_bus(hal_usb_driver_c *usbp) {
+  wch_usbhs_t *u = usbp->usbhs;
+
+  u->CTRL = (uint8_t)((u->CTRL & ~USBHS_CTRL_DEV_EN) | USBHS_CTRL_RST_LINK);
+  usb_withdraw_packets(usbp);
+  usbp->epd[0].out.armed = false;
+  u->UEP[0].RX_CTRL = (uint8_t)(USBHS_EP_TOG(usbp->epd[0].out.next_pid) |
+                                usb_idle_response(&usbp->epd[0].out));
+  usbp->suspended  = false;
+  usbp->link_ready = false;
+  usbp->high_speed = false;
+  u->INT_FG = (uint8_t)(USBHS_INT_SUSPEND | USBHS_INT_LINK_RDY);
+}
+
+/*===========================================================================*/
+/* Driver interrupt handlers.                                                */
+/*===========================================================================*/
+
+#if (CH32_USB_USE_USBHS == TRUE) || defined(__DOXYGEN__)
+/**
+ * @brief   USBHS interrupt handler.
+ *
+ * @isr
+ */
+CH_IRQ_HANDLER(CH32_USBHS_HANDLER) {
+
+  CH_IRQ_PROLOGUE();
+
+  usb_lld_serve_interrupt(&USBD1);
+
+  CH_IRQ_EPILOGUE();
+}
+#endif /* CH32_USB_USE_USBHS == TRUE */
+
+/*===========================================================================*/
+/* Driver exported functions.                                                */
+/*===========================================================================*/
+
+/**
+ * @brief   Low level USB driver initialization.
+ *
+ * @notapi
+ */
+void usb_lld_init(void) {
+
+#if CH32_USB_USE_USBHS == TRUE
+  /* Driver initialization.*/
+  usbObjectInit(&USBD1);
+  USBD1.usbhs   = (wch_usbhs_t *)USBHS_BASE;
+  USBD1.noffset = 0U;
+#endif
+}
+
+/**
+ * @brief   Configures and activates the USB peripheral.
+ * @note    The device is not attached to the bus, see @p usbConnectBus().
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ * @return              The operation status.
+ *
+ * @notapi
+ */
+msg_t usb_lld_start(hal_usb_driver_c *usbp) {
+  wch_usbhs_t *u = usbp->usbhs;
+
+  if (usbp->config == NULL) {
+    usbp->config = &default_usb_config;
+  }
+
+  if (false) {
+  }
+#if CH32_USB_USE_USBHS == TRUE
+  else if (&USBD1 == usbp) {
+
+    /* The controller is clocked by its own 480MHz PLL.*/
+    if (ch32_usbhs_pll_enable()) {
+      return HAL_RET_HW_FAILURE;
+    }
+    rccEnableUSBHS(true);
+
+    /* The SIE leaves the reset state with the link still held, everything
+       is masked and cleared.*/
+    u->CTRL             = (uint8_t)(USBHS_CTRL_RST_LINK |
+                                    USBHS_CTRL_PHY_SUSPENDM);
+    u->INT_EN           = 0U;
+    u->INT_FG           = 0xFFU;
+    u->TEST_MODE        = 0U;
+#if CH32_USB_USBHS_HIGH_SPEED == TRUE
+    usbp->test_mode     = false;
+#endif
+    u->UEP_TX_EN        = 0U;
+    u->UEP_RX_EN        = 0U;
+    u->UEP_T_TOG_AUTO   = 0U;
+    u->UEP_R_TOG_AUTO   = 0U;
+    u->UEP_T_BURST      = 0U;
+    u->UEP_T_BURST_MODE = 0U;
+    u->UEP_R_BURST      = 0U;
+    u->UEP_R_RES_MODE   = 0U;
+    u->UEP_AF_MODE      = 0U;
+
+    /* Reset procedure enforced on driver start.*/
+    usb_lld_reset(usbp);
+
+#if CH32_USB_USBHS_HIGH_SPEED == TRUE
+    u->BASE_MODE = (uint8_t)USBHS_BASE_MODE_HIGH;
+#else
+    u->BASE_MODE = (uint8_t)USBHS_BASE_MODE_FULL;
+#endif
+
+    /* Interrupt sources. The SOF one is added by the reset procedure when
+       required.*/
+    u->INT_EN |= (uint8_t)USBHS_INT_DEFAULT;
+    pficEnableVector(CH32_USBHS_NUMBER, CH32_IRQ_USBHS_PRIORITY);
+
+    /* The link stays in reset: releasing it is what attaches the device
+       to the bus, which the application asks for with usbConnectBus().*/
+    u->CTRL = (uint8_t)(USBHS_CTRL_RST_LINK | USBHS_CTRL_DMA_EN |
+                        USBHS_CTRL_PHY_SUSPENDM);
+  }
+#endif
+  else {
+    chDbgAssert(false, "invalid USB instance");
+    return HAL_RET_NO_RESOURCE;
+  }
+
+  return HAL_RET_SUCCESS;
+}
+
+/**
+ * @brief   Deactivates the USB peripheral.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ *
+ * @notapi
+ */
+void usb_lld_stop(hal_usb_driver_c *usbp) {
+  wch_usbhs_t *u = usbp->usbhs;
+
+#if CH32_USB_USE_USBHS == TRUE
+  if (&USBD1 == usbp) {
+    /* The interrupt flags survive the SIE reset, they are cleared first.*/
+    u->INT_EN = 0U;
+    pficDisableVector(CH32_USBHS_NUMBER);
+    u->INT_FG = 0xFFU;
+    /* A test mode, if one was entered, ends here.*/
+    u->TEST_MODE = 0U;
+#if CH32_USB_USBHS_HIGH_SPEED == TRUE
+    usbp->test_mode = false;
+#endif
+    u->CTRL   = (uint8_t)(USBHS_CTRL_RST_SIE | USBHS_CTRL_RST_LINK);
+    rccDisableUSBHS();
+    ch32_usbhs_pll_disable();
+    usbp->link_ready = false;
+    usbp->high_speed = false;
+  }
+#endif
+}
+
+/**
+ * @brief   USB configuration.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ * @param[in] config    pointer to the @p hal_usb_config_t structure
+ * @return              A pointer to the current configuration structure.
+ *
+ * @notapi
+ */
+const hal_usb_config_t *usb_lld_setcfg(hal_usb_driver_c *usbp,
+                                       const hal_usb_config_t *config) {
+
+  (void)usbp;
+
+  if (config == NULL) {
+    config = &default_usb_config;
+  }
+
+  return config;
+}
+
+/**
+ * @brief   Selects one of the pre-defined USB configurations.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ * @param[in] cfgnum    driver configuration number
+ * @return              The configuration pointer.
+ *
+ * @notapi
+ */
+const hal_usb_config_t *usb_lld_selcfg(hal_usb_driver_c *usbp,
+                                       unsigned cfgnum) {
+
+#if USB_USE_CONFIGURATIONS == TRUE
+  if (cfgnum < usb_configurations.cfgsnum) {
+    return usb_lld_setcfg(usbp, &usb_configurations.cfgs[cfgnum]);
+  }
+
+  return NULL;
+#else
+  if (cfgnum > 0U) {
+    return NULL;
+  }
+
+  return usb_lld_setcfg(usbp, NULL);
+#endif
+}
+
+/**
+ * @brief   USB low level reset routine.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ *
+ * @notapi
+ */
+void usb_lld_reset(hal_usb_driver_c *usbp) {
+  wch_usbhs_t *u = usbp->usbhs;
+
+  /* Reset device address.*/
+  u->DEV_AD = 0U;
+
+  /* The speed is negotiated again.*/
+  usbp->suspended  = false;
+  usbp->link_ready = false;
+  usbp->high_speed = false;
+
+  /* All the endpoints but endpoint zero are disabled.*/
+  usb_lld_disable_endpoints(usbp);
+
+  /* EP0 initialization.*/
+  usbp->epc[0] = &ep0config;
+  usb_lld_init_endpoint(usbp, 0U);
+
+#if CH32_USB_USBHS_SOF_INTERRUPT == TRUE
+  /* The binder SOF service needs frame interrupts. The decision is taken
+     here because a binder can be attached after the driver start and this
+     path runs on every bus reset.*/
+  if (usbp->binder != NULL) {
+    u->INT_EN |= (uint8_t)USBHS_INT_SOF_ACT;
+  }
+#endif
+}
+
+/**
+ * @brief   Sets the USB address.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ *
+ * @notapi
+ */
+void usb_lld_set_address(hal_usb_driver_c *usbp) {
+
+  usbp->usbhs->DEV_AD = (uint8_t)(usbp->address & 0x7FU);
+}
+
+/**
+ * @brief   Enables an endpoint.
+ * @note    For an endpoint other than zero, outside a test mode: an
+ *          isochronous or control endpoint, a direction with a state and
+ *          without a packet size or with one over 1024 bytes, or buffers
+ *          that do not fit in the pool make the driver take the device off
+ *          the bus and go in the @p USB_ERROR state. All but the last are
+ *          programming errors, caught by an assertion first in a build with
+ *          @p CH_DBG_ENABLE_ASSERTS.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ * @param[in] ep        endpoint number
+ *
+ * @notapi
+ */
+void usb_lld_init_endpoint(hal_usb_driver_c *usbp, usbep_t ep) {
+  wch_usbhs_t *u = usbp->usbhs;
+  const USBEndpointConfig *epcp = usbp->epc[ep];
+  wch_usbhs_ep_context_t *epdp = &usbp->epd[ep];
+  uint16_t epmask = (uint16_t)(1U << ep);
+  size_t insize, outsize, maxlen;
+  bool failed;
+
+  /* In a test mode the endpoint registers are not written any more.*/
+  if (usb_lld_in_test_mode(usbp)) {
+    return;
+  }
+
+  epdp->in.next_pid  = 0U;
+  epdp->in.armed     = false;
+  epdp->in.halted    = false;
+  epdp->out.next_pid = 0U;
+  epdp->out.armed    = false;
+  epdp->out.halted   = false;
+  epdp->out.restart  = false;
+
+  if (ep == 0U) {
+    /* One buffer for both directions. Nothing is accepted except SETUP
+       packets, which do not depend on the receiver response.*/
+    usbp->ep0_staged_valid = false;
+    epdp->in.buf       = (uint8_t *)ep0_buffer;
+    epdp->out.buf      = (uint8_t *)ep0_buffer;
+    u->UEP0_DMA        = (uint32_t)ep0_buffer;
+    u->UEP_MAX_LEN[0]  = EP0_MAX_SIZE;
+    u->UEP[0].T_LEN    = 0U;
+    u->UEP[0].TX_CTRL  = (uint8_t)(USBHS_EP_TOG_DATA0 | USBHS_EP_RES_NAK);
+    u->UEP[0].RX_CTRL  = (uint8_t)(USBHS_EP_TOG_DATA0 | USBHS_EP_RES_NAK);
+    u->UEP_TX_EN      |= 1U;
+    u->UEP_RX_EN      |= 1U;
+    return;
+  }
+
+  /* The packet size register is shared by the two directions of an
+     endpoint number and it is the limit of what the controller writes in
+     the receive buffer, which is sized accordingly. Only the directions
+     in use count.*/
+  insize  = (epcp->in_state != NULL) ? (size_t)epcp->in_maxsize : 0U;
+  outsize = (epcp->out_state != NULL) ? (size_t)epcp->out_maxsize : 0U;
+  maxlen  = (insize > outsize) ? insize : outsize;
+
+  /* A direction in use (with a state) without a packet size or with one
+     over the largest the USB allows, or buffers that do not fit in the
+     pool: the endpoint is left disabled, the controller would write
+     outside the pool. An isochronous endpoint is refused, see the driver
+     header, a control endpoint is only endpoint zero. Nothing is exchanged
+     any more on behalf of a device that is not going to work.*/
+  failed = (bool)(((epcp->in_state != NULL) &&
+                   ((insize == 0U) || (insize > USBHS_MAX_PACKET_SIZE))) ||
+                  ((epcp->out_state != NULL) &&
+                   ((outsize == 0U) || (outsize > USBHS_MAX_PACKET_SIZE))) ||
+                  ((epcp->ep_mode & USB_EP_MODE_TYPE) ==
+                   USB_EP_MODE_TYPE_ISOC) ||
+                  ((epcp->ep_mode & USB_EP_MODE_TYPE) ==
+                   USB_EP_MODE_TYPE_CTRL));
+  chDbgAssert(!failed, "invalid endpoint configuration");
+  if (outsize > 0U) {
+    outsize = maxlen;
+  }
+  insize  = (insize + 3U) & ~(size_t)3U;
+  outsize = (outsize + 3U) & ~(size_t)3U;
+  if (failed ||
+      ((insize + outsize) > (sizeof ep_buffers - (size_t)usbp->noffset))) {
+    /* The controller is silenced and the device leaves the bus before the
+       failure is reported, as _usb_error_i() requires. The driver has to
+       be stopped and started again.*/
+    u->INT_EN = 0U;
+    usb_leave_bus(usbp);
+    _usb_error_i(usbp);
+    return;
+  }
+
+  /* Data toggles are handled by the driver, the hardware splitting of
+     transfers is not used.*/
+  u->UEP_T_TOG_AUTO &= (uint16_t)~epmask;
+  u->UEP_R_TOG_AUTO &= (uint16_t)~epmask;
+  u->UEP_T_BURST    &= (uint8_t)~epmask;
+  u->UEP_R_BURST    &= (uint8_t)~epmask;
+
+  u->UEP_MAX_LEN[ep] = (uint32_t)maxlen;
+
+  if (epcp->in_state != NULL) {
+    epdp->in.buf = usb_buffer_alloc(usbp, insize);
+    u->UEP_TX_DMA[ep - 1U] = (uint32_t)epdp->in.buf;
+    u->UEP[ep].T_LEN       = 0U;
+    u->UEP[ep].TX_CTRL     = (uint8_t)(USBHS_EP_TOG_DATA0 | USBHS_EP_RES_NAK);
+    u->UEP_T_ISO          &= (uint16_t)~epmask;
+    u->UEP_TX_EN          |= epmask;
+  }
+
+  if (epcp->out_state != NULL) {
+    epdp->out.buf = usb_buffer_alloc(usbp, outsize);
+    u->UEP_RX_DMA[ep - 1U] = (uint32_t)epdp->out.buf;
+    u->UEP[ep].RX_CTRL     = (uint8_t)(USBHS_EP_TOG_DATA0 | USBHS_EP_RES_NAK);
+    u->UEP_R_ISO          &= (uint16_t)~epmask;
+    u->UEP_RX_EN          |= epmask;
+  }
+}
+
+/**
+ * @brief   Disables all the active endpoints except the endpoint zero.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ *
+ * @notapi
+ */
+void usb_lld_disable_endpoints(hal_usb_driver_c *usbp) {
+  wch_usbhs_t *u = usbp->usbhs;
+  usbep_t ep;
+
+  /* In a test mode the endpoint registers are not written any more.*/
+  if (usb_lld_in_test_mode(usbp)) {
+    return;
+  }
+
+  /* Reset the buffers allocator.*/
+  usbp->noffset = 0U;
+
+  /* Only endpoint zero stays enabled, the others stop answering and their
+     pending events are discarded.*/
+  u->UEP_TX_EN &= 1U;
+  u->UEP_RX_EN &= 1U;
+  u->UEP_T_ISO  = 0U;
+  u->UEP_R_ISO  = 0U;
+  for (ep = 1U; ep <= (usbep_t)USB_MAX_ENDPOINTS; ep++) {
+    usbp->epd[ep].in.armed   = false;
+    usbp->epd[ep].in.halted  = false;
+    usbp->epd[ep].out.armed   = false;
+    usbp->epd[ep].out.halted  = false;
+    usbp->epd[ep].out.restart = false;
+    u->UEP[ep].T_LEN   = 0U;
+    u->UEP[ep].TX_CTRL = (uint8_t)USBHS_EP_RES_NAK;
+    u->UEP[ep].RX_CTRL = (uint8_t)USBHS_EP_RES_NAK;
+  }
+}
+
+/**
+ * @brief   Returns the status of an OUT endpoint.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ * @param[in] ep        endpoint number
+ * @return              The endpoint status.
+ * @retval EP_STATUS_DISABLED The endpoint is not active.
+ * @retval EP_STATUS_STALLED  The endpoint is stalled.
+ * @retval EP_STATUS_ACTIVE   The endpoint is active.
+ *
+ * @notapi
+ */
+usbepstatus_t usb_lld_get_status_out(hal_usb_driver_c *usbp, usbep_t ep) {
+  wch_usbhs_t *u = usbp->usbhs;
+
+  if ((u->UEP_RX_EN & (uint16_t)(1U << ep)) == 0U) {
+    return EP_STATUS_DISABLED;
+  }
+  if (usbp->epd[ep].out.halted) {
+    return EP_STATUS_STALLED;
+  }
+
+  return EP_STATUS_ACTIVE;
+}
+
+/**
+ * @brief   Returns the status of an IN endpoint.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ * @param[in] ep        endpoint number
+ * @return              The endpoint status.
+ * @retval EP_STATUS_DISABLED The endpoint is not active.
+ * @retval EP_STATUS_STALLED  The endpoint is stalled.
+ * @retval EP_STATUS_ACTIVE   The endpoint is active.
+ *
+ * @notapi
+ */
+usbepstatus_t usb_lld_get_status_in(hal_usb_driver_c *usbp, usbep_t ep) {
+  wch_usbhs_t *u = usbp->usbhs;
+
+  if ((u->UEP_TX_EN & (uint16_t)(1U << ep)) == 0U) {
+    return EP_STATUS_DISABLED;
+  }
+  if (usbp->epd[ep].in.halted) {
+    return EP_STATUS_STALLED;
+  }
+
+  return EP_STATUS_ACTIVE;
+}
+
+/**
+ * @brief   Reads a setup packet from the dedicated packet buffer.
+ * @details This function must be invoked in the context of the @p setup_cb
+ *          callback in order to read the received setup packet.
+ * @pre     In order to use this function the endpoint must have been
+ *          initialized as a control endpoint.
+ * @post    The endpoint is ready to accept another packet.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ * @param[in] ep        endpoint number
+ * @param[out] buf      buffer where to copy the packet data
+ *
+ * @notapi
+ */
+void usb_lld_read_setup(hal_usb_driver_c *usbp, usbep_t ep, uint8_t *buf) {
+
+  (void)ep;
+
+  /* The packet has been taken out of the endpoint buffer by the interrupt
+     handler.*/
+  memcpy(buf, usbp->setup_pkt, sizeof usbp->setup_pkt);
+}
+
+/**
+ * @brief   Starts a receive operation on an OUT endpoint.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ * @param[in] ep        endpoint number
+ *
+ * @notapi
+ */
+void usb_lld_start_out(hal_usb_driver_c *usbp, usbep_t ep) {
+  USBOutEndpointState *oesp = usbp->epc[ep]->out_state;
+
+  /* Transfer initialization.*/
+  if (oesp->rxsize == 0U) {
+    /* Special case for zero sized packets.*/
+    oesp->rxpkts = 1U;
+  }
+  else {
+    oesp->rxpkts = (oesp->rxsize / usbp->epc[ep]->out_maxsize) +
+                   (((oesp->rxsize % usbp->epc[ep]->out_maxsize) != 0U) ?
+                    1U : 0U);
+  }
+
+  usb_prepare_out(usbp, ep);
+}
+
+/**
+ * @brief   Starts a transmit operation on an IN endpoint.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ * @param[in] ep        endpoint number
+ *
+ * @notapi
+ */
+void usb_lld_start_in(hal_usb_driver_c *usbp, usbep_t ep) {
+  USBInEndpointState *iesp = usbp->epc[ep]->in_state;
+
+  iesp->txlast = 0U;
+
+  usb_prepare_in(usbp, ep);
+}
+
+/**
+ * @brief   Brings an OUT endpoint in the stalled state.
+ * @note    A transfer in progress is not cancelled, it goes on after the
+ *          halt condition has been cleared.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ * @param[in] ep        endpoint number
+ *
+ * @notapi
+ */
+void usb_lld_stall_out(hal_usb_driver_c *usbp, usbep_t ep) {
+  wch_usbhs_t *u = usbp->usbhs;
+
+  if (usb_lld_in_test_mode(usbp)) {
+    return;
+  }
+
+  usbp->epd[ep].out.halted = true;
+  u->UEP[ep].RX_CTRL = (uint8_t)(USBHS_EP_KEEP_FLAGS |
+                                 (u->UEP[ep].RX_CTRL & USBHS_EP_TOG_DATA1) |
+                                 USBHS_EP_RES_STALL);
+}
+
+/**
+ * @brief   Brings an IN endpoint in the stalled state.
+ * @note    A transfer in progress is not cancelled, it goes on after the
+ *          halt condition has been cleared.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ * @param[in] ep        endpoint number
+ *
+ * @notapi
+ */
+void usb_lld_stall_in(hal_usb_driver_c *usbp, usbep_t ep) {
+  wch_usbhs_t *u = usbp->usbhs;
+
+  if (usb_lld_in_test_mode(usbp)) {
+    return;
+  }
+
+  usbp->epd[ep].in.halted = true;
+  u->UEP[ep].TX_CTRL = (uint8_t)(USBHS_EP_KEEP_FLAGS |
+                                 (u->UEP[ep].TX_CTRL & USBHS_EP_TOG_DATA1) |
+                                 USBHS_EP_RES_STALL);
+}
+
+/**
+ * @brief   Brings an OUT endpoint in the active state.
+ * @note    The data toggle restarts from DATA0, also when the endpoint was
+ *          not halted. A packet that a transfer in progress is waiting for
+ *          is the first of the new sequence. Endpoint zero leaves the
+ *          stalled state by itself on the next SETUP packet.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ * @param[in] ep        endpoint number
+ *
+ * @notapi
+ */
+void usb_lld_clear_out(hal_usb_driver_c *usbp, usbep_t ep) {
+  wch_usbhs_t *u = usbp->usbhs;
+  wch_usbhs_ep_side_t *sidep = &usbp->epd[ep].out;
+  uint8_t ctrl;
+
+  if ((ep == 0U) || usb_lld_in_test_mode(usbp)) {
+    return;
+  }
+
+  /* The endpoint stops accepting packets, then the completion flag tells
+     if one was received in the meanwhile.*/
+  sidep->halted = false;
+  u->UEP[ep].RX_CTRL = (uint8_t)(USBHS_EP_KEEP_FLAGS |
+                                 (u->UEP[ep].RX_CTRL & USBHS_EP_TOG_DATA1) |
+                                 USBHS_EP_RES_NAK);
+  ctrl = u->UEP[ep].RX_CTRL;
+  if ((ctrl & USBHS_EP_DONE) != 0U) {
+    /* A packet of the old sequence is waiting to be served: the new
+       sequence starts after it, whatever its service does.*/
+    sidep->restart = true;
+    u->UEP[ep].RX_CTRL = (uint8_t)(USBHS_EP_KEEP_FLAGS |
+                                   USBHS_EP_TOG_DATA0 | USBHS_EP_RES_NAK);
+  }
+  else {
+    sidep->next_pid = 0U;
+    u->UEP[ep].RX_CTRL = (uint8_t)(USBHS_EP_KEEP_FLAGS | USBHS_EP_TOG_DATA0 |
+                                   (sidep->armed ? USBHS_EP_RES_ACK :
+                                                   USBHS_EP_RES_NAK));
+  }
+}
+
+/**
+ * @brief   Brings an IN endpoint in the active state.
+ * @note    The data toggle restarts from DATA0, also when the endpoint was
+ *          not halted. A packet waiting to be sent is the first of the new
+ *          sequence. Endpoint zero leaves the stalled state by itself on
+ *          the next SETUP packet.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ * @param[in] ep        endpoint number
+ *
+ * @notapi
+ */
+void usb_lld_clear_in(hal_usb_driver_c *usbp, usbep_t ep) {
+  wch_usbhs_t *u = usbp->usbhs;
+  wch_usbhs_ep_side_t *sidep = &usbp->epd[ep].in;
+  uint8_t ctrl;
+
+  if ((ep == 0U) || usb_lld_in_test_mode(usbp)) {
+    return;
+  }
+
+  /* The endpoint stops sending, then the completion flag tells if the
+     waiting packet was sent in the meanwhile.*/
+  sidep->halted = false;
+  u->UEP[ep].TX_CTRL = (uint8_t)(USBHS_EP_KEEP_FLAGS |
+                                 (u->UEP[ep].TX_CTRL & USBHS_EP_TOG_DATA1) |
+                                 USBHS_EP_RES_NAK);
+  ctrl = u->UEP[ep].TX_CTRL;
+  if (sidep->armed && ((ctrl & USBHS_EP_DONE) == 0U)) {
+    /* The waiting packet is sent as DATA0.*/
+    sidep->next_pid = 1U;
+    u->UEP[ep].TX_CTRL = (uint8_t)(USBHS_EP_KEEP_FLAGS |
+                                   USBHS_EP_TOG_DATA0 | USBHS_EP_RES_ACK);
+  }
+  else {
+    sidep->next_pid = 0U;
+    u->UEP[ep].TX_CTRL = (uint8_t)(USBHS_EP_KEEP_FLAGS |
+                                   USBHS_EP_TOG_DATA0 | USBHS_EP_RES_NAK);
+  }
+}
+
+/**
+ * @brief   Checks if the bus can be attached to or detached from.
+ * @details Not while the controller is stopped or being started or stopped,
+ *          not after a failure, which has detached the device for good, and
+ *          not in a test mode, which the link layer reset would disturb.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ * @return              The check result.
+ */
+static bool usb_bus_is_switchable(hal_usb_driver_c *usbp) {
+
+  return (bool)((usbp->state != HAL_DRV_STATE_UNINIT) &&
+                (usbp->state != HAL_DRV_STATE_STOP) &&
+                (usbp->state != HAL_DRV_STATE_STOPPING) &&
+                (usbp->state != HAL_DRV_STATE_STARTING) &&
+                (usbp->state != USB_ERROR) &&
+                !usb_lld_in_test_mode(usbp));
+}
+
+/**
+ * @brief   Connects the USB device.
+ * @note    The device attaches to the bus when the link layer leaves the
+ *          reset state.
+ * @note    Nothing is done while the driver is stopped, after a failure and
+ *          in a test mode.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ *
+ * @notapi
+ */
+void usb_lld_connect_bus(hal_usb_driver_c *usbp) {
+  wch_usbhs_t *u = usbp->usbhs;
+  syssts_t sts;
+
+  sts = chSysGetStatusAndLockX();
+  if (usb_bus_is_switchable(usbp)) {
+    u->CTRL = (uint8_t)((u->CTRL & ~USBHS_CTRL_RST_LINK) | USBHS_CTRL_DEV_EN);
+  }
+  chSysRestoreStatusX(sts);
+}
+
+/**
+ * @brief   Disconnects the USB device.
+ * @details The link layer is held in reset. Clearing the device enable bit
+ *          is not enough: the host still sees a device, one that does not
+ *          answer, and the controller reports a suspended bus.
+ * @note    The upper layer is not told, as with any other driver: its state
+ *          does not change and a transfer in progress stays pending until
+ *          the host resets the bus after the next attach, or the driver is
+ *          stopped. Nothing is left to be exchanged on its behalf, and the
+ *          speed of the link is unknown again. A SETUP packet already given
+ *          to the upper layer is not withdrawn either, the bus reset after
+ *          the next attach ends it.
+ * @note    Nothing is done while the driver is stopped, after a failure and
+ *          in a test mode.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ *
+ * @notapi
+ */
+void usb_lld_disconnect_bus(hal_usb_driver_c *usbp) {
+  syssts_t sts;
+
+  sts = chSysGetStatusAndLockX();
+  if (usb_bus_is_switchable(usbp)) {
+    usb_leave_bus(usbp);
+  }
+  chSysRestoreStatusX(sts);
+}
+
+/**
+ * @brief   Start of host wake-up procedure.
+ * @note    Nothing is done unless the bus is suspended: a detached device
+ *          is not, whatever the state of the upper layer, and the host can
+ *          have resumed the bus in the meanwhile. The controller's own
+ *          state is checked too: a resume or a reset not served yet.
+ * @note    The controller drives the resume signalling and clears the bit
+ *          by itself.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ *
+ * @notapi
+ */
+void usb_lld_wakeup_host(hal_usb_driver_c *usbp) {
+  wch_usbhs_t *u = usbp->usbhs;
+  syssts_t sts;
+
+  sts = chSysGetStatusAndLockX();
+  if (usbp->suspended && ((u->MIS_ST & USBHS_MIS_ST_SUSPEND) != 0U)) {
+    u->WAKE_CTRL |= (uint8_t)USBHS_WAKE_CTRL_REMOTE_WKUP;
+  }
+  chSysRestoreStatusX(sts);
+}
+
+#if (CH32_USB_USBHS_HIGH_SPEED == TRUE) || defined(__DOXYGEN__)
+/**
+ * @brief   Enters a test mode.
+ * @details The controller does not operate as a device any more and the
+ *          driver stops with it: the interrupt sources are masked, so no
+ *          bus event is notified and no transfer completes, the packets
+ *          waiting on the endpoints are withdrawn and the functions that
+ *          start a transfer or that enable, disable, stall or clear an
+ *          endpoint leave the controller alone from here on. The test
+ *          packet uses the transmit registers of endpoint 4, whatever the
+ *          application does with that endpoint. Connecting and
+ *          disconnecting do nothing either.
+ * @note    The upper layer is not told: the driver state does not change
+ *          and a transfer in progress, or started later, stays pending
+ *          until the driver is stopped.
+ * @note    The USB specification leaves a test mode by a power cycle only.
+ *          Stopping the driver, which powers the controller down, also
+ *          leaves it.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ * @param[in] selector  test mode selector, checked by
+ *                      @p usb_lld_check_test_mode()
+ *
+ * @notapi
+ */
+void usb_lld_enter_test_mode(hal_usb_driver_c *usbp, uint8_t selector) {
+  wch_usbhs_t *u = usbp->usbhs;
+
+  u->INT_EN = 0U;
+  usb_withdraw_packets(usbp);
+  usbp->test_mode = true;
+
+  switch (selector) {
+  case USB_TEST_MODE_J:
+    u->TEST_MODE = (uint8_t)(USBHS_TEST_MODE_EN | USBHS_TEST_MODE_J);
+    break;
+  case USB_TEST_MODE_K:
+    u->TEST_MODE = (uint8_t)(USBHS_TEST_MODE_EN | USBHS_TEST_MODE_K);
+    break;
+  case USB_TEST_MODE_SE0_NAK:
+    u->TEST_MODE = (uint8_t)(USBHS_TEST_MODE_EN | USBHS_TEST_MODE_SE0_NAK);
+    break;
+  case USB_TEST_MODE_PACKET:
+    /* The controller sends what the IN direction of endpoint 4 points
+       to, over and over. The control register is written as the code of
+       the vendor does.*/
+    memcpy(test_packet_buffer, usb_test_packet, sizeof usb_test_packet);
+    u->UEP_TX_DMA[3]   = (uint32_t)test_packet_buffer;
+    u->UEP[4].T_LEN    = (uint16_t)sizeof usb_test_packet;
+    u->UEP[4].TX_CTRL  = (uint8_t)(USBHS_EP_TOG_DATA0 | USBHS_EP_RES_ACK);
+    u->TEST_MODE = (uint8_t)(USBHS_TEST_MODE_EN | USBHS_TEST_MODE_PKT);
+    break;
+  default:
+    break;
+  }
+}
+#endif
+
+/**
+ * @brief   USB interrupt service routine.
+ * @note    The transfers are continued outside the kernel lock, the upper
+ *          layer's callbacks are invoked from here. This relies on
+ *          kernel-class interrupts not nesting on this core: no other
+ *          interrupt handler can start or abort a transfer in the middle.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ *
+ * @notapi
+ */
+void usb_lld_serve_interrupt(hal_usb_driver_c *usbp) {
+  wch_usbhs_t *u = usbp->usbhs;
+  uint8_t flags;
+  usbep_t ep;
+  bool suspended;
+
+  /* While the driver is stopping, and after a failure has taken the device
+     off the bus, no event is served and no callback is invoked: an
+     interrupt that was pending when the sources were disabled finds
+     nothing to do. The interrupt sources are disabled so that the
+     interrupt does not fire again until the stop disables the vector.*/
+  if ((usbp->state == HAL_DRV_STATE_STOPPING) ||
+      (usbp->state == USB_ERROR) ||
+      usb_lld_in_test_mode(usbp)) {
+    u->INT_EN = 0U;
+    return;
+  }
+
+  flags = u->INT_FG;
+  /* Bus reset first: the completions pending at this point belong to
+     transfers that died with the bus, the reset procedure discards them.
+     The other flags of this snapshot are equally stale, anything still
+     pending enters the interrupt again.
+     The suspend flag is one of those and is not cleared here: the bus can
+     have been suspended after the reset, with the interrupt held off for
+     longer than the reset signalling, and the flag is all that tells. It
+     is served with the state read from MIS_ST. Measured on the CH32V205 at
+     both speeds, for the reset that follows an attach: the suspend bit
+     reads clear from the read that first shows the reset flag, so the flag
+     of the suspend that the reset ended finds the bus not suspended, as
+     the reset procedure left the driver, and nothing is notified. A reset
+     of a configured device and one that follows a resume have not been
+     measured.*/
+  if ((flags & USBHS_INT_BUS_RST) != 0U) {
+    u->INT_FG = (uint8_t)USBHS_INT_BUS_RST;
+    _usb_reset(usbp);
+    return;
+  }
+
+  /* Endpoint events. The flag is the OR of the completion flags of all the
+     endpoints and is cleared by clearing those. A completion left pending
+     holds back its own endpoint direction only, which answers NAK after the
+     packet: the controller goes on exchanging packets on the other
+     endpoints and accepts a SETUP packet meanwhile. Every endpoint is
+     examined, a completion that this pass does not see keeps the flag set
+     and enters the interrupt again.*/
+  if ((flags & USBHS_INT_TRANSFER) != 0U) {
+    usb_serve_ep0(usbp);
+    if (usb_lld_in_test_mode(usbp)) {
+      /* Entered by the end of a status stage, the other events of this
+         snapshot are not served.*/
+      return;
+    }
+    for (ep = 1U; ep <= (usbep_t)USB_MAX_ENDPOINTS; ep++) {
+      uint8_t ctrl;
+
+      ctrl = u->UEP[ep].RX_CTRL;
+      if ((ctrl & USBHS_EP_DONE) != 0U) {
+        usb_serve_out(usbp, ep, ctrl);
+      }
+      ctrl = u->UEP[ep].TX_CTRL;
+      if ((ctrl & USBHS_EP_DONE) != 0U) {
+        usb_count_in_nak(usbp, ep, ctrl);
+        usb_serve_in(usbp, ep);
+      }
+    }
+  }
+
+  /* End of the reset signalling, the negotiated speed is now valid.*/
+  if ((flags & USBHS_INT_LINK_RDY) != 0U) {
+    u->INT_FG = (uint8_t)USBHS_INT_LINK_RDY;
+    usb_latch_speed(usbp);
+  }
+
+  /* Suspend and resume share one flag and the flag does not say which: the
+     state is read from MIS_ST and only its changes are notified. Measured
+     on the CH32V205: entering suspend raises the flag once with MIS_ST
+     already updated. Leaving it raises the flag while MIS_ST still reads
+     suspended, the bit clears within 10 microseconds, and on a resume the
+     flag is then raised a second time. A bus reset that ends a suspend
+     clears the bit together with raising its own flag, the reset procedure
+     clears the state of the driver.*/
+  if ((flags & USBHS_INT_SUSPEND) != 0U) {
+    u->INT_FG = (uint8_t)USBHS_INT_SUSPEND;
+    suspended = (bool)((u->MIS_ST & USBHS_MIS_ST_SUSPEND) != 0U);
+    if (suspended != usbp->suspended) {
+      usbp->suspended = suspended;
+      if (suspended) {
+        /* The upper layer cancels the transfers, nothing must be left
+           waiting in the controller on their behalf.*/
+        usb_withdraw_packets(usbp);
+        _usb_suspend(usbp);
+      }
+      else {
+        _usb_wakeup(usbp);
+      }
+    }
+  }
+
+  /* SOF handling. The flag is raised by every SOF also when its interrupt
+     is not enabled.*/
+  if ((flags & USBHS_INT_SOF_ACT) != 0U) {
+    u->INT_FG = (uint8_t)USBHS_INT_SOF_ACT;
+    if ((u->INT_EN & USBHS_INT_SOF_ACT) != 0U) {
+      _usb_isr_invoke_sof_cb(usbp);
+    }
+  }
+
+  /* The other sources are not used, their flags are just cleared.*/
+  flags &= (uint8_t)(USBHS_INT_BUS_SLEEP | USBHS_INT_LPM_ACT |
+                     USBHS_INT_FIFO_OV);
+  if (flags != 0U) {
+    u->INT_FG = flags;
+  }
+}
+
+#endif /* HAL_USE_USB == TRUE */
+
+/** @} */
