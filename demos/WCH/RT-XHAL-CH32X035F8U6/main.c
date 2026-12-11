@@ -67,7 +67,8 @@ static size_t log_line_len;
 static bool log_line_is_wanted(void) {
   static const char * const keep[] = {
     "--- Test Case", "--- Result", "=== Test Sequence", "Final result",
-    "*** ChibiOS", "*** Compiled", "--- Port Info", "--- Core Variant", "--- Compiler", "--- Platform",
+    "*** ChibiOS", "*** Compiled", "--- Port Info", "--- Core Variant",
+    "--- Compiler", "--- Platform",
     "+++ "
   };
   size_t i, j;
@@ -333,10 +334,12 @@ static void check_pal(void) {
 }
 
 /*
- * SIO transmit path and baud rate on USART1, whose pads are not set up for
- * it (its default transmit pad, PB10, is not bonded out in this package): a burst of frames is sent using the driver events and the time it
- * takes is compared with the configured rate. The receive path needs a
- * signal on a pad, it is exercised by the echo loop at the end of main().
+ * SIO transmit path and baud rate on the USARTs other than the console,
+ * whose pads are not set up as alternate outputs, nothing leaves the chip:
+ * a burst of frames is sent using the driver events and the time it takes
+ * is compared with the configured rate. The receive path needs a signal on
+ * a pad, it is exercised on the console by the echo loop at the end of
+ * main().
  */
 /* A frame lasts 8333 cycles at 48MHz and 57600 baud. With all the kernel
    debug options the thread putting the frames needs 4800 to 5500 cycles
@@ -344,7 +347,7 @@ static void check_pal(void) {
 #define SIO_CHECK_FRAMES            64U
 #define SIO_CHECK_BAUD              57600U
 
-static void check_sio_tx(void) {
+static void check_sio_tx(hal_sio_driver_c *siop, const char *name) {
   static const SIOConfig txcfg = {
     .baud  = SIO_CHECK_BAUD,
     .ctlr1 = 0U,
@@ -360,11 +363,11 @@ static void check_sio_tx(void) {
   chThdSleepMilliseconds(20);
   sent = timeouts = 0U;
   t0 = t1 = 0U;
-  msg = drvStart(&SIOD1, &txcfg);
+  msg = drvStart(siop, &txcfg);
   if (msg == HAL_RET_SUCCESS) {
-    sioWriteEnableFlags(&SIOD1, SIO_EV_TX_NOTFULL | SIO_EV_TX_END);
+    sioWriteEnableFlags(siop, SIO_EV_TX_NOTFULL | SIO_EV_TX_END);
     for (i = 0U; i < SIO_CHECK_FRAMES; i++) {
-      if (sioSynchronizeTX(&SIOD1, TIME_MS2I(50)) != MSG_OK) {
+      if (sioSynchronizeTX(siop, TIME_MS2I(50)) != MSG_OK) {
         timeouts++;
         continue;
       }
@@ -372,15 +375,15 @@ static void check_sio_tx(void) {
       if (i == 0U) {
         t0 = chSysGetRealtimeCounterX();
       }
-      sioPutX(&SIOD1, (uint_fast16_t)(0x55U ^ i));
+      sioPutX(siop, (uint_fast16_t)(0x55U ^ i));
       chSysUnlock();
       sent++;
     }
-    if (sioSynchronizeTXEnd(&SIOD1, TIME_MS2I(50)) != MSG_OK) {
+    if (sioSynchronizeTXEnd(siop, TIME_MS2I(50)) != MSG_OK) {
       timeouts++;
     }
     t1 = chSysGetRealtimeCounterX();
-    drvStop(&SIOD1);
+    drvStop(siop);
   }
 
   /* Ten bits per frame, frames sent back to back.*/
@@ -390,7 +393,9 @@ static void check_sio_tx(void) {
        (timeouts == 0U) &&
        ((t1 - t0) > (expected - (expected / 33U))) &&
        ((t1 - t0) < (expected + (expected / 33U)));
-  print("+++ sio tx: sent ");
+  print("+++ sio tx ");
+  print(name);
+  print(": sent ");
   print_u(sent);
   print(" timeouts ");
   print_u(timeouts);
@@ -402,11 +407,12 @@ static void check_sio_tx(void) {
 }
 
 /*
- * SIO events on USART1: the transmission end is reported once and leaves
- * the transmitter idle, a configuration change keeps the interrupt sources
- * of the enabled events.
+ * SIO events on a USART other than the console: the transmission end is
+ * reported once and leaves the transmitter idle, a configuration change
+ * keeps the interrupt sources of the enabled events.
  */
-static void check_sio_events(void) {
+static void check_sio_events(hal_sio_driver_c *siop, USART_TypeDef *u,
+                             const char *name) {
   static const SIOConfig cfg1 = {
     .baud  = SIO_CHECK_BAUD,
     .ctlr1 = 0U,
@@ -423,64 +429,66 @@ static void check_sio_events(void) {
   msg_t msg;
 
   fails = 0U;
-  msg = drvStart(&SIOD1, &cfg1);
+  msg = drvStart(siop, &cfg1);
   if (msg == HAL_RET_SUCCESS) {
-    sioWriteEnableFlags(&SIOD1, SIO_EV_TX_END | SIO_EV_PARITY_ERR);
+    sioWriteEnableFlags(siop, SIO_EV_TX_END | SIO_EV_PARITY_ERR);
     chThdSleepMilliseconds(2);
 
     /* Nothing sent yet: no transmission and no end to report.*/
-    if (sioIsTXOngoingX(&SIOD1)) {
+    if (sioIsTXOngoingX(siop)) {
       fails |= 1U;
     }
-    if ((sioGetAndClearEventsX(&SIOD1, SIO_EV_TX_END) & SIO_EV_TX_END) != 0U) {
+    if ((sioGetAndClearEventsX(siop, SIO_EV_TX_END) & SIO_EV_TX_END) != 0U) {
       fails |= 2U;
     }
 
     /* One frame.*/
     chSysLock();
-    sioPutX(&SIOD1, 0x5AU);
-    if (!sioIsTXOngoingX(&SIOD1)) {
+    sioPutX(siop, 0x5AU);
+    if (!sioIsTXOngoingX(siop)) {
       fails |= 4U;
     }
     chSysUnlock();
-    if (sioSynchronizeTXEnd(&SIOD1, TIME_MS2I(50)) != MSG_OK) {
+    if (sioSynchronizeTXEnd(siop, TIME_MS2I(50)) != MSG_OK) {
       fails |= 8U;
     }
 
     /* The end is reported once, then the transmitter is idle and waiting
        for the end again returns at once.*/
-    if ((sioGetAndClearEventsX(&SIOD1, SIO_EV_TX_END) & SIO_EV_TX_END) == 0U) {
+    if ((sioGetAndClearEventsX(siop, SIO_EV_TX_END) & SIO_EV_TX_END) == 0U) {
       fails |= 16U;
     }
-    if ((sioGetAndClearEventsX(&SIOD1, SIO_EV_TX_END) & SIO_EV_TX_END) != 0U) {
+    if ((sioGetAndClearEventsX(siop, SIO_EV_TX_END) & SIO_EV_TX_END) != 0U) {
       fails |= 32U;
     }
-    if (sioIsTXOngoingX(&SIOD1)) {
+    if (sioIsTXOngoingX(siop)) {
       fails |= 64U;
     }
-    if (sioSynchronizeTXEnd(&SIOD1, TIME_MS2I(50)) != MSG_OK) {
+    if (sioSynchronizeTXEnd(siop, TIME_MS2I(50)) != MSG_OK) {
       fails |= 128U;
     }
 
     /* Configuration change while running.*/
-    if ((USART1->CTLR1 & USART_CTLR1_PEIE) == 0U) {
+    if ((u->CTLR1 & USART_CTLR1_PEIE) == 0U) {
       fails |= 256U;
     }
-    msg = drvStart(&SIOD1, &cfg2);
+    msg = drvStart(siop, &cfg2);
     brr = (halClockGetPointX(CLK_HCLK) + (cfg2.baud / 2U)) / cfg2.baud;
-    if ((msg != HAL_RET_SUCCESS) || (USART1->BRR != brr)) {
+    if ((msg != HAL_RET_SUCCESS) || (u->BRR != brr)) {
       fails |= 512U;
     }
-    if ((USART1->CTLR1 & USART_CTLR1_PEIE) == 0U) {
+    if ((u->CTLR1 & USART_CTLR1_PEIE) == 0U) {
       fails |= 1024U;
     }
-    drvStop(&SIOD1);
+    drvStop(siop);
   }
   else {
     fails |= 0x80000000U;
   }
 
-  print("+++ sio events: failed checks mask ");
+  print("+++ sio events ");
+  print(name);
+  print(": failed checks mask ");
   print_u(fails);
   print_result(fails == 0U);
 }
@@ -833,8 +841,12 @@ int main(void) {
   check_clock();
   check_tick();
   check_pal();
-  check_sio_tx();
-  check_sio_events();
+  check_sio_tx(&SIOD1, "USART1");
+  check_sio_events(&SIOD1, USART1, "USART1");
+  check_sio_tx(&SIOD3, "USART3");
+  check_sio_events(&SIOD3, USART3, "USART3");
+  check_sio_tx(&SIOD4, "USART4");
+  check_sio_events(&SIOD4, USART4, "USART4");
   check_sio_tx_notify();
   check_tick_late();
 

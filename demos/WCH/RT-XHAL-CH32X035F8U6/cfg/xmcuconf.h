@@ -44,6 +44,8 @@
  */
 #define CH32_IRQ_USART1_PRIORITY            6
 #define CH32_IRQ_USART2_PRIORITY            6
+#define CH32_IRQ_USART3_PRIORITY            6
+#define CH32_IRQ_USART4_PRIORITY            6
 
 /*
  * ST driver system settings.
@@ -55,8 +57,8 @@
  */
 #define CH32_SIO_USE_USART1                 TRUE
 #define CH32_SIO_USE_USART2                 TRUE
-#define CH32_SIO_USE_USART3                 FALSE
-#define CH32_SIO_USE_USART4                 FALSE
+#define CH32_SIO_USE_USART3                 TRUE
+#define CH32_SIO_USE_USART4                 TRUE
 #define CH32_SIO_USE_USART5                 FALSE
 #define CH32_SIO_USE_USART6                 FALSE
 #define CH32_SIO_USE_USART7                 FALSE
