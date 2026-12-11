@@ -1008,8 +1008,10 @@ void usb_lld_disable_endpoints(USBDriver *usbp) {
      set, transaction admitted); the hardware defines EP_ABORT_DONE as
      the point where they are safe to modify. Abort all non-EP0
      endpoints and wait, bounded, for the acknowledge before touching
-     the buffer controls. RP2040 silicon lacks these registers, its
-     teardown below remains best-effort. */
+     the buffer controls. RP2040 has the same registers, the abort is
+     not used there because RP2040-E2 makes it unusable on RP2040B0 and
+     RP2040B1, see usb_revoke_ep0_buffers(): its teardown below remains
+     best-effort. */
   USB->ABORT = 0xFFFFFFFCU;
   {
     uint32_t start = TIMER0->TIMERAWL;
