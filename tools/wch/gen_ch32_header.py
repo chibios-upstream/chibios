@@ -81,6 +81,27 @@ CHIPS = {
             ],
         },
     },
+    "ch32x035": {
+        # The superset package. The CH32X033 is the same family without the
+        # USB PD controller, the header serves both.
+        "chip": "CH32X035R8T6",
+        "name": "CH32X035",
+        # DMA is left out until a driver uses it: the data describes it with
+        # the STM32 BDMA register names and the 11 channel CH32V30x layout,
+        # the X035 has 8 channels 20 bytes apart with no M1ADDR register
+        # (X035 RM section 9.3).
+        "skip_kinds": {"dma"},
+        "fixups": {
+            # X035 RM section 20.3.5, FLASH_CTLR: bits 4:3 are reserved, there
+            # is no option byte programming bit; WCH's header has none either.
+            ("flash", "x0", "CTLR", "OBPG"): None,
+        },
+        "reg_fixups": {
+            # X035 RM table 20-2: the register is R32_BOOT_MODEKEYR.
+            ("flash", "x0", "FLASH", "BOOT_MODEKEYP"): {"name": "BOOT_MODEKEYR"},
+        },
+        "extra_fields": {},
+    },
 }
 
 if len(sys.argv) != 4 or sys.argv[1] not in CHIPS:

@@ -17,10 +17,13 @@
 /**
  * @file    WCH/ch32x035.h
  * @brief   Device file for the WCH CH32X035.
- * @note    The register definitions are generated from the ch32-data project
- *          (https://github.com/ch32-rs/ch32-data, MIT OR Apache-2.0), with
- *          the corrections listed in the generator, and use the register
- *          names of the CH32X035 reference manual. Do not edit by hand.
+ * @note    Register data derived from ch32-data
+ *          (https://github.com/ch32-rs/ch32-data), Copyright (c) 2023
+ *          Andelf, used under the Apache License 2.0. Generated from its
+ *          revision f33c76c by tools/wch/gen_ch32_header.py, with the
+ *          corrections listed there, and with the register names of the
+ *          CH32X035 reference manual. Change the generator and regenerate,
+ *          do not edit by hand.
  * @note    The core peripherals, PFIC and SysTick, are defined by the
  *          RISCV-QINGKE kernel port.
  *
