@@ -1,0 +1,78 @@
+/*
+    ChibiOS - Copyright (C) 2006-2026 Giovanni Di Sirio.
+
+    Licensed under the Apache License, Version 2.0 (the "License");
+    you may not use this file except in compliance with the License.
+    You may obtain a copy of the License at
+
+        http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing, software
+    distributed under the License is distributed on an "AS IS" BASIS,
+    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+    See the License for the specific language governing permissions and
+    limitations under the License.
+*/
+
+/*
+ * CH32X035 drivers configuration.
+ * The following settings override the default settings present in
+ * the various device driver implementation headers.
+ * Note that the settings for each driver only have effect if the whole
+ * driver is enabled in xhalconf.h.
+ *
+ * IRQ priorities:
+ * 7...0        Lowest...Highest.
+ * Levels 0 to 3 are above the kernel threshold, the drivers must use
+ * levels 4 to 7.
+ */
+
+#ifndef XMCUCONF_H
+#define XMCUCONF_H
+
+#define __CH32X035_XMCUCONF__
+
+/*
+ * HAL driver system settings.
+ * 48MHz internal oscillator, no prescaler.
+ */
+#define CH32_NO_INIT                        FALSE
+/* The test runs at 48MHz, a build may select another prescaler: the USB
+   controller is clocked by the HSI whatever the HB clock.*/
+#if !defined(CH32_HPRE)
+#define CH32_HPRE                           CH32_HPRE_DIV1
+#endif
+
+/*
+ * IRQ system settings.
+ */
+#define CH32_IRQ_USART1_PRIORITY            6
+#define CH32_IRQ_USART2_PRIORITY            6
+#define CH32_IRQ_USART3_PRIORITY            6
+#define CH32_IRQ_USART4_PRIORITY            6
+#define CH32_IRQ_USBFS_PRIORITY             5
+
+/*
+ * ST driver system settings.
+ */
+#define QINGKE_ST_IRQ_PRIORITY              4
+
+/*
+ * SIO driver system settings.
+ */
+#define CH32_SIO_USE_USART1                 FALSE
+#define CH32_SIO_USE_USART2                 FALSE
+#define CH32_SIO_USE_USART3                 FALSE
+#define CH32_SIO_USE_USART4                 FALSE
+#define CH32_SIO_USE_USART5                 FALSE
+#define CH32_SIO_USE_USART6                 FALSE
+#define CH32_SIO_USE_USART7                 FALSE
+#define CH32_SIO_USE_USART8                 FALSE
+
+/*
+ * USB driver system settings. The board supplies VDD from VBUS, 5V.
+ */
+#define CH32_USB_USE_USBFS                  TRUE
+#define CH32_USB_USBFS_VDD_5V               TRUE
+
+#endif /* XMCUCONF_H */
