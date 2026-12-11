@@ -19,8 +19,8 @@
  * @brief   CH32X035 HAL subsystem low level driver header.
  * @pre     One of the following macros must be defined in the @p board.h
  *          file:
- *          - CH32X035C8, CH32X035F7, CH32X035F8, CH32X035G8, CH32X035R8,
- *            CH32X033F8.
+ *          - CH32X035C8, CH32X035D8, CH32X035F7, CH32X035F8, CH32X035G8,
+ *            CH32X035R8, CH32X033F8.
  *          .
  *
  * @addtogroup HAL
@@ -43,6 +43,9 @@
  */
 #if defined(CH32X035C8) || defined(__DOXYGEN__)
 #define PLATFORM_NAME           "CH32X035C8"
+
+#elif defined(CH32X035D8)
+#define PLATFORM_NAME           "CH32X035D8"
 
 #elif defined(CH32X035F7)
 #define PLATFORM_NAME           "CH32X035F7"

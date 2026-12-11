@@ -85,8 +85,8 @@ endif
 PROJECT = ch
 
 # Target settings.
-# The QingKe V3B is RV32IMC with the Zba, Zbb, Zbc and Zbs bit manipulation
-# extensions, there are no atomic instructions.
+# The QingKe V4C is RV32IMAC, built with the Zaamo subset of the atomic
+# extension only: its sc.w always succeeds, see rvparams.h.
 MCU  = rv32imc_zaamo
 
 # Imported source files and paths.

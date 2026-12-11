@@ -24,9 +24,9 @@
  * application has parked itself, see the "status" word. The checks print
  * their results in lines starting with "+++", "+++ done" is the last one.
  *
- * The two suites do not fit in the flash together with the drivers: build
- * with -DTEST_RUN_OSLIB=FALSE for the RT suite and with -DTEST_RUN_RT=FALSE
- * for the OSLIB suite.
+ * The two suites do not fit in the flash together with the drivers: the
+ * RT suite runs by default, build with -DTEST_RUN_RT=FALSE
+ * -DTEST_RUN_OSLIB=TRUE for the OSLIB suite.
  */
 
 #include <string.h>
@@ -45,7 +45,11 @@
 #endif
 
 #if !defined(TEST_RUN_OSLIB)
-#define TEST_RUN_OSLIB              TRUE
+#define TEST_RUN_OSLIB              FALSE
+#endif
+
+#if (TEST_RUN_RT == TRUE) && (TEST_RUN_OSLIB == TRUE)
+#error "the RT and OSLIB suites do not fit in the flash together"
 #endif
 
 volatile struct test_log test_log __attribute__((section(".noinit"), used));
@@ -267,6 +271,10 @@ static void check_pal(void) {
       ((palReadLatch(GPIOA) & (1U << 5)) == 0U)) {
     fails |= 4U;
   }
+  /* Output mode, not the pull resistor left following the latch.*/
+  if (((GPIOA->CFGLR >> 20) & 15U) != 1U) {
+    fails |= 65536U;
+  }
   palClearLine(line);
   chThdSleepMilliseconds(1);
   if (palReadLine(line) != PAL_LOW) {
@@ -294,12 +302,26 @@ static void check_pal(void) {
   if (((GPIOB->CFGHR >> 28) & 15U) != 1U) {
     fails |= 128U;
   }
+  /* A mode change leaves the other pads of the register as they were.*/
+  if ((GPIOB->CFGHR & 0x0FFFFFFFU) != (VAL_GPIOB_CFGHR & 0x0FFFFFFFU)) {
+    fails |= 524288U;
+  }
   if ((GPIOB->CFGXR & 15U) != 1U) {
     fails |= 256U;
+  }
+  /* From both latches low, each pad set and cleared by the group write:
+     00, 11, 01, 10.*/
+  palClearPort(GPIOB, 3U << 15);
+  if ((palReadLatch(GPIOB) & (3U << 15)) != 0U) {
+    fails |= 131072U;
   }
   palWriteGroup(GPIOB, 3U, 15U, 3U);
   if ((palReadLatch(GPIOB) & (3U << 15)) != (3U << 15)) {
     fails |= 512U;
+  }
+  palWriteGroup(GPIOB, 3U, 15U, 1U);
+  if ((palReadLatch(GPIOB) & (3U << 15)) != (1U << 15)) {
+    fails |= 262144U;
   }
   palWriteGroup(GPIOB, 3U, 15U, 2U);
   if ((palReadLatch(GPIOB) & (3U << 15)) != (2U << 15)) {
@@ -321,7 +343,7 @@ static void check_pal(void) {
   /* The board state again, inputs with pull-up.*/
   palSetPadMode(GPIOB, 15U, PAL_MODE_INPUT_PULLUP);
   palSetPadMode(GPIOB, 16U, PAL_MODE_INPUT_PULLUP);
-  if (((GPIOB->CFGHR >> 28) & 15U) != 8U) {
+  if (GPIOB->CFGHR != VAL_GPIOB_CFGHR) {
     fails |= 16384U;
   }
   if (((GPIOB->CFGXR & 15U) != 8U) ||
@@ -479,6 +501,13 @@ static void check_sio_events(hal_sio_driver_c *siop, USART_TypeDef *u,
     }
     if ((u->CTLR1 & USART_CTLR1_PEIE) == 0U) {
       fails |= 1024U;
+    }
+    /* And a frame goes out at the new rate.*/
+    chSysLock();
+    sioPutX(siop, 0x55U);
+    chSysUnlock();
+    if (sioSynchronizeTXEnd(siop, TIME_MS2I(50)) != MSG_OK) {
+      fails |= 2048U;
     }
     drvStop(siop);
   }
@@ -715,7 +744,9 @@ static void check_sio_tx_notify(void) {
 
 /*
  * Ticks served late: the tick interrupt is held off for five and a half
- * periods, the system time must not fall behind the realtime counter.
+ * periods, the system time must catch up with the realtime counter. The
+ * comparison allows one tick either way, so it shows the catch-up, not
+ * that no tick was lost.
  */
 static void check_tick_late(void) {
   uint32_t period, c0, c1, ticks, periods;
@@ -757,16 +788,17 @@ static void check_tick_late(void) {
  */
 static void check_sio_rx_idle(void) {
   uint32_t result;
-  msg_t msg;
+  msg_t msg, msg_idle;
 
   print("+++ sio rx idle: send one byte within 10 s\r\n");
   chThdSleepMilliseconds(20);
   drvStop(&bsio2);
   result = 0x80U;
+  msg_idle = MSG_RESET;
   if (drvStart(&SIOD2, NULL) == HAL_RET_SUCCESS) {
-    msg = sioSynchronizeRXIdle(&SIOD2, TIME_S2I(10));
-    result |= (msg == MSG_OK) ? 1U : 2U;
-    if (msg == MSG_OK) {
+    msg_idle = sioSynchronizeRXIdle(&SIOD2, TIME_S2I(10));
+    result |= (msg_idle == MSG_OK) ? 1U : 2U;
+    if (msg_idle == MSG_OK) {
       chSysLock();
       if (!sioIsRXEmptyX(&SIOD2)) {
         uint8_t c = (uint8_t)sioGetX(&SIOD2);
@@ -785,8 +817,13 @@ static void check_sio_rx_idle(void) {
   msg = drvStart(&bsio2, NULL);
   chDbgAssert(msg == HAL_RET_SUCCESS, "buffered SIO restart failed");
 
-  if ((result & 2U) != 0U) {
+  if (msg_idle == MSG_TIMEOUT) {
     print("\r\n+++ sio rx idle: no byte from the host, not checked\r\n");
+  }
+  else if (msg_idle != MSG_OK) {
+    print("\r\n+++ sio rx idle: wait returned ");
+    print_u((uint32_t)msg_idle);
+    print_result(false);
   }
   else {
     print("\r\n+++ sio rx idle: woken by the first byte, byte read");
