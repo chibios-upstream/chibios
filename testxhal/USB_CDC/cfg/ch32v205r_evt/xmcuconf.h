@@ -34,7 +34,6 @@
 
 /*
  * HAL driver system settings.
- * 8MHz crystal, PLL x18, 144MHz system clock, 72MHz peripheral buses.
  */
 #define CH32_NO_INIT                        FALSE
 #define CH32_HSE_ENABLED                    TRUE
@@ -48,7 +47,7 @@
 #define CH32_FLASH_PREFETCH                 TRUE
 
 /*
- * USBHS PLL settings, 8MHz reference from the crystal.
+ * USBHS PLL settings.
  */
 #define CH32_USBHSPLLSRC                    CH32_USBHSPLLSRC_HSE
 #define CH32_USBHSPLLDIV_VALUE              1
@@ -57,6 +56,13 @@
  * IRQ system settings.
  */
 #define CH32_IRQ_USART1_PRIORITY            3
+#define CH32_IRQ_USART2_PRIORITY            3
+#define CH32_IRQ_USART3_PRIORITY            3
+#define CH32_IRQ_USART4_PRIORITY            3
+#define CH32_IRQ_USART5_PRIORITY            3
+#define CH32_IRQ_USART6_PRIORITY            3
+#define CH32_IRQ_USART7_PRIORITY            3
+#define CH32_IRQ_USART8_PRIORITY            3
 #define CH32_IRQ_USBHS_PRIORITY             2
 
 /*
@@ -80,7 +86,10 @@
  * USB driver system settings.
  */
 #define CH32_USB_USE_USBHS                  TRUE
+/* A build may select the other speed.*/
+#if !defined(CH32_USB_USBHS_HIGH_SPEED)
 #define CH32_USB_USBHS_HIGH_SPEED           FALSE
+#endif
 #define CH32_USB_USBHS_BUFFERS_SIZE         1536U
 
 #endif /* XMCUCONF_H */
