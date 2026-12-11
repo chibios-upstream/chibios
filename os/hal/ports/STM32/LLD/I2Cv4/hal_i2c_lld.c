@@ -355,14 +355,33 @@ static void i2c_lld_serve_events(I2CDriver *i2cp, uint32_t isr) {
     /* Error flag.*/
     i2cp->errors |= I2C_ACK_FAILURE;
 
+    /* Make sure no more data/TC interrupts.*/
+    dp->CR1 &= ~(I2C_CR1_TCIE | I2C_CR1_TXIE | I2C_CR1_RXIE);
+
+#if STM32_I2C_WAIT_STOP == TRUE
+#if (I2C_ENABLE_SLAVE_MODE == TRUE)
+    if (!i2cp->is_master) {
+      _i2c_wakeup_error_isr(i2cp);
+    }
+    else
+#endif
+    if ((isr & I2C_ISR_STOPF) != 0U) {
+      /* Automatic hardware STOP already completed on the wire.*/
+      dp->CR1 &= ~I2C_CR1_STOPIE;
+      _i2c_wakeup_error_isr(i2cp);
+    }
+    else {
+      /* Ensure STOP is requested and wait for STOPF before waking caller.*/
+      dp->CR2 |= I2C_CR2_STOP;
+      dp->CR1 |= I2C_CR1_STOPIE;
+    }
+#else
     /* Transaction finished sending the STOP.*/
     dp->CR2 |= I2C_CR2_STOP;
 
-    /* Make sure no more interrupts.*/
-    dp->CR1 &= ~(I2C_CR1_TCIE | I2C_CR1_TXIE | I2C_CR1_RXIE);
-
     /* Errors are signaled to the upper layer.*/
     _i2c_wakeup_error_isr(i2cp);
+#endif
 
     return;
   }
@@ -444,6 +463,20 @@ static void i2c_lld_serve_events(I2CDriver *i2cp, uint32_t isr) {
     return;
   }
 #endif /* I2C_ENABLE_SLAVE_MODE == TRUE */
+
+#if STM32_I2C_WAIT_STOP == TRUE
+  /* Master STOP completion.*/
+  if (((dp->CR1 & I2C_CR1_STOPIE) != 0U) && ((isr & I2C_ISR_STOPF) != 0U)) {
+    dp->CR1 &= ~I2C_CR1_STOPIE;
+    if (i2cp->errors != I2C_NO_ERROR) {
+      _i2c_wakeup_error_isr(i2cp);
+    }
+    else {
+      _i2c_wakeup_isr(i2cp);
+    }
+    return;
+  }
+#endif
 
 #if STM32_I2C_USE_DMA == FALSE
   /* Handling of data transfer if the DMA mode is disabled.*/
@@ -531,14 +564,21 @@ static void i2c_lld_serve_events(I2CDriver *i2cp, uint32_t isr) {
 #endif
     }
 
-    /* Transaction finished sending the STOP.*/
-    dp->CR2 |= I2C_CR2_STOP;
-
     /* Make sure no more 'Transfer Complete' interrupts.*/
     dp->CR1 &= ~I2C_CR1_TCIE;
 
+#if STM32_I2C_WAIT_STOP == TRUE
+    /* Clear any stale STOPF, generate STOP, and wait for STOPF before wakeup.*/
+    dp->ICR = I2C_ICR_STOPCF;
+    dp->CR2 |= I2C_CR2_STOP;
+    dp->CR1 |= I2C_CR1_STOPIE;
+#else
+    /* Transaction finished sending the STOP.*/
+    dp->CR2 |= I2C_CR2_STOP;
+
     /* Normal transaction end.*/
     _i2c_wakeup_isr(i2cp);
+#endif
   }
 }
 
@@ -558,6 +598,9 @@ static void i2c_lld_serve_errors(I2CDriver *i2cp, uint32_t isr) {
 #else
   /* Disabling RX and TX interrupts.*/
   i2cp->i2c->CR1 &= ~(I2C_CR1_TXIE | I2C_CR1_RXIE);
+#endif
+#if STM32_I2C_WAIT_STOP == TRUE
+  i2cp->i2c->CR1 &= ~(I2C_CR1_TCIE | I2C_CR1_STOPIE);
 #endif
 
   if (isr & I2C_ISR_BERR) {
@@ -971,6 +1014,12 @@ msg_t i2c_lld_master_receive_timeout(I2CDriver *i2cp, i2caddr_t addr,
   dp->CR1 |= I2C_CR1_TCIE | I2C_CR1_RXIE;
 #endif
 
+#if STM32_I2C_WAIT_STOP == TRUE
+  /* Ensure STOPIE is disabled and clear any stale STOPF before starting.*/
+  dp->CR1 &= ~I2C_CR1_STOPIE;
+  dp->ICR = I2C_ICR_STOPCF;
+#endif
+
   /* Starts the operation.*/
   dp->CR2 |= I2C_CR2_START;
 
@@ -980,6 +1029,9 @@ msg_t i2c_lld_master_receive_timeout(I2CDriver *i2cp, i2caddr_t addr,
   /* In case of a software timeout a STOP is sent as an extreme attempt
      to release the bus and DMA is forcibly disabled.*/
   if (msg == MSG_TIMEOUT) {
+#if STM32_I2C_WAIT_STOP == TRUE
+    dp->CR1 &= ~(I2C_CR1_TCIE | I2C_CR1_TXIE | I2C_CR1_RXIE | I2C_CR1_STOPIE);
+#endif
     dp->CR2 |= I2C_CR2_STOP;
 #if STM32_I2C_USE_DMA == TRUE
     i2c_dma_disable(i2cp);
@@ -1076,6 +1128,12 @@ msg_t i2c_lld_master_transmit_timeout(I2CDriver *i2cp, i2caddr_t addr,
   dp->CR1 |= I2C_CR1_TCIE | I2C_CR1_TXIE;
 #endif
 
+#if STM32_I2C_WAIT_STOP == TRUE
+  /* Ensure STOPIE is disabled and clear any stale STOPF before starting.*/
+  dp->CR1 &= ~I2C_CR1_STOPIE;
+  dp->ICR = I2C_ICR_STOPCF;
+#endif
+
   /* Starts the operation.*/
   dp->CR2 |= I2C_CR2_START;
 
@@ -1085,6 +1143,9 @@ msg_t i2c_lld_master_transmit_timeout(I2CDriver *i2cp, i2caddr_t addr,
   /* In case of a software timeout a STOP is sent as an extreme attempt
      to release the bus and DMA is forcibly disabled.*/
   if (msg == MSG_TIMEOUT) {
+#if STM32_I2C_WAIT_STOP == TRUE
+    dp->CR1 &= ~(I2C_CR1_TCIE | I2C_CR1_TXIE | I2C_CR1_RXIE | I2C_CR1_STOPIE);
+#endif
     dp->CR2 |= I2C_CR2_STOP;
 #if STM32_I2C_USE_DMA == TRUE
     i2c_dma_disable(i2cp);
