@@ -8,6 +8,13 @@ applied to a maintenance branch are marked *(backported to 21.11.6)*.
 
 ### Added
 
+- [HAL] Buffered SIO: optional receive readiness watermarks,
+  `BSIO_USE_RX_FLOW_CONTROL` (default `FALSE`). An application callback
+  is asked to stop the sender before the software receive queue fills,
+  while the driver keeps draining the hardware into reserved headroom,
+  and to resume it once the consumer has freed space; automatic RTS only
+  reflects the hardware receive capacity
+  ([#676](https://github.com/chibios-upstream/chibios/pull/676)).
 - [STM32] RT-STM32-LWIP-FATFS-USB-HTTPS: NUCLEO-H755ZI target, SDMMC1 on
   the Zio connector CN8
   ([#704](https://github.com/chibios-upstream/chibios/pull/704)).
@@ -561,6 +568,17 @@ applied to a maintenance branch are marked *(backported to 21.11.6)*.
 
 ### Changed
 
+- [RP] GPIOv1, classic HAL and XHAL: level-sensitive PAL events are now
+  one-shot. A level cannot be acknowledged, so a level still present
+  re-entered the handler before any thread could run; the handler now
+  clears the level enables of the lines it serves before dispatching, and
+  enabling the event again arms it again. Edge events are unchanged
+  ([#777](https://github.com/chibios-upstream/chibios/pull/777)).
+- [RP] The ST driver moved from `os/hal/ports/RP/LLD/TIMERv1` to
+  `os/hal/ports/RP/LLD/SYSTICKv1`, `TIMERv1` keeps the GPT driver. The
+  platform makefiles include both; a makefile that lists the RP drivers
+  itself needs `SYSTICKv1/driver.mk` added
+  ([#746](https://github.com/chibios-upstream/chibios/pull/746)).
 - [EXT] wolfSSL updated from 4.0.0 to 5.9.4, now licensed under the GPLv3.
   The bindings enable TLS 1.3 and the TLS 1.2 extensions current clients
   require, and the `sslconn_*` API moves from `wolfssl_chibios.h` to the new
@@ -898,6 +916,58 @@ applied to a maintenance branch are marked *(backported to 21.11.6)*.
 
 ### Fixed
 
+- [RP] RTCv1: an alarm interrupt still pending when the alarm was changed
+  acted on the new settings and disabled a newly set one-shot alarm, and
+  on the RP2040 the interrupt line, still asserted after the match, called
+  the callback several times for one alarm. The pending interrupt is now
+  cleared before an alarm is enabled and disabling an alarm waits for the
+  line to clear. An out-of-range date or time passed to `rtcSetTime()` is
+  caught by a debug check
+  ([#772](https://github.com/chibios-upstream/chibios/pull/772)).
+- [RP] SPIv1: a transfer started from the end callback could be hit by
+  the still pending TX DMA completion of the previous transfer, and then
+  never completed ("still busy" assertion in checked builds). The pending
+  TX completion is now discarded before the transfer ends and before the
+  channels are armed again
+  ([#771](https://github.com/chibios-upstream/chibios/pull/771)).
+- [RP] UARTv1 SIO driver: interrupt sources were enabled by an unlocked
+  read-modify-write of `UARTIMSC` and the handler wrote back a copy taken
+  at its entry, so an enable made in between, by a preempting thread or
+  by the other core, was lost and a thread waiting on that event with an
+  infinite timeout was never woken. The register is now updated through
+  its atomic SET and CLR aliases
+  ([#769](https://github.com/chibios-upstream/chibios/pull/769)).
+- [RP] The interrupt priority settings of the PAL, RTC, ST, USB and PWM
+  drivers were not checked: a value that is not a valid kernel priority
+  built without errors, although the handlers call the kernel. They are
+  now checked at compile time, as in the other RP drivers
+  ([#767](https://github.com/chibios-upstream/chibios/pull/767)).
+- [RP] With a periodic system tick (`CH_CFG_ST_TIMEDELTA` set to 0) the
+  system timer was never started and the kernel had no tick: the classic
+  HAL bound it in free-running mode only. The RP2 SMP ports now also start
+  the timer of core 1 in periodic mode
+  ([#765](https://github.com/chibios-upstream/chibios/pull/765)).
+- [HAL] Crypto: `cryEncryptAES_ECB()`, `cryDecryptAES_ECB()`,
+  `cryEncryptAES_CBC()`, `cryDecryptAES_CBC()` and the DES ECB and CBC
+  functions checked that the size is a whole number of blocks only with
+  the debug checks; with the checks off the STM32 CRYPv1 driver waited
+  forever for the incomplete last block. Such a size now returns
+  `CRY_ERR_OP_FAILURE` in every build
+  ([#759](https://github.com/chibios-upstream/chibios/pull/759)).
+- [STM32] CRYPv1: a second AES operation in the same direction hung, the
+  driver skipped the key and unit set-up when the cached key type matched.
+  The unit is now set up for every operation, and `cryStop()` clears the
+  key registers and the driver's copy of the key
+  ([#759](https://github.com/chibios-upstream/chibios/pull/759)).
+- [HAL] UART: `uartSendTimeout()`, `uartSendFullTimeout()` and
+  `uartReceiveTimeout()` could report one frame more than requested when
+  the operation completed after the timeout or a receive error had woken
+  the thread
+  ([#759](https://github.com/chibios-upstream/chibios/pull/759)).
+- [OSLIB] `chFactoryCreateObjectsFIFO()` with a zero object size was
+  rejected only by the debug checks; with the checks off, loading the pool
+  wrote past the allocated block. It now returns `NULL`
+  ([#759](https://github.com/chibios-upstream/chibios/pull/759)).
 - [STM32] RNGv1: `trngGenerate()` with a zero size kept writing past the
   buffer, a zero size now generates nothing
   ([#757](https://github.com/chibios-upstream/chibios/pull/757)).
