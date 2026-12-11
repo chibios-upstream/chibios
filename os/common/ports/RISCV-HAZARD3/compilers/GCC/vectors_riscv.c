@@ -31,6 +31,7 @@
 
 #include <stdint.h>
 
+#include "ch.h"
 #include "hazard3_irq.h"
 
 /*===========================================================================*/
@@ -60,6 +61,10 @@ __attribute__((weak))
 void _unhandled_irq(void) {
 
   __asm__ volatile ("csrci mstatus, 0x8" : : : "memory");
+#if CH_CFG_SMP_MODE == TRUE
+  /* The other core must not keep running or wait for the kernel spinlock.*/
+  __port_smp_notify_panic();
+#endif
   while (true) {
   }
 }
