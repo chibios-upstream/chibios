@@ -140,6 +140,22 @@ static void civil_from_days(int64_t days_since_unix_epoch,
 }
 
 /**
+ * @brief   Checks the fields of a date/time against their valid ranges.
+ * @note    The length of the month is not checked.
+ *
+ * @param[in] timespec  pointer to a @p RTCDateTime structure
+ * @return              The check result.
+ *
+ * @notapi
+ */
+static bool rtc_datetime_is_valid(const RTCDateTime *timespec) {
+
+  return (timespec->month >= 1U) && (timespec->month <= 12U) &&
+         (timespec->day >= 1U) &&
+         (timespec->millisecond < MS_PER_DAY);
+}
+
+/**
  * @brief   Converts an @p RTCDateTime to POWMAN milliseconds.
  *
  * @notapi
@@ -372,6 +388,13 @@ static void rtc_arm_alarm(uint64_t alarm_ms) {
                               (uint32_t)((alarm_ms >> 48) & 0xFFFFUL);
 
   POWMAN->CLR.TIMER = POWMAN_PASSWORD | POWMAN_TIMER_ALARM;
+
+  /* An interrupt pended by a previous alarm must not be misattributed
+     to the new one: the handler would disable the comparator enabled
+     below. Pending state is cleared after the latched flag has been
+     cleared and before the interrupt is enabled again.*/
+  nvicClearPending(RP_POWMAN_IRQ_TIMER_NUMBER);
+
   POWMAN->SET.INTE  = POWMAN_PASSWORD | POWMAN_INTE_TIMER;
   POWMAN->SET.TIMER = POWMAN_PASSWORD | POWMAN_TIMER_ALARM_ENAB;
 }
@@ -396,19 +419,25 @@ OSAL_IRQ_HANDLER(RP_POWMAN_IRQ_TIMER_HANDLER) {
   rtc_disable_alarm(&RTCD1);
   POWMAN->CLR.TIMER = POWMAN_PASSWORD | POWMAN_TIMER_ALARM;
 
-  if ((RTCD1.mask & RTC_ALARM_NON_REPEATING) != RTC_ALARM_NON_REPEATING) {
-    uint64_t next_alarm_ms = next_match_ms(&RTCD1.alarm, RTCD1.mask,
-                                           powman_now_ms());
-    if (next_alarm_ms != 0) {
-      rtc_arm_alarm(next_alarm_ms);
+  /* A stale pending interrupt taken after the alarm has been disabled
+     must neither re-arm the alarm nor invoke the callback: an empty
+     mask would otherwise be handled as an alarm repeating every
+     second.*/
+  if (RTCD1.mask != RTC_ALARM_DISABLE_ALL_MATCHING) {
+    if ((RTCD1.mask & RTC_ALARM_NON_REPEATING) != RTC_ALARM_NON_REPEATING) {
+      uint64_t next_alarm_ms = next_match_ms(&RTCD1.alarm, RTCD1.mask,
+                                             powman_now_ms());
+      if (next_alarm_ms != 0) {
+        rtc_arm_alarm(next_alarm_ms);
+      }
     }
-  }
 
 #if RTC_SUPPORTS_CALLBACKS == TRUE
-  if (RTCD1.callback != NULL) {
-    RTCD1.callback(&RTCD1, RTC_EVENT_ALARM);
-  }
+    if (RTCD1.callback != NULL) {
+      RTCD1.callback(&RTCD1, RTC_EVENT_ALARM);
+    }
 #endif
+  }
 
   OSAL_IRQ_EPILOGUE();
 }
@@ -468,6 +497,8 @@ void rtc_lld_init(void) {
  */
 void rtc_lld_set_time(RTCDriver *rtcp, const RTCDateTime *timespec) {
   uint64_t milliseconds;
+
+  osalDbgCheck(rtc_datetime_is_valid(timespec));
 
   (void)rtcp;
   milliseconds = rtcdt_to_ms64(timespec);
@@ -553,7 +584,14 @@ void rtc_lld_set_alarm(RTCDriver *rtcp,
     rtc_arm_alarm(next_alarm_ms);
   }
   else {
+    /* The specification cannot match within the search window, the
+       current day and the following 366 days, the alarm is left
+       disabled. An interrupt pended by a previous alarm is discarded
+       here too, the handler would otherwise report it against the new
+       settings.*/
     rtc_disable_alarm(rtcp);
+    POWMAN->CLR.TIMER = POWMAN_PASSWORD | POWMAN_TIMER_ALARM;
+    nvicClearPending(RP_POWMAN_IRQ_TIMER_NUMBER);
   }
 
   rtcp->alarm = alarmspec->alarm;

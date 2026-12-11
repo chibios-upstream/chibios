@@ -129,7 +129,8 @@ flash_error_t efl_lld_read(void *instance, flash_offset_t offset,
   flash_error_t err = FLASH_NO_ERROR;
 
   osalDbgCheck((instance != NULL) && (rp != NULL) && (n > 0U));
-  osalDbgCheck((size_t)offset + n <= (size_t)efl_lld_descriptor.size);
+  osalDbgCheck((offset < efl_lld_descriptor.size) &&
+               (n <= (size_t)(efl_lld_descriptor.size - offset)));
   osalDbgAssert((devp->state == FLASH_READY) || (devp->state == FLASH_ERASE),
                 "invalid state");
 
@@ -174,7 +175,8 @@ flash_error_t efl_lld_program(void *instance, flash_offset_t offset,
   syssts_t sts;
 
   osalDbgCheck((instance != NULL) && (pp != NULL) && (n > 0U));
-  osalDbgCheck((size_t)offset + n <= (size_t)efl_lld_descriptor.size);
+  osalDbgCheck((offset < efl_lld_descriptor.size) &&
+               (n <= (size_t)(efl_lld_descriptor.size - offset)));
   osalDbgAssert((devp->state == FLASH_READY) || (devp->state == FLASH_ERASE),
                 "invalid state");
 
@@ -341,7 +343,7 @@ flash_error_t efl_lld_start_erase_block(void *instance,
   syssts_t sts;
 
   osalDbgCheck(instance != NULL);
-  osalDbgCheck(block < (RP_FLASH_SIZE / erase_size));
+  osalDbgCheck((erase_size > 0U) && (block < (RP_FLASH_SIZE / erase_size)));
   osalDbgAssert((devp->state == FLASH_READY) || (devp->state == FLASH_ERASE),
                 "invalid state");
 

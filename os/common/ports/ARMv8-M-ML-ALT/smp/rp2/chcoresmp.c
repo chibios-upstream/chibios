@@ -28,6 +28,10 @@
 
 #if (CH_CFG_SMP_MODE == TRUE) || defined(__DOXYGEN__)
 
+/* In periodic mode chcore.h does not include this header, it is required
+   for port_timer_enable().*/
+#include "chcoresmp_timer.h"
+
 /*===========================================================================*/
 /* Module local definitions.                                                 */
 /*===========================================================================*/
@@ -438,6 +442,35 @@ CH_IRQ_HANDLER(VectorA4) {
   CH_IRQ_EPILOGUE();
 }
 
+/**
+ * @brief   Unhandled exceptions handler.
+ * @details Overrides the weak handler in the startup vectors file, which
+ *          is a silent endless loop. Faults and unexpected interrupts on
+ *          one core are escalated to a system halt in order to run the
+ *          halt hook and to notify the other core, which could otherwise
+ *          spin forever on a kernel spinlock owned by this core or keep
+ *          running alone.
+ * @note    Handlers defined by the application for single vectors take
+ *          precedence, this function is only reached through the default
+ *          vectors.
+ * @note    This is a strong definition, with SMP an application cannot
+ *          define its own @p _unhandled_exception, the system halt hook
+ *          is the place for application-specific fault actions.
+ * @note    The function uses the exception stack before the notification,
+ *          a fault taken with an exhausted or corrupted main stack is not
+ *          reported to the other core.
+ */
+/*lint -save -e9075 [8.4] All symbols are invoked from asm context.*/
+void _unhandled_exception(void) {
+
+  /* The other core is notified first, chSysHalt() can fault again when
+     the exception was caused by corrupted kernel data.*/
+  __port_smp_notify_panic();
+
+  chSysHalt("unhandled exception");
+}
+/*lint -restore*/
+
 /*===========================================================================*/
 /* Module exported functions.                                                */
 /*===========================================================================*/
@@ -477,10 +510,9 @@ void __port_smp_init(os_instance_t *oip) {
   /* Entering the initial global I-Lock state.*/
   port_spinlock_take();
 
-#if CH_CFG_ST_TIMEDELTA > 0
-  /* Activating timer for this instance.*/
+  /* Activating timer for this instance, the per-core TIMER0 alarm in free
+     running mode, the core-local SysTick timer in periodic mode.*/
   port_timer_enable(oip);
-#endif
 
   /* FIFO handler for this core. RP2350 uses a single shared IRQ 25.*/
   SIO->FIFO_ST = SIO_FIFO_ST_ROE | SIO_FIFO_ST_WOF;

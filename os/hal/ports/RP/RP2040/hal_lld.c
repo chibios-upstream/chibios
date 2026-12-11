@@ -144,8 +144,10 @@ void hal_lld_init(void) {
   pioInit();
 #endif
 
-  /* Bind the system timer IRQ to this core for tickless mode.*/
-#if OSAL_ST_MODE == OSAL_ST_MODE_FREERUNNING
+  /* Bind the system timer to this core, in free running mode this enables
+     the alarm 0 vector, in periodic mode this configures the core-local
+     SysTick timer.*/
+#if OSAL_ST_MODE != OSAL_ST_MODE_NONE
   stBind();
 #endif
 
