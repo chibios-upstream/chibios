@@ -530,15 +530,11 @@ struct port_context {
 #if !defined(_FROM_ASM_)
 
 /*
- * Port variables accessed from assembly and inline functions.
+ * Port variables accessed from assembly and inline functions, one element
+ * per core in all modes.
  */
-#if CH_CFG_SMP_MODE == TRUE
 extern volatile bool port_preemption_pending[];
 extern volatile uint8_t port_isr_nesting[];
-#else
-extern volatile bool port_preemption_pending;
-extern volatile uint8_t port_isr_nesting;
-#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -635,7 +631,7 @@ static inline bool port_is_isr_context(void) {
 #if CH_CFG_SMP_MODE == TRUE
   return port_isr_nesting[SIO->CPUID] != 0U;
 #else
-  return port_isr_nesting != 0U;
+  return port_isr_nesting[0] != 0U;
 #endif
 }
 
@@ -651,7 +647,7 @@ static inline void __port_irq_epilogue(void) {
 #if CH_CFG_SMP_MODE == TRUE
   port_preemption_pending[SIO->CPUID] = true;
 #else
-  port_preemption_pending = true;
+  port_preemption_pending[0] = true;
 #endif
 }
 
