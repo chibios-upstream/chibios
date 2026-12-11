@@ -88,8 +88,10 @@ CH_IRQ_HANDLER(Vector30) {
 
 /**
  * @brief   Low level ST driver initialization.
- * @note    The counter itself is started by the clock initialization or by
- *          the kernel port, it is not touched here.
+ * @note    The counter must already run free on HCLK, as the platform's
+ *          clock initialization leaves it: it is not touched here. A
+ *          counter left for @p port_init() to start would be started after
+ *          this driver, the compare armed here would be lost.
  *
  * @notapi
  */
@@ -99,7 +101,12 @@ void st_lld_init(void) {
      compare value is good when the counter, sampled after writing it, has
      not reached it yet.*/
   st_deadline = QINGKE_STK(QINGKE_STK_CNT) + ST_PERIOD;
+#if RISCV_QINGKE_STK_64BIT == 1
+  /* The match flag is the only bit of this register.*/
+  QINGKE_STK(QINGKE_STK_SR) = 0U;
+#else
   QINGKE_STK(QINGKE_STK_SR) = QINGKE_STK(QINGKE_STK_SR) & ~ST_SR_CNTIF;
+#endif
   qingke_stk_set_compare(st_deadline);
   while ((int32_t)(st_deadline - QINGKE_STK(QINGKE_STK_CNT)) <=
          (int32_t)QINGKE_ST_COMPARE_MARGIN) {
