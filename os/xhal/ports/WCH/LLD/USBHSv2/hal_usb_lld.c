@@ -50,12 +50,12 @@
  * @details Longest time from the first byte of a SETUP packet reaching the
  *          buffer to the controller flagging the packet, with a margin.
  *          The reference manual gives no bound, this one is empirical:
- *          measured on a CH32V205 at 144 MHz with polls about 2 us apart,
- *          at most 7.7 us at full speed and 5.8 us at high speed. At high
- *          speed the time is spent inside the chip, it could grow at a
- *          lower clock.
+ *          measured on a CH32V205 at 144 MHz, at most 9.6 us at full
+ *          speed (polls up to 5.8 us apart, 7.7 us with polls about 2 us
+ *          apart) and 5.8 us at high speed. At high speed the time is
+ *          spent inside the chip, it could grow at a lower clock.
  */
-#define USBHS_SETUP_SETTLE_FS_US            12U
+#define USBHS_SETUP_SETTLE_FS_US            16U
 #define USBHS_SETUP_SETTLE_HS_US            12U
 
 /**
