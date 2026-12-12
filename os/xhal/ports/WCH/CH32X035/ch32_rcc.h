@@ -18,7 +18,7 @@
  * @file    CH32X035/ch32_rcc.h
  * @brief   RCC helper driver header.
  * @note    This file requires definitions from the device header
- *          @p ch32v205.h.
+ *          @p ch32x035.h.
  * @note    The helpers modify registers shared by all the peripherals with
  *          read-modify-write sequences that are not atomic, as the STM32
  *          ones do: callers that can run concurrently must be serialized.

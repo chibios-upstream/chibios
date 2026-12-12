@@ -23,8 +23,8 @@
  *
  * IRQ priorities:
  * 7...0        Lowest...Highest.
- * Levels 0 to 3 are above the kernel threshold, the drivers must use
- * levels 4 to 7.
+ * The kernel runs in the simplified mode on this core, every level is a
+ * kernel level.
  */
 
 #ifndef XMCUCONF_H
