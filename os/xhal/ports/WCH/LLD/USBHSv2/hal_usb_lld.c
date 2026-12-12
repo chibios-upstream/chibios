@@ -214,7 +214,7 @@ static uint8_t *usb_buffer_alloc(hal_usb_driver_c *usbp, size_t size) {
  * @details The packet is in the endpoint zero buffer and the completion
  *          flag of the receiver is its only trace: until the interrupt
  *          handler has taken it, the buffer must not be written and the
- *          receiver control register must not be written as a whole.
+ *          receiver must not be made to answer ACK, see usb_prepare_out().
  *
  * @param[in] u         pointer to the registers block
  * @return              The check result.
@@ -360,6 +360,8 @@ static void usb_prepare_in(hal_usb_driver_c *usbp, usbep_t ep) {
  * @brief   Makes an OUT endpoint accept the next packet of a transfer.
  * @note    An halted endpoint answers STALL, the packet is exchanged after
  *          the halt condition has been cleared.
+ * @note    On endpoint zero reception is withdrawn if a SETUP packet is
+ *          flagged at the check following the receive control write.
  *
  * @param[in] usbp      pointer to the @p hal_usb_driver_c object
  * @param[in] ep        endpoint number
@@ -367,6 +369,7 @@ static void usb_prepare_in(hal_usb_driver_c *usbp, usbep_t ep) {
 static void usb_prepare_out(hal_usb_driver_c *usbp, usbep_t ep) {
   wch_usbhs_t *u = usbp->usbhs;
   wch_usbhs_ep_side_t *sidep = &usbp->epd[ep].out;
+  uint8_t ctrl;
 
   /* In a test mode nothing is exchanged any more, the transfer stays
      pending.*/
@@ -374,17 +377,31 @@ static void usb_prepare_out(hal_usb_driver_c *usbp, usbep_t ep) {
     return;
   }
 
-  /* Writing the whole register would acknowledge a SETUP packet not yet
-     served, which supersedes this transfer anyway.*/
+  /* A SETUP packet not yet served supersedes this transfer.*/
   if ((ep == 0U) && usb_setup_is_latched(u)) {
     return;
   }
 
   sidep->armed = true;
-  u->UEP[ep].RX_CTRL = (uint8_t)(USBHS_EP_KEEP_FLAGS |
-                                 USBHS_EP_TOG(sidep->next_pid) |
-                                 (sidep->halted ? USBHS_EP_RES_STALL :
-                                                  USBHS_EP_RES_ACK));
+  ctrl = (uint8_t)(USBHS_EP_KEEP_FLAGS | USBHS_EP_TOG(sidep->next_pid));
+  u->UEP[ep].RX_CTRL = (uint8_t)(ctrl | (sidep->halted ? USBHS_EP_RES_STALL :
+                                                         USBHS_EP_RES_ACK));
+
+  /* A SETUP packet flagged between the check and the write above can have
+     the controller's NAK replaced by ACK. On the CH32V205, at full and
+     high speed, writing ACK with a SETUP packet pending allowed the data
+     stage of a control write to replace it in the buffer, clearing the
+     SETUP flag but leaving DONE set. NAK is restored if the SETUP packet
+     is still flagged. A transaction already started cannot be recalled:
+     if it replaces the SETUP packet its data can be taken for that of the
+     superseded transfer. The fence orders the read after the write.*/
+  if (ep == 0U) {
+    __asm__ volatile ("fence o, i" : : : "memory");
+    if (usb_setup_is_latched(u)) {
+      sidep->armed = false;
+      u->UEP[0].RX_CTRL = (uint8_t)(ctrl | USBHS_EP_RES_NAK);
+    }
+  }
 }
 
 /**
