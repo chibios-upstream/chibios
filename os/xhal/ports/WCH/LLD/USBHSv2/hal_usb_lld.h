@@ -307,11 +307,10 @@ typedef struct {
   /* Last SETUP packet, taken out of the buffer shared by all the endpoint  \
      zero traffic.*/                                                        \
   uint8_t                       setup_pkt[8];                               \
-  /* First bytes of the IN packet last written in the endpoint zero         \
-     buffer, valid if the flag is set: there is such a packet and it is     \
-     not shorter than a SETUP packet.*/                                     \
-  uint8_t                       ep0_staged[8];                              \
-  bool                          ep0_staged_valid;                           \
+  /* The SETUP packet waiting to be served was flagged at the check made   \
+     after an IN packet was written in the endpoint zero buffer, it may be  \
+     damaged.*/                                                             \
+  bool                          ep0_setup_suspect;                          \
   usb_lld_nak_statistics_fields                                             \
   usb_lld_test_mode_fields                                                  \
   /* Endpoints hardware contexts, index zero is endpoint zero.*/            \

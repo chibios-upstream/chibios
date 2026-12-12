@@ -45,6 +45,20 @@
 #define USBHS_MAX_PACKET_SIZE               1024U
 
 /**
+ * @brief   Time for a SETUP packet to be flagged after it is written in the
+ *          endpoint zero buffer, in microseconds, at full and high speed.
+ * @details Longest time from the first byte of a SETUP packet reaching the
+ *          buffer to the controller flagging the packet, with a margin.
+ *          The reference manual gives no bound, this one is empirical:
+ *          measured on a CH32V205 at 144 MHz with polls about 2 us apart,
+ *          at most 7.7 us at full speed and 5.8 us at high speed. At high
+ *          speed the time is spent inside the chip, it could grow at a
+ *          lower clock.
+ */
+#define USBHS_SETUP_SETTLE_FS_US            12U
+#define USBHS_SETUP_SETTLE_HS_US            12U
+
+/**
  * @brief   Interrupt sources always enabled while the driver is active.
  */
 #define USBHS_INT_DEFAULT                   (USBHS_INT_BUS_RST  |           \
@@ -243,6 +257,10 @@ static void usb_latch_speed(hal_usb_driver_c *usbp) {
  * @brief   Makes the next packet of an IN transfer available to the host.
  * @note    An halted endpoint answers STALL, the packet is exchanged after
  *          the halt condition has been cleared.
+ * @note    On endpoint zero a packet with data is followed by a busy wait
+ *          of @p USBHS_SETUP_SETTLE_FS_US or @p USBHS_SETUP_SETTLE_HS_US,
+ *          in whatever context the function runs, also with the system
+ *          locked.
  *
  * @param[in] usbp      pointer to the @p hal_usb_driver_c object
  * @param[in] ep        endpoint number
@@ -278,23 +296,28 @@ static void usb_prepare_in(hal_usb_driver_c *usbp, usbep_t ep) {
 
   if (ep == 0U) {
     /* The controller does not protect the shared buffer: a SETUP packet
-       can be received while the buffer is being written. What has been
-       written is recorded: when a SETUP packet is served the buffer is
-       compared with it, see usb_serve_ep0(). A packet already flagged at
-       the check below is not exposed to the host. A SETUP packet whose
-       data was in the buffer before or during the copy, flagged only after
-       the check, has been written over by the IN packet: that is the case
-       recognized by the comparison. One received after the copy lands over
-       the IN packet and is served intact. The record stays valid until the
-       IN packet is taken, so a SETUP packet that begins with the same eight
-       bytes as an armed IN packet is also taken as damaged: it is stalled
-       and the host's next attempt is served.*/
-    usbp->ep0_staged_valid = (bool)(n >= sizeof usbp->ep0_staged);
-    if (usbp->ep0_staged_valid) {
-      memcpy(usbp->ep0_staged, iesp->txbuf + iesp->txlast,
-             sizeof usbp->ep0_staged);
+       can be received while the buffer is being written, and be written
+       over in whole or in part by the IN packet. Nothing in the buffer
+       tells. The controller flags a SETUP packet some time after its bytes
+       reach the buffer, the check below is made that time after the copy:
+       a packet flagged then may have been written over, it is marked and
+       not exposed to the host, see usb_serve_ep0(). A packet not flagged
+       then is taken as having reached the buffer after the copy, intact,
+       which holds as long as the wait covers the time measured for the
+       flag, see USBHS_SETUP_SETTLE_FS_US. A packet flagged within the
+       wait may be intact too, it is stalled all the same: the host
+       abandoned a transfer to send it, and a host that does not try again
+       fails that request.*/
+    if (n > 0U) {
+      halSftDelayX(HAL_SFT_US2CNT(halSftGetCounterFrequencyX(),
+                                  usbp->high_speed ?
+                                  USBHS_SETUP_SETTLE_HS_US :
+                                  USBHS_SETUP_SETTLE_FS_US));
     }
     if (usb_setup_is_latched(u)) {
+      if (n > 0U) {
+        usbp->ep0_setup_suspect = true;
+      }
       return;
     }
   }
@@ -356,9 +379,6 @@ static void usb_serve_in(hal_usb_driver_c *usbp, usbep_t ep) {
   /* The event is acknowledged and the endpoint answers NAK until the next
      packet is ready.*/
   sidep->armed = false;
-  if (ep == 0U) {
-    usbp->ep0_staged_valid = false;
-  }
   u->UEP[ep].TX_CTRL = usb_idle_response(sidep);
 
   /* Events of transfers that are no more active are discarded.*/
@@ -523,8 +543,7 @@ static void usb_serve_ep0(hal_usb_driver_c *usbp) {
         usb_serve_in(usbp, 0U);
       }
       if (usbp->epd[0].in.armed) {
-        usbp->epd[0].in.armed  = false;
-        usbp->ep0_staged_valid = false;
+        usbp->epd[0].in.armed = false;
         u->UEP[0].TX_CTRL = usb_idle_response(&usbp->epd[0].in);
       }
     }
@@ -539,15 +558,11 @@ static void usb_serve_ep0(hal_usb_driver_c *usbp) {
     txctrl = u->UEP[0].TX_CTRL;
   }
 
-  /* SETUP packet. If the buffer still begins with the IN packet that was
-     last written in it then that packet has been written over the SETUP
-     one, see usb_prepare_in(): the request is unknown. A SETUP packet only
-     partly overwritten, or overwritten by a packet shorter than itself, is
-     not recognized: the controller gives no way to tell.*/
+  /* SETUP packet. One flagged at the check made after an IN packet was
+     written in the buffer may have been written over, see
+     usb_prepare_in(): the request is unknown.*/
   memcpy(usbp->setup_pkt, ep0_buffer, sizeof usbp->setup_pkt);
-  damaged = (bool)(usbp->ep0_staged_valid &&
-                   (memcmp(usbp->setup_pkt, usbp->ep0_staged,
-                           sizeof usbp->setup_pkt) == 0));
+  damaged = usbp->ep0_setup_suspect;
 
   /* The end of the last IN packet of a control transfer and the next SETUP
      packet are often pending together, the former is served first. A
@@ -563,7 +578,7 @@ static void usb_serve_ep0(hal_usb_driver_c *usbp) {
 
   /* Both directions restart from DATA1 and stop answering, this also
      acknowledges the events and removes a stall condition.*/
-  usbp->ep0_staged_valid    = false;
+  usbp->ep0_setup_suspect   = false;
   usbp->epd[0].in.next_pid  = 1U;
   usbp->epd[0].in.armed     = false;
   usbp->epd[0].in.halted    = damaged;
@@ -571,7 +586,7 @@ static void usb_serve_ep0(hal_usb_driver_c *usbp) {
   usbp->epd[0].out.armed    = false;
   usbp->epd[0].out.halted   = damaged;
   if (damaged) {
-    /* The request is unknown, it fails and the host tries again.*/
+    /* The request is unknown, it fails and the host may try again.*/
     u->UEP[0].TX_CTRL = (uint8_t)(USBHS_EP_TOG_DATA1 | USBHS_EP_RES_STALL);
     u->UEP[0].RX_CTRL = (uint8_t)(USBHS_EP_TOG_DATA1 | USBHS_EP_RES_STALL);
     return;
@@ -616,7 +631,6 @@ static void usb_withdraw_packets(hal_usb_driver_c *usbp) {
   /* Endpoint zero. A SETUP packet waiting to be served is left alone, it
      starts a new request.*/
   epdp = &usbp->epd[0];
-  usbp->ep0_staged_valid = false;
   if (epdp->in.armed) {
     epdp->in.armed = false;
     u->UEP[0].TX_CTRL = (uint8_t)(USBHS_EP_TOG(epdp->in.next_pid) |
@@ -675,9 +689,10 @@ static void usb_leave_bus(hal_usb_driver_c *usbp) {
   usbp->epd[0].out.armed = false;
   u->UEP[0].RX_CTRL = (uint8_t)(USBHS_EP_TOG(usbp->epd[0].out.next_pid) |
                                 usb_idle_response(&usbp->epd[0].out));
-  usbp->suspended  = false;
-  usbp->link_ready = false;
-  usbp->high_speed = false;
+  usbp->ep0_setup_suspect = false;
+  usbp->suspended         = false;
+  usbp->link_ready        = false;
+  usbp->high_speed        = false;
   u->INT_FG = (uint8_t)(USBHS_INT_BUS_RST | USBHS_INT_SUSPEND |
                         USBHS_INT_SOF_ACT | USBHS_INT_LINK_RDY);
 }
@@ -960,7 +975,7 @@ void usb_lld_init_endpoint(hal_usb_driver_c *usbp, usbep_t ep) {
   if (ep == 0U) {
     /* One buffer for both directions. Nothing is accepted except SETUP
        packets, which do not depend on the receiver response.*/
-    usbp->ep0_staged_valid = false;
+    usbp->ep0_setup_suspect = false;
     epdp->in.buf       = (uint8_t *)ep0_buffer;
     epdp->out.buf      = (uint8_t *)ep0_buffer;
     u->UEP0_DMA        = (uint32_t)ep0_buffer;
@@ -1176,6 +1191,8 @@ void usb_lld_start_out(hal_usb_driver_c *usbp, usbep_t ep) {
 
 /**
  * @brief   Starts a transmit operation on an IN endpoint.
+ * @note    On endpoint zero a packet with data is followed by a busy wait,
+ *          see @p USBHS_SETUP_SETTLE_FS_US.
  *
  * @param[in] usbp      pointer to the @p hal_usb_driver_c object
  * @param[in] ep        endpoint number
