@@ -280,10 +280,15 @@ static void usb_prepare_in(hal_usb_driver_c *usbp, usbep_t ep) {
     /* The controller does not protect the shared buffer: a SETUP packet
        can be received while the buffer is being written. What has been
        written is recorded: when a SETUP packet is served the buffer is
-       compared with it, see usb_serve_ep0(). A packet already flagged is
-       not exposed to the host. A SETUP packet received between the check
-       below and the write of TX_CTRL is exposed with the IN packet over it:
-       that is the case recognized by the comparison.*/
+       compared with it, see usb_serve_ep0(). A packet already flagged at
+       the check below is not exposed to the host. A SETUP packet whose
+       data was in the buffer before or during the copy, flagged only after
+       the check, has been written over by the IN packet: that is the case
+       recognized by the comparison. One received after the copy lands over
+       the IN packet and is served intact. The record stays valid until the
+       IN packet is taken, so a SETUP packet that begins with the same eight
+       bytes as an armed IN packet is also taken as damaged: it is stalled
+       and the host's next attempt is served.*/
     usbp->ep0_staged_valid = (bool)(n >= sizeof usbp->ep0_staged);
     if (usbp->ep0_staged_valid) {
       memcpy(usbp->ep0_staged, iesp->txbuf + iesp->txlast,
@@ -1544,8 +1549,10 @@ void usb_lld_serve_interrupt(hal_usb_driver_c *usbp) {
      on the CH32V205: entering suspend raises the flag once with MIS_ST
      already updated. Leaving it raises the flag while MIS_ST still reads
      suspended, the bit clears within 10 microseconds, and on a resume the
-     flag is then raised a second time. A bus reset that ends a suspend
-     clears the bit together with raising its own flag, the reset procedure
+     flag is then raised a second time. For the bus reset that follows an
+     attach the bit reads clear from the read that first shows the reset
+     flag, measured at both speeds; a reset of a configured device and one
+     that follows a resume have not been measured. The reset procedure
      clears the state of the driver.*/
   if ((flags & USBHS_INT_SUSPEND) != 0U) {
     u->INT_FG = (uint8_t)USBHS_INT_SUSPEND;
