@@ -78,6 +78,12 @@
 #endif
 
 /**
+ * @brief   Idle time of the bus after the suspend is found and before the
+ *          resume signalling.
+ */
+#define USB_WAKEUP_IDLE_TIME                TIME_MS2I(2)
+
+/**
  * @brief   Data lines, PC16 is D- and PC17 is D+.
  * @note    The pads are configured through @p CFGXR and @p BSXR, the
  *          registers of the pads 16 to 23 of the port.
@@ -879,12 +885,14 @@ void usb_lld_stop(hal_usb_driver_c *usbp) {
                              USBFS_BASE_CTRL_CLR_ALL);
 
     /* The pads are given back as GPIO in their reset state: floating
-       inputs, no pull-up, the transceiver I/O off and the transceiver
-       supplied directly by VDD, as the reference manual asks for GPIO use
-       (section 8.3.2.4). The clocks of AFIO and GPIOC stay enabled, they
-       are shared with the PAL driver.*/
+       inputs, the pull-up selectors at their reset value 01b (AFIO_CTLR
+       resets to 0x45), which a later GPIO pull-up relies on,
+       the transceiver I/O off and the transceiver supplied directly by
+       VDD, as the reference manual asks for GPIO use (section 8.3.2.4).
+       The clocks of AFIO and GPIOC stay enabled, they are shared with the
+       PAL driver.*/
     sts = chSysGetStatusAndLockX();
-    usb_set_pullups(0U, 0U);
+    usb_set_pullups(1U, 1U);
     usb_set_pads(USBFS_PAD_FLOATING, USBFS_PAD_FLOATING, false, false);
     AFIO->CTLR = (AFIO->CTLR & ~AFIO_CTLR_USB_IOEN) | AFIO_CTLR_USB_PHY_V33;
     chSysRestoreStatusX(sts);
@@ -1434,11 +1442,23 @@ void usb_lld_disconnect_bus(hal_usb_driver_c *usbp) {
  */
 void usb_lld_wakeup_host(hal_usb_driver_c *usbp) {
   wch_usbfs_t *u = usbp->usbfs;
+  sysinterval_t elapsed;
 
   chSysLock();
   if (!usbp->suspended || ((u->MIS_ST & USBFS_MIS_ST_SUSPEND) == 0U)) {
     chSysUnlock();
     return;
+  }
+
+  /* The bus must have been idle for 5ms before the resume signalling, the
+     suspend is found after 3ms of it: the rest is waited for.*/
+  elapsed = chVTTimeElapsedSinceX(usbp->suspend_time);
+  if (elapsed < USB_WAKEUP_IDLE_TIME) {
+    chThdSleepS(USB_WAKEUP_IDLE_TIME - elapsed + (sysinterval_t)1);
+    if (!usbp->suspended || ((u->MIS_ST & USBFS_MIS_ST_SUSPEND) == 0U)) {
+      chSysUnlock();
+      return;
+    }
   }
   usb_set_pads(USBFS_PAD_PULL, USBFS_PAD_PULL, true, false);
   usb_set_pullups(0U, USBFS_PUE_ATTACHED);
@@ -1545,6 +1565,8 @@ void usb_lld_serve_interrupt(hal_usb_driver_c *usbp) {
     if (suspended != usbp->suspended) {
       usbp->suspended = suspended;
       if (suspended) {
+        usbp->suspend_time = chVTGetSystemTimeX();
+
         /* The upper layer cancels the transfers, nothing must be left
            waiting in the controller on their behalf.*/
         usb_withdraw_packets(usbp);

@@ -239,6 +239,8 @@ typedef struct {
   /* The bus is in suspend state: MIS_ST as read at the last suspend        \
      interrupt, cleared by a bus reset and when the device is detached.*/   \
   bool                          suspended;                                  \
+  /* System time of the last suspend found by the interrupt handler.*/      \
+  systime_t                     suspend_time;                               \
   /* The transaction flagged in INT_ST is being served by the interrupt     \
      handler, it is not a new one.*/                                        \
   bool                          serving;                                    \
