@@ -558,16 +558,26 @@ static void usb_serve_out(hal_usb_driver_c *usbp, usbep_t ep, uint8_t st) {
 
   /* An OUT packet nobody is waiting for on endpoint zero while an IN
      packet is waiting to be sent: the host has moved to the status stage
-     of a control read without taking, or without acknowledging, the rest
-     of the data. The IN packet is withdrawn: the data stage is over and the
-     buffer it is in has been written by the OUT packet. The request ends,
-     as far as the upper layer is concerned, with the next SETUP packet.*/
+     of a control read. If the waiting packet is the last one of the data
+     stage the host has received it and its handshake got lost: the data
+     stage is completed now, the upper layer then waits for the status
+     stage, which is this packet. Otherwise the host has not taken the rest
+     of the data and the IN packet is withdrawn: the data stage is over and
+     the buffer it is in has been written by the OUT packet. The request
+     then ends, as far as the upper layer is concerned, with the next SETUP
+     packet.*/
   if ((ep == 0U) && ((usbp->receiving & 1U) == 0U) &&
       usbp->epd[0].in.armed) {
-    usbp->epd[0].in.armed  = false;
-    usbp->ep0_staged_valid = false;
-    usb_write_tx(u, 0U, USBFS_EP_T_TOG_PID(usbp->epd[0].in.next_pid) |
-                        usb_idle_tx(&usbp->epd[0].in));
+    if ((usbp->epc[0] != NULL) && ((usbp->transmitting & 1U) != 0U) &&
+        (usbp->epc[0]->in_state->txlast >= usbp->epc[0]->in_state->txsize)) {
+      usb_serve_in(usbp, 0U);
+    }
+    if (usbp->epd[0].in.armed) {
+      usbp->epd[0].in.armed  = false;
+      usbp->ep0_staged_valid = false;
+      usb_write_tx(u, 0U, USBFS_EP_T_TOG_PID(usbp->epd[0].in.next_pid) |
+                          usb_idle_tx(&usbp->epd[0].in));
+    }
   }
 
   /* Events of transfers that are no more active are discarded. A packet
