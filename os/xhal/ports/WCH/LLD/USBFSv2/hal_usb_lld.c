@@ -84,6 +84,21 @@
 #define USB_WAKEUP_IDLE_TIME                TIME_MS2I(2)
 
 /**
+ * @brief   Time @p SIE_FREE must read set without a break to be believed.
+ * @details Longer than the 16 bit times, 1.33us at full speed, of the
+ *          longest gap between two packets of a transaction.
+ */
+#define USB_SIE_FREE_TIME                   US2RTC(CH32_HCLK, 2U)
+
+/**
+ * @brief   Longest wait for the SIE to be idle.
+ * @details Two transactions of 64 bytes, a transaction measured holds the
+ *          SIE for up to 54us: a wait that runs out finds the SIE busy with
+ *          a transaction started after the caller's change.
+ */
+#define USB_SIE_WAIT_TIME                   US2RTC(CH32_HCLK, 100U)
+
+/**
  * @brief   Data lines, PC16 is D- and PC17 is D+.
  * @note    The pads are configured through @p CFGXR and @p BSXR, the
  *          registers of the pads 16 to 23 of the port.
@@ -300,6 +315,43 @@ static inline bool usb_setup_is_pending(hal_usb_driver_c *usbp) {
                 ((u->INT_FG & USBFS_INT_TRANSFER) != 0U) &&
                 ((u->INT_ST & USBFS_INT_ST_TOKEN_MASK) ==
                  USBFS_INT_ST_TOKEN_SETUP));
+}
+
+/**
+ * @brief   Waits until the SIE has finished the transaction in progress.
+ * @details A transaction the SIE admitted before a change of the endpoint
+ *          responses or modes is completed with the old settings and
+ *          latches @p UIF_TRANSFER only at its end: once @p SIE_FREE has
+ *          read set for @p USB_SIE_FREE_TIME its flag can be checked. On
+ *          the CH32X035 the flag was measured set at the latest when
+ *          @p SIE_FREE comes back.
+ * @note    Busy wait of up to @p USB_SIE_WAIT_TIME, called with the kernel
+ *          locked or from the interrupt handler.
+ *
+ * @param[in] u         pointer to the USBFS registers block
+ */
+static void usb_wait_sie_free(wch_usbfs_t *u) {
+  rtcnt_t start, now, free_start;
+  bool idle_seen;
+
+  start = chSysGetRealtimeCounterX();
+  free_start = start;
+  idle_seen = false;
+  do {
+    bool idle = (bool)((u->MIS_ST & USBFS_MIS_ST_SIE_FREE) != 0U);
+
+    now = chSysGetRealtimeCounterX();
+    if (!idle) {
+      idle_seen = false;
+    }
+    else if (!idle_seen) {
+      idle_seen = true;
+      free_start = now;
+    }
+    else if ((rtcnt_t)(now - free_start) >= USB_SIE_FREE_TIME) {
+      return;
+    }
+  } while ((rtcnt_t)(now - start) < USB_SIE_WAIT_TIME);
 }
 
 /**
@@ -693,7 +745,8 @@ static void usb_withdraw_packets(hal_usb_driver_c *usbp) {
 /**
  * @brief   Takes the device off the bus.
  * @details The D+ pull-up is removed and the device is disabled, the
- *          packets waiting on the endpoints are withdrawn.
+ *          packets waiting on the endpoints are withdrawn and a transaction
+ *          completed and not served yet is discarded.
  *
  * @param[in] usbp      pointer to the @p hal_usb_driver_c object
  */
@@ -707,7 +760,14 @@ static void usb_leave_bus(hal_usb_driver_c *usbp) {
   usb_write_rx(u, 0U, USBFS_EP_R_TOG_PID(usbp->epd[0].out.next_pid) |
                       usb_idle_rx(&usbp->epd[0].out));
   usbp->suspended = false;
-  u->INT_FG = (uint8_t)USBFS_INT_SUSPEND;
+
+  /* A transaction completed before the detach and not served yet belongs
+     to the session that is gone, it is discarded with the suspend event.
+     The one being served by the interrupt handler is its own business.*/
+  usb_wait_sie_free(u);
+  u->INT_FG = (uint8_t)(usbp->serving ? USBFS_INT_SUSPEND :
+                                        (USBFS_INT_SUSPEND |
+                                         USBFS_INT_TRANSFER));
 }
 
 #if (CH32_USB_USBFS_SOF_NOTIFY == TRUE) || defined(__DOXYGEN__)
@@ -1117,19 +1177,6 @@ void usb_lld_disable_endpoints(hal_usb_driver_c *usbp) {
   /* Reset the buffers allocator.*/
   usbp->noffset = 0U;
 
-  /* A transaction of an endpoint being disabled, latched and not served
-     yet, belongs to a transfer that is gone: it is discarded before the
-     endpoint can be configured again, the interrupt would otherwise
-     account it to the new transfer. Endpoint zero events are kept.*/
-  if (!usbp->serving && ((u->INT_FG & USBFS_INT_TRANSFER) != 0U)) {
-    uint8_t st = u->INT_ST;
-
-    if (((st & USBFS_INT_ST_TOKEN_MASK) != USBFS_INT_ST_TOKEN_SETUP) &&
-        ((st & USBFS_INT_ST_ENDP_MASK) != 0U)) {
-      u->INT_FG = (uint8_t)USBFS_INT_TRANSFER;
-    }
-  }
-
   /* Only endpoint zero stays enabled, it has no enable bits.*/
   u->UEP4_1_MOD = 0U;
   u->UEP2_3_MOD = 0U;
@@ -1143,6 +1190,22 @@ void usb_lld_disable_endpoints(hal_usb_driver_c *usbp) {
     usb_ep_regs(u, ep)->TX_LEN = 0U;
     usb_ep_regs(u, ep)->CTRL   = (uint16_t)(USBFS_EP_T_RES_NAK |
                                             USBFS_EP_R_RES_NAK);
+  }
+
+  /* A transaction of an endpoint being disabled, latched and not served
+     yet, belongs to a transfer that is gone: it is discarded before the
+     endpoint can be configured again, the interrupt would otherwise
+     account it to the new transfer. One the SIE admitted before the
+     endpoints were disabled completes first. Endpoint zero events are
+     kept.*/
+  usb_wait_sie_free(u);
+  if (!usbp->serving && ((u->INT_FG & USBFS_INT_TRANSFER) != 0U)) {
+    uint8_t st = u->INT_ST;
+
+    if (((st & USBFS_INT_ST_TOKEN_MASK) != USBFS_INT_ST_TOKEN_SETUP) &&
+        ((st & USBFS_INT_ST_ENDP_MASK) != 0U)) {
+      u->INT_FG = (uint8_t)USBFS_INT_TRANSFER;
+    }
   }
 }
 
@@ -1316,12 +1379,15 @@ void usb_lld_clear_out(hal_usb_driver_c *usbp, usbep_t ep) {
     return;
   }
 
+  /* Answered NAK first: a packet the SIE admitted before is completed and
+     flagged before the check.*/
   sidep->halted = false;
+  usb_write_rx(u, ep, USBFS_EP_R_RES_NAK);
+  usb_wait_sie_free(u);
   if (usb_is_pending(usbp, USBFS_INT_ST_TOKEN_OUT | ep)) {
     /* A packet of the old sequence is waiting to be served: the new
        sequence starts after it, whatever its service does.*/
     sidep->restart = true;
-    usb_write_rx(u, ep, USBFS_EP_R_RES_NAK);
   }
   else {
     sidep->next_pid = 0U;
@@ -1350,7 +1416,11 @@ void usb_lld_clear_in(hal_usb_driver_c *usbp, usbep_t ep) {
     return;
   }
 
+  /* Answered NAK first: a packet the SIE was sending is completed and
+     flagged before the check.*/
   sidep->halted = false;
+  usb_write_tx(u, ep, USBFS_EP_T_RES_NAK);
+  usb_wait_sie_free(u);
   if (sidep->armed && !usb_is_pending(usbp, USBFS_INT_ST_TOKEN_IN | ep)) {
     /* The waiting packet is sent as DATA0.*/
     sidep->next_pid = 1U;
@@ -1586,10 +1656,11 @@ void usb_lld_serve_interrupt(hal_usb_driver_c *usbp) {
 
 #if CH32_USB_USBFS_SOF_NOTIFY == TRUE
   /* Start of frame notification made due by the timer, sent only while the
-     device is configured and the bus is not suspended.*/
+     device is configured, attached and the bus is not suspended.*/
   if (usbp->sof_due) {
     usbp->sof_due = false;
-    if ((usbp->state == USB_ACTIVE) && !usbp->suspended) {
+    if ((usbp->state == USB_ACTIVE) && !usbp->suspended &&
+        ((u->BASE_CTRL & USBFS_BASE_CTRL_DEV_PU_EN) != 0U)) {
       _usb_isr_invoke_sof_cb(usbp);
     }
   }
