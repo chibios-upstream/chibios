@@ -64,6 +64,22 @@ CHIPS = {
             ("flash", "v205", "CTLR", "BER32"): [
                 {"name": "BER64", "description": "Block erase (64 KB).", "bit_offset": 23, "bit_size": 1},
             ],
+            # RM section 27.3.7, FLASH_OBR: bit 0 is reserved, FIX_11 is [11:10],
+            # DATA0 [19:12] and DATA1 [27:20]. The data has the STM32F1 layout,
+            # as the vendor header. Read on a CH32V205: OBR 0x00000CFD with the
+            # option bytes Data0 and Data1 both 0x00, which only the RM layout
+            # gives; bit 0 reads 1 with every option byte matching its
+            # complement, so it is not an error flag.
+            ("flash", "v205", "OBR", "OBERR"): None,
+            ("flash", "v205", "OBR", "FIX_11"): [
+                {"name": "FIX_11", "description": "Fixed at 11.", "bit_offset": 10, "bit_size": 2},
+            ],
+            ("flash", "v205", "OBR", "DATA0"): [
+                {"name": "DATA0", "description": "Data byte 0.", "bit_offset": 12, "bit_size": 8},
+            ],
+            ("flash", "v205", "OBR", "DATA1"): [
+                {"name": "DATA1", "description": "Data byte 1.", "bit_offset": 20, "bit_size": 8},
+            ],
         },
         # (kind, version, block, register) -> attributes to be replaced.
         "reg_fixups": {
@@ -121,8 +137,13 @@ EXTRA_FIELDS = prof["extra_fields"]
 try:
     REVISION = subprocess.run(["git", "-C", root, "rev-parse", "--short=7", "HEAD"],
                               capture_output=True, text=True, check=True).stdout.strip()
+    dirty = subprocess.run(["git", "-C", root, "status", "--porcelain", "--", "data"],
+                           capture_output=True, text=True, check=True).stdout
 except (OSError, subprocess.CalledProcessError):
     raise SystemExit("%s is not a git checkout of ch32-data" % root)
+if dirty:
+    raise SystemExit("%s has local changes under data/: the header would not match "
+                     "the revision written in it" % root)
 
 
 def load(path):
