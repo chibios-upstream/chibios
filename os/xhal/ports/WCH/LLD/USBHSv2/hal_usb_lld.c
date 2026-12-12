@@ -261,6 +261,8 @@ static void usb_latch_speed(hal_usb_driver_c *usbp) {
  *          of @p USBHS_SETUP_SETTLE_FS_US or @p USBHS_SETUP_SETTLE_HS_US,
  *          in whatever context the function runs, also with the system
  *          locked.
+ * @note    On endpoint zero the packet is withdrawn again if a SETUP
+ *          packet is flagged right after it was made available.
  *
  * @param[in] usbp      pointer to the @p hal_usb_driver_c object
  * @param[in] ep        endpoint number
@@ -332,6 +334,26 @@ static void usb_prepare_in(hal_usb_driver_c *usbp, usbep_t ep) {
   u->UEP[ep].TX_CTRL = (uint8_t)(USBHS_EP_KEEP_FLAGS | USBHS_EP_TOG(pid) |
                                  (sidep->halted ? USBHS_EP_RES_STALL :
                                                   USBHS_EP_RES_ACK));
+
+  /* A SETUP packet flagged after the check above. The controller makes
+     the endpoint answer NAK when it raises the flag (measured on the
+     CH32V205: in the same poll, 2 to 8 us after the bytes), and the write
+     above may have made it answer again with a packet of the request the
+     SETUP packet supersedes. The packet is withdrawn, the SETUP packet is
+     served next. A SETUP packet flagged after this read meets the NAK of
+     the controller. A transaction the controller started before the
+     withdrawal cannot be recalled: a packet the host took is completed,
+     as the last packet of a transfer, before the SETUP packet is served.
+     The fence keeps the read after the write above, no manual of the
+     QingKe V3B core orders device accesses.*/
+  if (ep == 0U) {
+    __asm__ volatile ("fence o, i" : : : "memory");
+    if (usb_setup_is_latched(u)) {
+      sidep->armed = false;
+      u->UEP[0].TX_CTRL = (uint8_t)(USBHS_EP_KEEP_FLAGS | USBHS_EP_TOG(pid) |
+                                    USBHS_EP_RES_NAK);
+    }
+  }
 }
 
 /**
