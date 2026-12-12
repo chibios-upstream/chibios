@@ -89,6 +89,13 @@ static bool usbhs_pll_foreign;
 #define CH32_ENTRY_TIME(us)                                                 \
   ((us) * ((CH32_SYSCLK_MAX + CH32_HCLK - 1U) / CH32_HCLK))
 
+/* The longest wait, counted at the final HCLK, must stay within the half
+   range of the timeout counter.*/
+#if ((CH32_HCLK + 999999U) / 1000000U) *                                    \
+    CH32_ENTRY_TIME(CH32_CFG_OSCILLATORS_STARTUP_TIME) > 0x7FFFFFFFU
+#error "CH32_CFG_OSCILLATORS_STARTUP_TIME too large for this HCLK"
+#endif
+
 #if (CH32_NO_INIT == FALSE) || defined(__DOXYGEN__)
 /**
  * @brief   Configures the clock tree as specified in @p xmcuconf.h.
