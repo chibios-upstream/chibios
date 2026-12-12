@@ -39,6 +39,16 @@
  */
 #define ST_SR_CNTIF                         1U
 
+#if (RISCV_QINGKE_STK_64BIT == 1) || defined(__DOXYGEN__)
+/**
+ * @brief   Lag of an interrupt after the armed deadline, in cycles, beyond
+ *          which the ticks are no longer caught up.
+ * @details Well inside the 2^31 cycles the 32 bits deadline arithmetic can
+ *          tell apart.
+ */
+#define ST_RESYNC_LAG                       (1U << 30)
+#endif
+
 /*===========================================================================*/
 /* Driver exported variables.                                                */
 /*===========================================================================*/
@@ -158,6 +168,31 @@ void st_lld_serve_interrupt(void) {
      deadline skipped here requests an interrupt which finds nothing to
      do.*/
   ticks = 0U;
+#if RISCV_QINGKE_STK_64BIT == 1
+  {
+    uint32_t hi, lo;
+    uint64_t lag;
+
+    /* An interrupt late by 2^31 cycles or more, after a debug halt with
+       the counter running for example, finds a 32 bits deadline that looks
+       ahead of the counter, and the 64 bits compare left behind it would
+       not match again: the lag is measured on 64 bits against the armed
+       compare and, beyond the bound, one tick is served and the grid
+       restarts one period after the counter. The missed ticks are lost.*/
+    do {
+      hi = QINGKE_STK(QINGKE_STK_CNTH);
+      lo = QINGKE_STK(QINGKE_STK_CNT);
+    } while (hi != QINGKE_STK(QINGKE_STK_CNTH));
+    lag = (((uint64_t)hi << 32) | lo) -
+          (((uint64_t)QINGKE_STK(QINGKE_STK_CMPH) << 32) |
+           QINGKE_STK(QINGKE_STK_CMP));
+    if ((lag >= (uint64_t)ST_RESYNC_LAG) && (lag < ((uint64_t)1U << 63))) {
+      st_deadline = lo + ST_PERIOD;
+      qingke_stk_set_compare(st_deadline);
+      ticks = 1U;
+    }
+  }
+#endif
   while ((int32_t)(st_deadline - QINGKE_STK(QINGKE_STK_CNT)) <=
          (int32_t)QINGKE_ST_COMPARE_MARGIN) {
     st_deadline += ST_PERIOD;
