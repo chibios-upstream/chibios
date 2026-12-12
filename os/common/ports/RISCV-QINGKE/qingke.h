@@ -311,8 +311,10 @@ static inline void qingke_irq_force_clear(uint32_t irq) {
  *          this function, it is the only writer of the compare.
  * @note    With a 64 bits SysTick the high word of the counter must not be
  *          0xFFFFFFFF: the first write would make the old low word of the
- *          compare matchable. The port starts the counter from zero, at
- *          HCLK that value is reached after thousands of years.
+ *          compare matchable. The port starts the counter from zero or
+ *          adopts one already running, at HCLK the value is reached after
+ *          thousands of years: only a deliberate write of the high word
+ *          brings it.
  *
  * @param[in] deadline  counter low word value to be matched
  */
