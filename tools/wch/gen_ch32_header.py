@@ -83,7 +83,7 @@ CHIPS = {
         },
         # (kind, version, block, register) -> attributes to be replaced.
         "reg_fixups": {
-            # RM section 12.4.7 and the vendor header: a 16 bits register like the
+            # RM section 14.4.7 and the vendor header: a 16 bits register like the
             # output mode view at the same address, the size is missing in the data.
             ("timer", "v3b", "ADTM", "CHCTLR1_Input"): {"bit_size": 16},
         },
