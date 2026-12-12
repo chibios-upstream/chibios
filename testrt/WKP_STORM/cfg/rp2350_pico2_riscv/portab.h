@@ -36,7 +36,7 @@
 #define PORTAB_SIO1                 SIOD0
 
 /* The test uses a spare IRQ that no peripheral drives. Every Xh3irq level
-   is a kernel level, the most urgent one is zero.*/
+   is a kernel level, ChibiOS's logical priority 0 is the most urgent.*/
 #define PORTAB_TEST_IRQ_HANDLER     RP_SPARE_IRQ_0_HANDLER
 #define PORTAB_TEST_IRQ_NUMBER      RP_SPARE_IRQ_0_NUMBER
 #define PORTAB_TEST_IRQ_PRIORITY    0U
