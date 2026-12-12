@@ -319,14 +319,20 @@ static uint64_t next_day_match_ms(const RTCDateTime *wanted_time,
   RTCDateTime candidate;
   uint64_t candidate_ms;
   uint32_t year, month, step, months;
+  int civil_year;
+  unsigned civil_month, civil_day;
 
   if (wanted_time->day < 1U) {
     return 0;
   }
 
-  ms64_to_rtcdt(scan_start_ms, &candidate);
-  year  = candidate.year;
-  month = candidate.month;
+  /* The year is taken from the calendar: the year field of RTCDateTime
+     has 8 bits and wraps after 2235.*/
+  civil_from_days((int64_t)(scan_start_ms / MS_PER_DAY) +
+                  RTC_BASE_YEAR_EPOCH_DAYS,
+                  &civil_year, &civil_month, &civil_day);
+  year  = (uint32_t)(civil_year - RTC_BASE_YEAR);
+  month = civil_month;
   step  = 1U;
   if (RTC_ALARM_TEST_MATCH(mask, RTC_DT_ALARM_MONTH)) {
     /* A day that the month never has, such as 30 February, would
@@ -394,6 +400,12 @@ static uint64_t next_match_ms(const RTCDateTime *wanted_time,
   uint32_t second_of_day, current_second_of_day, day_offset;
   uint64_t day_start_ms, scan_start_ms, year_start_ms, candidate_day_start_ms;
   RTCDateTime year_start;
+
+  /* Day of the week 0 is out of the range 1..7, it never matches.*/
+  if (RTC_ALARM_TEST_MATCH(mask, RTC_DT_ALARM_DOTW) &&
+      (wanted_time->dayofweek == 0U)) {
+    return 0;
+  }
 
   day_start_ms = (from_ms / MS_PER_DAY) * MS_PER_DAY;
   current_second_of_day = (uint32_t)((from_ms - day_start_ms) / 1000U);
