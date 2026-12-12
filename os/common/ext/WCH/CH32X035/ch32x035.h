@@ -299,11 +299,14 @@ typedef struct {
   __IO uint32_t  RSQR2;  /* 0x30 regular sequence register 2. */
   __IO uint32_t  RSQR3;  /* 0x34 regular sequence register 3. */
   __IO uint32_t  ISQR;  /* 0x38 injected sequence register. */
-  __I  uint32_t  IDATAR[4];  /* 0x3C injected data register x */
+  __IO uint32_t  IDATAR[4];  /* 0x3C injected data register x */
   /* TKEY_CHGOFFSET overlaps the previous register (offset 0x3C). */
   __IO uint32_t  RDATAR;  /* 0x4C regular data register */
   /* TKEY_ACT_DCG overlaps the previous register (offset 0x4C). */
   __IO uint32_t  CTLR3;  /* 0x50 ADC control register 3. */
+  __IO uint32_t  WDTR1;  /* 0x54 watchdog 1 threshold register. */
+  __IO uint32_t  WDTR2;  /* 0x58 watchdog 2 threshold register. */
+  __IO uint32_t  WDTR3;  /* 0x5C watchdog 3 threshold register. */
 } ADC_TypeDef;
 
 /**
@@ -673,6 +676,30 @@ typedef struct {
 #define ADC_CTLR3_CLK_DIV_Pos                   0U
 #define ADC_CTLR3_CLK_DIV_Msk                   (0xFU << ADC_CTLR3_CLK_DIV_Pos)
 #define ADC_CTLR3_CLK_DIV                       ADC_CTLR3_CLK_DIV_Msk
+
+/* ADC_WDTR1 */
+#define ADC_WDTR1_LTR1_Pos                      0U
+#define ADC_WDTR1_LTR1_Msk                      (0xFFFU << ADC_WDTR1_LTR1_Pos)
+#define ADC_WDTR1_LTR1                          ADC_WDTR1_LTR1_Msk
+#define ADC_WDTR1_HTR1_Pos                      16U
+#define ADC_WDTR1_HTR1_Msk                      (0xFFFU << ADC_WDTR1_HTR1_Pos)
+#define ADC_WDTR1_HTR1                          ADC_WDTR1_HTR1_Msk
+
+/* ADC_WDTR2 */
+#define ADC_WDTR2_LTR2_Pos                      0U
+#define ADC_WDTR2_LTR2_Msk                      (0xFFFU << ADC_WDTR2_LTR2_Pos)
+#define ADC_WDTR2_LTR2                          ADC_WDTR2_LTR2_Msk
+#define ADC_WDTR2_HTR2_Pos                      16U
+#define ADC_WDTR2_HTR2_Msk                      (0xFFFU << ADC_WDTR2_HTR2_Pos)
+#define ADC_WDTR2_HTR2                          ADC_WDTR2_HTR2_Msk
+
+/* ADC_WDTR3 */
+#define ADC_WDTR3_LTR3_Pos                      0U
+#define ADC_WDTR3_LTR3_Msk                      (0xFFFU << ADC_WDTR3_LTR3_Pos)
+#define ADC_WDTR3_LTR3                          ADC_WDTR3_LTR3_Msk
+#define ADC_WDTR3_HTR3_Pos                      16U
+#define ADC_WDTR3_HTR3_Msk                      (0xFFFU << ADC_WDTR3_HTR3_Pos)
+#define ADC_WDTR3_HTR3                          ADC_WDTR3_HTR3_Msk
 
 /*===========================================================================*/
 /* AFIO (x0) fields.                                                         */
