@@ -390,10 +390,15 @@ static void usb_prepare_in(hal_usb_driver_c *usbp, usbep_t ep) {
        interrupt handler: a SETUP packet can be received while the buffer
        is being written. What has been written is recorded: when a SETUP
        packet is served the buffer is compared with it, see
-       usb_serve_setup(). A packet already flagged is not exposed to the
-       host. A SETUP packet received between the check below and the write
-       of the control register is exposed with the IN packet over it: that
-       is the case recognized by the comparison.*/
+       usb_serve_setup(). A packet already flagged at the check below is
+       not exposed to the host. A SETUP packet whose data was in the buffer
+       before or during the copy, flagged only after the check, has been
+       written over by the IN packet: that is the case recognized by the
+       comparison. One received after the copy lands over the IN packet and
+       is served intact. The record stays valid until the IN packet is
+       taken, so a SETUP packet that begins with the same eight bytes as an
+       armed IN packet is also taken as damaged: it is stalled and the
+       host's next attempt is served.*/
     usbp->ep0_staged_valid = (bool)(n >= sizeof usbp->ep0_staged);
     if (usbp->ep0_staged_valid) {
       memcpy(usbp->ep0_staged, iesp->txbuf + iesp->txlast,
