@@ -200,7 +200,8 @@
    tested by C and by assembly modules, which take their definitions from
    UDEFS and from UADEFS: built for different modes they would still link,
    into an image that cannot work. With the name depending on the mode that
-   link fails with an undefined reference to the thread start code.*/
+   link fails with an undefined reference to the thread start code, which
+   port_init() refers to as well, for an image that creates no thread.*/
 #if RISCV_QINGKE_SIMPLIFIED_PRIORITY == TRUE
 #define __port_thread_start             __port_thread_start_compact
 #else
