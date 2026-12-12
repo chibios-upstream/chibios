@@ -2099,9 +2099,6 @@ typedef struct {
 #define FLASH_ADDR_FAR                          FLASH_ADDR_FAR_Msk
 
 /* FLASH_OBR */
-#define FLASH_OBR_OBERR_Pos                     0U
-#define FLASH_OBR_OBERR_Msk                     (0x1U << FLASH_OBR_OBERR_Pos)
-#define FLASH_OBR_OBERR                         FLASH_OBR_OBERR_Msk
 #define FLASH_OBR_RDPRT_Pos                     1U
 #define FLASH_OBR_RDPRT_Msk                     (0x1U << FLASH_OBR_RDPRT_Pos)
 #define FLASH_OBR_RDPRT                         FLASH_OBR_RDPRT_Msk
@@ -2117,13 +2114,13 @@ typedef struct {
 #define FLASH_OBR_CFGCANM_Pos                   7U
 #define FLASH_OBR_CFGCANM_Msk                   (0x1U << FLASH_OBR_CFGCANM_Pos)
 #define FLASH_OBR_CFGCANM                       FLASH_OBR_CFGCANM_Msk
-#define FLASH_OBR_FIX_11_Pos                    8U
+#define FLASH_OBR_FIX_11_Pos                    10U
 #define FLASH_OBR_FIX_11_Msk                    (0x3U << FLASH_OBR_FIX_11_Pos)
 #define FLASH_OBR_FIX_11                        FLASH_OBR_FIX_11_Msk
-#define FLASH_OBR_DATA0_Pos                     10U
+#define FLASH_OBR_DATA0_Pos                     12U
 #define FLASH_OBR_DATA0_Msk                     (0xFFU << FLASH_OBR_DATA0_Pos)
 #define FLASH_OBR_DATA0                         FLASH_OBR_DATA0_Msk
-#define FLASH_OBR_DATA1_Pos                     18U
+#define FLASH_OBR_DATA1_Pos                     20U
 #define FLASH_OBR_DATA1_Msk                     (0xFFU << FLASH_OBR_DATA1_Pos)
 #define FLASH_OBR_DATA1                         FLASH_OBR_DATA1_Msk
 
