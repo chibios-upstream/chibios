@@ -45,6 +45,8 @@
 #define CH32_PPRE1                          CH32_PPRE1_DIV2
 #define CH32_PPRE2                          CH32_PPRE2_DIV2
 #define CH32_FLASH_PREFETCH                 TRUE
+#define CH32_PCLK_MAX                       144000000U
+#define CH32_CFG_OSCILLATORS_STARTUP_TIME   20000U
 
 /*
  * USBHS PLL settings.
@@ -91,5 +93,10 @@
 #define CH32_USB_USBHS_HIGH_SPEED           FALSE
 #endif
 #define CH32_USB_USBHS_BUFFERS_SIZE         1536U
+/* A build may leave the SOF interrupt off.*/
+#if !defined(CH32_USB_USBHS_SOF_INTERRUPT)
+#define CH32_USB_USBHS_SOF_INTERRUPT        TRUE
+#endif
+#define CH32_USB_USBHS_NAK_STATISTICS       FALSE
 
 #endif /* XMCUCONF_H */
