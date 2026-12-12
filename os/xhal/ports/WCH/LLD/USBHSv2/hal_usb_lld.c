@@ -650,8 +650,9 @@ static void usb_withdraw_packets(hal_usb_driver_c *usbp) {
  * @details The link layer is held in reset and the device is disabled,
  *          the packets waiting on the endpoints are withdrawn. A SETUP
  *          packet not yet served is from the connection that has just
- *          ended, it is discarded with its completion flag. The link is not
- *          ready any more and its speed is unknown.
+ *          ended, it is discarded with its completion flag, and so is a bus
+ *          reset not yet served. The link is not ready any more and its
+ *          speed is unknown.
  *
  * @param[in] usbp      pointer to the @p hal_usb_driver_c object
  */
@@ -666,7 +667,8 @@ static void usb_leave_bus(hal_usb_driver_c *usbp) {
   usbp->suspended  = false;
   usbp->link_ready = false;
   usbp->high_speed = false;
-  u->INT_FG = (uint8_t)(USBHS_INT_SUSPEND | USBHS_INT_LINK_RDY);
+  u->INT_FG = (uint8_t)(USBHS_INT_BUS_RST | USBHS_INT_SUSPEND |
+                        USBHS_INT_SOF_ACT | USBHS_INT_LINK_RDY);
 }
 
 /*===========================================================================*/

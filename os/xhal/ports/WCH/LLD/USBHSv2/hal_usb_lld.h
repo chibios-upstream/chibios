@@ -194,9 +194,11 @@
 #error "the USBHS PLL reference must be 5, 8, 20 or 24MHz, see CH32_USBHSPLLDIV_VALUE"
 #endif
 
-#if (CH32_USB_USBHS_HIGH_SPEED == TRUE) &&                                  \
-    (CH32_USBHSPLLSRC != CH32_USBHSPLLSRC_HSE)
-#error "high speed operation requires the USBHS PLL to be clocked by the HSE"
+/* The HSI can be 0.7% off from 0 to 70 degrees, 1% over the whole range,
+   USB allows 0.25% at full speed and 0.05% at high speed, and nothing trims
+   it from the SOF packets.*/
+#if CH32_USBHSPLLSRC != CH32_USBHSPLLSRC_HSE
+#error "USBHS requires its PLL to be clocked by the HSE"
 #endif
 
 #if (CH32_USBHSPLLSRC == CH32_USBHSPLLSRC_HSE) &&                           \
