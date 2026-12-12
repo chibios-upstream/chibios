@@ -55,6 +55,8 @@
 #define CH32_PPRE1                          ${doc.CH32_PPRE1!"CH32_PPRE1_DIV2"}
 #define CH32_PPRE2                          ${doc.CH32_PPRE2!"CH32_PPRE2_DIV2"}
 #define CH32_FLASH_PREFETCH                 ${doc.CH32_FLASH_PREFETCH!"TRUE"}
+#define CH32_PCLK_MAX                       ${doc.CH32_PCLK_MAX!"144000000U"}
+#define CH32_CFG_OSCILLATORS_STARTUP_TIME   ${doc.CH32_CFG_OSCILLATORS_STARTUP_TIME!"20000U"}
 
 /*
  * IRQ system settings.
