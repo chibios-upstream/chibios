@@ -188,16 +188,17 @@
 #define PORT_SYSTEM_HALT_HOOK() __port_smp_notify_panic()
 
 /**
- * @brief   Publishes flash-lockout readiness after the first IRQ unmask.
- */
-#define PORT_UNLOCK_HOOK() __port_smp_startup_complete()
-
-/**
  * @brief   SMP-related port initialization.
  * @note    The port checks on presence of this macro so this
  *          must be a macro.
  * @post    The global kernel lock is acquired and is released by the final
  *          @p chSysUnlock() in the instance startup path.
+ * @post    The FIFO interrupt of this core is pending. Its first service,
+ *          at that unlock, publishes the flash-lockout readiness of the
+ *          core, so it must stay enabled and pending until then.
+ * @note    Instance initialization code on a secondary core runs with the
+ *          kernel lock held and must not wait for thread progress on
+ *          another core: an interrupt on that core can need the lock.
  *
  * @param[in, out] oip  pointer to the @p os_instance_t structure
  */
@@ -215,7 +216,6 @@ extern uint32_t __port_panic_pending[PORT_CORES_NUMBER];
 extern "C" {
 #endif
   void __port_smp_init(os_instance_t *oip);
-  void __port_smp_startup_complete(void);
   void __port_smp_notify_panic(void);
   void __port_smp_halt_from_ram(void);
   void __port_spinlock_take(void);

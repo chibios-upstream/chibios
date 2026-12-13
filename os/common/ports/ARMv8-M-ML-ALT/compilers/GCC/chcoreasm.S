@@ -108,10 +108,20 @@
 #endif
                 .endm
 
-                /* Load integer context through R0.*/
+                /* Load integer context through R0.
+                   On exit R3=BASEPRI of the new thread, it is written by
+                   PORT_LOAD_BASEPRI after the other context loads, R3
+                   must survive until then.*/
                 .macro  PORT_LOAD_INTEGER_CONTEXT
                 ldmia   r0!, {r2-r11,lr}
                 msr     PSP, r2
+                .endm
+
+                /* Load BASEPRI from R3.
+                   This must be the last step of a context load, it can
+                   re-enable interrupts and those must find PSP, PSPLIM
+                   and CONTROL all belonging to the new thread.*/
+                .macro  PORT_LOAD_BASEPRI
                 msr     BASEPRI, r3
                 .endm
 
@@ -288,6 +298,7 @@ SVC_Handler:
                 PORT_LOAD_INTEGER_CONTEXT
                 PORT_LOAD_SPECIAL_CONTEXT
                 PORT_LOAD_FLOAT_CONTEXT
+                PORT_LOAD_BASEPRI
 
                 bx      lr
 
@@ -344,6 +355,7 @@ PendSV_Handler:
                 PORT_LOAD_INTEGER_CONTEXT
                 PORT_LOAD_SPECIAL_CONTEXT
                 PORT_LOAD_FLOAT_CONTEXT
+                PORT_LOAD_BASEPRI
 
                 bx      lr
 

@@ -171,14 +171,20 @@ void port_init(os_instance_t *oip) {
 
   (void)oip;
 
+  /* The thread start code is referred to from here as well: port_init() is
+     always linked, an image that creates no thread is then also refused
+     when C and assembly are built for different modes, see chcore.h.*/
+  __asm__ volatile ("" : : "r" (__port_thread_start));
+
 #if RISCV_QINGKE_SIMPLIFIED_PRIORITY == FALSE
   /* Advanced mode: hardware stacking, one level of nesting, one preemption
      bit. Interrupts are still globally disabled here.*/
 #if RISCV_QINGKE_HAS_INESTCR == 1
-  __asm__ volatile ("csrw 0xBC1, %0" : : "r" (1U));
+  __asm__ volatile ("csrw %0, %1" : : "i" (CSR_INESTCR), "r" (1U));
 #endif
-  __asm__ volatile ("csrw 0x804, %0"
-                    : : "r" (RISCV_QINGKE_INTSYSCR_ADVANCED));
+  __asm__ volatile ("csrw %0, %1"
+                    : : "i" (CSR_INTSYSCR),
+                        "r" (RISCV_QINGKE_INTSYSCR_ADVANCED));
 #endif
 
   /* The kernel requires its own interrupts to be disabled during

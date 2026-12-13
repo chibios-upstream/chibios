@@ -159,17 +159,34 @@ static void serve_pio_irq(uint32_t blockidx, __I uint32_t *ints_reg) {
   ints = *ints_reg;
 
   if (ints != 0U) {
+    rp_pioisr_t block_func, sm_func[RP_PIO_NUM_STATE_MACHINES];
+    void *block_param, *sm_param[RP_PIO_NUM_STATE_MACHINES];
     unsigned i;
+
+    /* The handlers can be installed, replaced or removed concurrently by
+       the other core, each function and its parameter are sampled
+       together, once, under the system lock so that they come from the
+       same registration. The handlers are then invoked outside the lock,
+       so a state machine freed after the sampling still gets its previous
+       handler invoked, see the notes in pioSmFreeI().*/
+    osalSysLockFromISR();
+    block_func  = pio.blocks[blockidx].block.func;
+    block_param = pio.blocks[blockidx].block.param;
+    for (i = 0U; i < RP_PIO_NUM_STATE_MACHINES; i++) {
+      sm_func[i]  = pio.blocks[blockidx].sm[i].func;
+      sm_param[i] = pio.blocks[blockidx].sm[i].param;
+    }
+    osalSysUnlockFromISR();
 
     /* The block callback is invoked once, before the per state machine
        ones, so it can acknowledge the source on their behalf.*/
-    if (pio.blocks[blockidx].block.func != NULL) {
-      pio.blocks[blockidx].block.func(pio.blocks[blockidx].block.param, ints);
+    if (block_func != NULL) {
+      block_func(block_param, ints);
     }
 
     for (i = 0U; i < RP_PIO_NUM_STATE_MACHINES; i++) {
-      if (pio.blocks[blockidx].sm[i].func != NULL) {
-        pio.blocks[blockidx].sm[i].func(pio.blocks[blockidx].sm[i].param, ints);
+      if (sm_func[i] != NULL) {
+        sm_func[i](sm_param[i], ints);
       }
     }
   }
@@ -507,6 +524,10 @@ const rp_pio_sm_t *pioSmAlloc(const rp_pio_block_t *block,
  *          cross-core free therefore requires the caller to have
  *          already disabled the state machine's interrupt sources and
  *          quiesced its handler; this is asserted below.
+ * @note    Neither does any free synchronize with the other core's PIO
+ *          vector, which invokes the callback of every state machine of
+ *          the block: a callback it sampled before the free can still
+ *          run once, with its parameter, after this returns.
  *
  * @iclass
  */

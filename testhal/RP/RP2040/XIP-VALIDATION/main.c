@@ -102,6 +102,30 @@ static void xip_snapshot_dump(const xip_snapshot_t *s) {
 }
 
 /*===========================================================================*/
+/* Application EFL hooks.                                                    */
+/*===========================================================================*/
+
+static bool refuse_xip_off;
+static unsigned after_xip_on_count;
+
+/*
+ * Overrides the weak driver hook, refuses the flash operation while
+ * refuse_xip_off is set.
+ */
+bool rpEflBeforeXipOff(void) {
+
+  return !refuse_xip_off;
+}
+
+/*
+ * Overrides the weak driver hook, counts the calls.
+ */
+void rpEflAfterXipOn(void) {
+
+  after_xip_on_count++;
+}
+
+/*===========================================================================*/
 /* Test helpers.                                                             */
 /*===========================================================================*/
 
@@ -452,6 +476,89 @@ static bool test_full_block_write_verify(uint32_t block) {
   return true;
 }
 
+/*
+ * Test: XIP-off hook refusal.  While rpEflBeforeXipOff() refuses, page
+ * program, sector erase, block erase and unique ID read must return
+ * FLASH_ERROR_HW_FAILURE without calling rpEflAfterXipOn() or changing
+ * the flash, and the unique ID buffer must be zeroed.  An operation that
+ * reached the flash would also have invalidated the XIP cache, so the
+ * XIP readback shows any change.  The next operation must succeed.
+ */
+static bool test_hook_refusal(uint32_t block) {
+  flash_offset_t off = block * RP_FLASH_BLOCK_64K_SIZE +
+                       8U * RP_FLASH_SECTOR_SIZE;
+  const uint8_t *xip = (const uint8_t *)(RP_FLASH_BASE + off);
+  uint8_t uid[RP_FLASH_UNIQUE_ID_SIZE];
+  flash_error_t err[4];
+  unsigned after_count;
+  unsigned i;
+  bool ok = true;
+
+  /* Sector 8 with its first page programmed and the rest erased. */
+  if (erase_sector(block, 8U) != FLASH_NO_ERROR)
+    return false;
+  if (program_page(block, 8U, 0U, 0x5AU) != FLASH_NO_ERROR)
+    return false;
+
+  /* Every operation is refused by the hook. */
+  after_count = after_xip_on_count;
+  memset(uid, 0xEE, sizeof(uid));
+  refuse_xip_off = true;
+  err[0] = program_page(block, 8U, 1U, 0x00U);
+  err[1] = erase_sector(block, 8U);
+  err[2] = erase_block(block);
+  err[3] = efl_lld_read_unique_id(&EFLD1, uid);
+  refuse_xip_off = false;
+
+  for (i = 0U; i < 4U; i++) {
+    if (err[i] != FLASH_ERROR_HW_FAILURE) {
+      chprintf(chp, "    Refused operation %u returned %d\r\n",
+               i, (int)err[i]);
+      ok = false;
+    }
+  }
+
+  if (after_xip_on_count != after_count) {
+    chprintf(chp, "    After-XIP hook called after a refusal\r\n");
+    ok = false;
+  }
+
+  for (i = 0U; i < RP_FLASH_UNIQUE_ID_SIZE; i++) {
+    if (uid[i] != 0U) {
+      chprintf(chp, "    UID not zeroed after a refusal\r\n");
+      ok = false;
+      break;
+    }
+  }
+
+  /* Flash unchanged: the pattern in the first page, the rest erased. */
+  for (i = 0U; i < RP_FLASH_SECTOR_SIZE; i++) {
+    uint8_t expected = (i < RP_FLASH_PAGE_SIZE) ? 0x5AU : 0xFFU;
+
+    if (xip[i] != expected) {
+      chprintf(chp, "    Byte %u: expected 0x%02X got 0x%02X\r\n",
+               i, expected, xip[i]);
+      ok = false;
+      break;
+    }
+  }
+
+  /* The next operation, allowed by the hook, must succeed and call the
+     after-XIP hook once. */
+  if (program_page(block, 8U, 1U, FILL_PATTERN) != FLASH_NO_ERROR) {
+    chprintf(chp, "    Program after a refusal failed\r\n");
+    return false;
+  }
+  if (after_xip_on_count != after_count + 1U) {
+    chprintf(chp, "    After-XIP hook not called once after the program\r\n");
+    ok = false;
+  }
+  if (xip[RP_FLASH_PAGE_SIZE] != FILL_PATTERN)
+    ok = false;
+
+  return ok;
+}
+
 /*===========================================================================*/
 /* Blinker thread.                                                           */
 /*===========================================================================*/
@@ -562,6 +669,11 @@ int main(void) {
   chprintf(chp, "\r\n  Full 64KB write + XIP verify...\r\n");
   ok = test_full_block_write_verify(TEST_BLOCK);
   report("Full 64KB block write and XIP readback", ok);
+
+  /* Test 14: XIP-off hook refusal. */
+  chprintf(chp, "\r\n  XIP-off hook refusal...\r\n");
+  ok = test_hook_refusal(TEST_BLOCK);
+  report("Refused operations fail and leave the flash unchanged", ok);
 
   /* Cleanup. */
   chprintf(chp, "\r\n  Cleanup block erase...\r\n");

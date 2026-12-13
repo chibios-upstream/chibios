@@ -26,7 +26,8 @@
  *    at 96 MHz, verified by FC0 and by the updated clock points. The
  *    console is restarted after the switch; that it still talks at the
  *    host's unchanged baud proves the SIO driver recomputed its divider
- *    from the new clk_peri.
+ *    from the new clk_peri. A PIO divider computed after the switch must
+ *    follow the new clk_sys.
  * 4. Flash execution: code keeps running from XIP across switches (this
  *    program lives there) and a flash-resident pattern must checksum
  *    identically at every frequency.
@@ -103,6 +104,14 @@ static bool freq_close_khz(uint32_t measured, uint32_t expected) {
 
   uint32_t tol = expected / 100U;     /* 1% tolerance.*/
   return (measured >= (expected - tol)) && (measured <= (expected + tol));
+}
+
+/* PIO clock divider image for a target frequency at the current clk_sys.*/
+static uint32_t pio_clkdiv_for(uint32_t freq_hz) {
+  rp_pio_sm_config_t cfg;
+
+  pioSmConfigSetFrequencyX(&cfg, freq_hz);
+  return cfg.clkdiv;
 }
 
 static uint32_t flash_checksum(void) {
@@ -190,6 +199,8 @@ int main(void) {
          halClockGetPointX(RP_CLK_SYS) == 96000000U);
   report("clk_peri point follows",
          halClockGetPointX(RP_CLK_PERI) == 96000000U);
+  report("PIO divider follows",
+         pio_clkdiv_for(1000000U) == PIO_SM_CLKDIV(96U, 0U));
   report("untouched points intact",
          (halClockGetPointX(RP_CLK_REF) == RP_CLK_REF_FREQ) &&
          (halClockGetPointX(RP_CLK_USB) == RP_CLK_USB_FREQ) &&
@@ -211,6 +222,9 @@ int main(void) {
   chprintf(chp, "  clk_sys = %u kHz\r\n", khz);
   report("clk_sys back at compile-time frequency",
          freq_close_khz(khz, RP_CLK_SYS_FREQ / 1000U));
+  report("PIO divider back at compile-time frequency",
+         pio_clkdiv_for(1000000U) ==
+         PIO_SM_CLKDIV(RP_CLK_SYS_FREQ / 1000000U, 0U));
 
   /* Explicit divider round trip: switch down with a deliberately wide
      flash divider, then verify that returning with the default
