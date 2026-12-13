@@ -169,6 +169,14 @@
 #error "CH32_USB_USBFS_WAKEUP_DURATION must be 1 to 15 milliseconds"
 #endif
 
+/* An endpoint zero IN packet is written in the buffer shortly after the
+   check that no SETUP packet is being received, see usb_ep0_try_in(), and
+   the time between the two grows as HCLK falls. The guard was measured on
+   the CH32X035 at 24MHz and 48MHz only.*/
+#if CH32_USB_USE_USBFS && (CH32_HCLK < 24000000U)
+#error "USBFS requires CH32_HCLK of at least 24MHz"
+#endif
+
 /*===========================================================================*/
 /* Driver data structures and types.                                         */
 /*===========================================================================*/
@@ -246,16 +254,19 @@ typedef struct {
   bool                          serving;                                    \
   /* Start of frame notification due, set by the timer.*/                   \
   volatile bool                 sof_due;                                    \
-  /* Start of frame notification timer.*/                                   \
+  /* Start of frame notification timer. Without the notification, the      \
+     timer that paces the retries of a deferred endpoint zero packet.*/     \
   virtual_timer_t               sof_vt;                                     \
   /* Last SETUP packet, taken out of the buffer shared by all the endpoint  \
      zero traffic.*/                                                        \
   uint8_t                       setup_pkt[8];                               \
-  /* First bytes of the IN packet last written in the endpoint zero         \
-     buffer, valid if the flag is set: there is such a packet and it is     \
-     not shorter than a SETUP packet.*/                                     \
-  uint8_t                       ep0_staged[8];                              \
-  bool                          ep0_staged_valid;                           \
+  /* First control IN packet waiting for the shared buffer.*/               \
+  bool                          ep0_in_pending;                             \
+  /* Retries of the deferred packet made by pending the interrupt.*/        \
+  uint8_t                       ep0_in_retries;                             \
+  /* A retry of the deferred packet is due, set by the timer after the      \
+     immediate retries.*/                                                   \
+  volatile bool                 ep0_in_due;                                 \
   /* Endpoints hardware contexts, index zero is endpoint zero.*/            \
   wch_usbfs_ep_context_t        epd[USB_MAX_ENDPOINTS + 1U]
 
