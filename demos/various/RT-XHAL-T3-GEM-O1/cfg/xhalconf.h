@@ -55,14 +55,14 @@
 #define HAL_USE_I2C                         TRUE
 #define HAL_USE_I2S                         FALSE
 #define HAL_USE_ICU                         FALSE
-#define HAL_USE_PWM                         FALSE
+#define HAL_USE_PWM                         TRUE
 #define HAL_USE_RTC                         FALSE
 #define HAL_USE_SDC                         FALSE
 #define HAL_USE_SIO                         TRUE
 #define HAL_USE_SPI                         TRUE
 #define HAL_USE_TRNG                        FALSE
 #define HAL_USE_USB                         FALSE
-#define HAL_USE_WDG                         FALSE
+#define HAL_USE_WDG                         TRUE
 #define HAL_USE_WSPI                        FALSE
 
 /*===========================================================================*/

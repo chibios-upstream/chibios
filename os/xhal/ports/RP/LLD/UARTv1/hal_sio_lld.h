@@ -131,19 +131,23 @@
  *          NVIC per core and @p drvStart() enables the UART vector on
  *          the calling core only, that core owns the TX-end machinery.
  *          The polling virtual timer is armed, re-armed and reset
- *          exclusively from the UART interrupt handler, from the timer
- *          callback itself and from the stop/rollback path, all
- *          executing on the owning core, as required by the virtual
- *          timers ownership rule: an armed timer may only be
- *          manipulated from its owning OS instance.  Write paths, which
- *          can execute on any core, never touch the timer, they
- *          increment the TX generation counter and unmask the TX
+ *          exclusively on the owning core: from the UART interrupt
+ *          handler, from the timer callback itself, from the
+ *          stop/rollback path and from the write paths when they
+ *          execute there, as required by the virtual timers ownership
+ *          rule: an armed timer may only be manipulated from its
+ *          owning OS instance.  Write paths can execute on any core,
+ *          they increment the TX generation counter and unmask the TX
  *          interrupt so that detection is always performed on the
- *          owning core.  Consequently @p drvStop() must be invoked from
- *          the same core that started the driver, a constraint already
- *          imposed by the per-core NVIC because the stop path could not
- *          disable the vector from another core anyway, it is checked
- *          by an assertion.
+ *          owning core, on the other core they never touch the timer.
+ *          Consequently @p drvStop() must be invoked from the same core
+ *          that started the driver, a constraint already imposed by the
+ *          per-core NVIC because the stop path could not disable the
+ *          vector from another core anyway, it is checked by an
+ *          assertion.
+ * @note    The PL011 TX interrupt is only raised when the TX FIFO level
+ *          crosses its trigger level, a write from the other core too
+ *          small to cross it does not start the TX-end detection.
  */
 #if defined(__CHIBIOS_RT__) || defined(__DOXYGEN__)
 #define sio_lld_driver_fields                                               \
