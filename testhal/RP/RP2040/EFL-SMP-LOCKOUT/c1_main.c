@@ -30,6 +30,12 @@ void c1_main(void) {
    * system initialization on the other side.
    */
   chSysWaitSystemState(ch_sys_running);
+
+  /* The delayed initialization below holds the kernel lock until the
+     main thread of core 0 sets c1_init_release. Waiting here first is
+     required: core 0 takes its first FIFO interrupt right after
+     chSysInit(), and the exit from that interrupt needs the kernel
+     lock.*/
   while (c0_delay_armed == 0U) {
   }
   chInstanceObjectInit(&ch1, &ch_core1_cfg);

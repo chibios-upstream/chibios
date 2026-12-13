@@ -194,6 +194,12 @@ void port_init(os_instance_t *oip) {
   {
     uint32_t control;
 
+#if PORT_USE_FPU_FAST_SWITCHING >= 2
+    /* FPCA state of the invoking code, it has to be sampled before the
+       FPSCR write below which sets it.*/
+    control = __get_CONTROL() & CONTROL_FPCA_Msk;
+#endif
+
     /* Making sure to use the correct settings for FPU-related exception
        handling, better do not rely on startup settings.*/
     FPU->FPDSCR = 0U;
@@ -207,8 +213,11 @@ void port_init(os_instance_t *oip) {
     control = CONTROL_FPCA_Msk | CONTROL_SPSEL_Msk;
     FPU->FPCCR = FPU_FPCCR_ASPEN_Msk | FPU_FPCCR_LSPEN_Msk;
 #else /* PORT_USE_FPU_FAST_SWITCHING >= 2 */
-    /* Lazy context saving enabled, automatic FPCA control.*/
-    control = CONTROL_SPSEL_Msk;
+    /* Lazy context saving enabled, automatic FPCA control. FPCA is kept
+       as found, the invoking code can hold live values in the FPU
+       callee-saved registers, in mode 3 those are only switched for
+       threads having FPCA set.*/
+    control |= CONTROL_SPSEL_Msk;
     FPU->FPCCR = FPU_FPCCR_ASPEN_Msk | FPU_FPCCR_LSPEN_Msk;
 #endif
     __set_CONTROL(control);

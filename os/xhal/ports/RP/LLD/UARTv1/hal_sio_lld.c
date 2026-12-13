@@ -77,13 +77,21 @@ static const SIOConfig default_config = SIO_DEFAULT_CONFIGURATION;
 /* Driver local functions.                                                   */
 /*===========================================================================*/
 
+/* NOTE: UARTIMSC is shared by threads, possibly running on both cores,
+   and by the interrupt handler.  Single interrupt sources are enabled
+   and disabled through the atomic SET and CLR register aliases, never
+   by read-modify-write: an update interleaved with another one would
+   be lost and the source would stay masked with its condition
+   pending.  The whole register is written only by
+   sio_lld_update_enable_flags(), which sets all the enables at once,
+   and by the interrupt handler while the driver is stopping.*/
 __STATIC_INLINE void uart_enable_rx_irq(SIODriver *siop) {
 
   if ((siop->enabled & SIO_EV_RX_NOTEMPTY) != 0U) {
-    siop->uart->UARTIMSC |= UART_UARTIMSC_RXIM;
+    siop->uart->SET.UARTIMSC = UART_UARTIMSC_RXIM;
   }
   if ((siop->enabled & SIO_EV_RX_IDLE) != 0U) {
-    siop->uart->UARTIMSC |= UART_UARTIMSC_RTIM;
+    siop->uart->SET.UARTIMSC = UART_UARTIMSC_RTIM;
   }
 }
 
@@ -94,13 +102,13 @@ __STATIC_INLINE void uart_enable_rx_errors_irq(SIODriver *siop) {
          __sio_reloc_field(siop->enabled, SIO_EV_RX_BREAK,    SIO_EV_RX_BREAK_POS,    UART_UARTIMSC_BEIM_Pos) |
          __sio_reloc_field(siop->enabled, SIO_EV_PARITY_ERR,  SIO_EV_PARITY_ERR_POS,  UART_UARTIMSC_PEIM_Pos) |
          __sio_reloc_field(siop->enabled, SIO_EV_FRAMING_ERR, SIO_EV_FRAMING_ERR_POS, UART_UARTIMSC_FEIM_Pos);
-  siop->uart->UARTIMSC |= imsc;
+  siop->uart->SET.UARTIMSC = imsc;
 }
 
 __STATIC_INLINE void uart_enable_tx_irq(SIODriver *siop) {
 
   if ((siop->enabled & SIO_EV_TX_NOTFULL) != 0U) {
-    siop->uart->UARTIMSC |= UART_UARTIMSC_TXIM;
+    siop->uart->SET.UARTIMSC = UART_UARTIMSC_TXIM;
   }
 }
 
@@ -226,8 +234,9 @@ static bool uart_txend_process(SIODriver *siop) {
  *          where required and the driver callback is invoked outside it
  *          as required by its contract.
  * @note    This callback executes on the core which armed the timer, the
- *          timer is only armed from the UART interrupt handler and from
- *          this callback, re-arming from here complies with the virtual
+ *          timer is only armed on the owning core: from the UART
+ *          interrupt handler, from the write paths and from this
+ *          callback, re-arming from here complies with the virtual
  *          timers ownership rule.
  *
  * @param[in] vtp       pointer to the virtual timer
@@ -253,6 +262,35 @@ static void uart_txend_timer_cb(virtual_timer_t *vtp, void *p) {
     chSysLockFromISR();
     chVTSetI(vtp, siop->txend_step, uart_txend_timer_cb, p);
     chSysUnlockFromISR();
+  }
+}
+
+/**
+ * @brief   Starts the TX-end polling from a write path.
+ * @details The PL011 TX interrupt is raised by a transition through the
+ *          TX FIFO trigger level, not by the level itself: a write too
+ *          small to cross it produces no interrupt, the detection
+ *          performed by the interrupt handler would never start and
+ *          @p sioSynchronizeTXEnd() would wait for its whole timeout.
+ *          The polling timer is therefore armed here, unless it is
+ *          already running.
+ * @note    The timer is only touched when the write is performed on the
+ *          core owning the TX-end machinery, see the notes in the driver
+ *          header. A write performed on the other core still relies on
+ *          the TX interrupt alone.
+ * @note    Nothing is done unless the driver is ready, the stop path
+ *          resets the timer after leaving that state, it must not be
+ *          armed again by a late write.
+ * @note    Must be called within a critical section.
+ *
+ * @param[in] siop      pointer to a @p SIODriver object
+ */
+static void uart_txend_start_i(SIODriver *siop) {
+
+  if ((siop->state == HAL_DRV_STATE_READY) &&
+      (SIO->CPUID == siop->core) && !chVTIsArmedI(&siop->txend_vt)) {
+    chVTSetI(&siop->txend_vt, siop->txend_step,
+             uart_txend_timer_cb, (void *)siop);
   }
 }
 #endif /* defined(__CHIBIOS_RT__) */
@@ -696,17 +734,20 @@ size_t sio_lld_write(SIODriver *siop, const uint8_t *buffer, size_t n) {
     wr++;
   }
 
-  /* TX-end tracking, the polling timer must never be armed from here
-     because this function can execute on any core, see the notes in the
-     driver header: the TX generation is incremented and the TX interrupt
-     is unmasked so that TX-end detection is performed by the interrupt
-     handler on the core owning the peripheral.*/
+  /* TX-end tracking, this function can execute on any core, see the
+     notes in the driver header: the TX generation is incremented and the
+     TX interrupt is unmasked so that TX-end detection is performed by
+     the interrupt handler on the core owning the peripheral. The polling
+     timer is only armed when already executing on that core.*/
   if (wr > 0U) {
     syssts_t sts;
 
     sts = chSysGetStatusAndLockX();
     siop->txend_gen++;
-    siop->uart->UARTIMSC |= UART_UARTIMSC_TXIM;
+    siop->uart->SET.UARTIMSC = UART_UARTIMSC_TXIM;
+#if defined(__CHIBIOS_RT__)
+    uart_txend_start_i(siop);
+#endif
     chSysRestoreStatusX(sts);
   }
 
@@ -754,14 +795,17 @@ void sio_lld_put(SIODriver *siop, uint_fast16_t data) {
     uart_enable_tx_irq(siop);
   }
 
-  /* TX-end tracking, the polling timer must never be armed from here
-     because this function can execute on any core, see the notes in the
-     driver header: the TX generation is incremented and the TX interrupt
-     is unmasked so that TX-end detection is performed by the interrupt
-     handler on the core owning the peripheral.*/
+  /* TX-end tracking, this function can execute on any core, see the
+     notes in the driver header: the TX generation is incremented and the
+     TX interrupt is unmasked so that TX-end detection is performed by
+     the interrupt handler on the core owning the peripheral. The polling
+     timer is only armed when already executing on that core.*/
   sts = chSysGetStatusAndLockX();
   siop->txend_gen++;
-  siop->uart->UARTIMSC |= UART_UARTIMSC_TXIM;
+  siop->uart->SET.UARTIMSC = UART_UARTIMSC_TXIM;
+#if defined(__CHIBIOS_RT__)
+  uart_txend_start_i(siop);
+#endif
   chSysRestoreStatusX(sts);
 }
 
@@ -797,7 +841,7 @@ msg_t sio_lld_control(SIODriver *siop, unsigned int operation, void *arg) {
  */
 void sio_lld_serve_interrupt(SIODriver *siop) {
   UART_TypeDef *u = siop->uart;
-  uint32_t mis, imsc;
+  uint32_t mis;
 
   chDbgAssert((siop->state == HAL_DRV_STATE_STARTING) ||
               (siop->state == HAL_DRV_STATE_READY) ||
@@ -811,14 +855,16 @@ void sio_lld_serve_interrupt(SIODriver *siop) {
   }
 
   /* Note, ISR flags are just read but not cleared, ISR sources are
-     disabled instead.*/
+     disabled instead.  Each served source is disabled through the
+     atomic CLR alias before its waiter is woken, UARTIMSC is never
+     written back as a whole, so the other sources enabled meanwhile
+     by a thread are not lost.  The served sources are those found in
+     the status read below: the same source enabled again between that
+     read and its CLR write, by a higher priority interrupt or by a
+     thread running on the other core, is still disabled, this window
+     is not closed here.*/
   mis = u->UARTMIS;
 
-  /* Read on control registers.*/
-  imsc = u->UARTIMSC;
-
-  /* Note, ISR flags are just read but not cleared, ISR sources are
-     disabled instead.*/
   if (mis != 0U) {
 
     /* Latching the translated events before any hardware status is
@@ -840,8 +886,8 @@ void sio_lld_serve_interrupt(SIODriver *siop) {
 #endif
 
       /* Disabling event sources.*/
-      imsc &= ~(UART_UARTIMSC_OEIM | UART_UARTIMSC_BEIM |
-                UART_UARTIMSC_PEIM | UART_UARTIMSC_FEIM);
+      u->CLR.UARTIMSC = UART_UARTIMSC_OEIM | UART_UARTIMSC_BEIM |
+                        UART_UARTIMSC_PEIM | UART_UARTIMSC_FEIM;
 
       /* Waiting thread woken, if any.*/
       __sio_wakeup_errors(siop);
@@ -854,7 +900,7 @@ void sio_lld_serve_interrupt(SIODriver *siop) {
       u->UARTICR = UART_UARTICR_RTIC;
 
       /* Called once then the interrupt source is disabled.*/
-      imsc &= ~UART_UARTIMSC_RTIM;
+      u->CLR.UARTIMSC = UART_UARTIMSC_RTIM;
 
       /* Workaround for RX FIFO threshold problem.*/
       if (!sio_lld_is_rx_empty(siop)) {
@@ -875,7 +921,7 @@ void sio_lld_serve_interrupt(SIODriver *siop) {
 #endif
 
       /* Called once then the interrupt source is disabled.*/
-      imsc &= ~UART_UARTIMSC_RXIM;
+      u->CLR.UARTIMSC = UART_UARTIMSC_RXIM;
 
       /* Waiting thread woken, if any.*/
       __sio_wakeup_rx(siop);
@@ -885,7 +931,7 @@ void sio_lld_serve_interrupt(SIODriver *siop) {
     if ((mis & UART_UARTMIS_TXMIS) != 0U) {
 
       /* Called once then the interrupt source is disabled.*/
-      imsc &= ~UART_UARTIMSC_TXIM;
+      u->CLR.UARTIMSC = UART_UARTIMSC_TXIM;
 
       /* Waiting thread woken, if any.*/
       __sio_wakeup_tx(siop);
@@ -918,9 +964,6 @@ void sio_lld_serve_interrupt(SIODriver *siop) {
       (void)uart_txend_process(siop);
 #endif
     }
-
-    /* Updating IMSC, some sources could have been disabled.*/
-    u->UARTIMSC = imsc;
 
     /* The callback is invoked.*/
     __sio_callback(siop);

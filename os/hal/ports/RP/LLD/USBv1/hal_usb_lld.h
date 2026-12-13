@@ -128,6 +128,13 @@ extern bool usb_vbus_detect(void);
 #error "RP_IRQ_USB0_PRIORITY not defined in mcuconf.h"
 #endif
 
+/* IRQ priority checks. The USB vector handler interacts with the kernel,
+   therefore a kernel-compatible priority is required.*/
+#if RP_USB_USE_USB1 &&                                                      \
+    !OSAL_IRQ_IS_VALID_PRIORITY(RP_IRQ_USB0_PRIORITY)
+#error "Invalid IRQ priority assigned to USB"
+#endif
+
 /*===========================================================================*/
 /* Driver data structures and types.                                         */
 /*===========================================================================*/
@@ -163,6 +170,10 @@ typedef struct {
    * @brief   Data PID used by next transfer.
    */
   uint8_t                       next_pid;
+  /**
+   * @brief   A transfer has been started and its completion is expected.
+   */
+  bool                          armed;
   /**
    * @brief   Buffer in the hardware.
    */
@@ -206,6 +217,10 @@ typedef struct {
    * @brief   Data PID used by next transfer.
    */
   uint8_t                       next_pid;
+  /**
+   * @brief   A transfer has been started and its completion is expected.
+   */
+  bool                          armed;
   /**
    * @brief   Buffer in the hardware.
    */
