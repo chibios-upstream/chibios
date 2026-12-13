@@ -47,11 +47,7 @@
  * The 48MHz internal oscillator divided by the HB prescaler.
  */
 #define CH32_NO_INIT                        ${doc.CH32_NO_INIT!"FALSE"}
-/* A build may select another prescaler, the USB controller is clocked by
-   the HSI whatever the HB clock.*/
-#if !defined(CH32_HPRE)
 #define CH32_HPRE                           ${doc.CH32_HPRE!"CH32_HPRE_DIV1"}
-#endif
 
 /*
  * IRQ system settings.
@@ -84,5 +80,8 @@
  */
 #define CH32_USB_USE_USBFS                  ${doc.CH32_USB_USE_USBFS!"FALSE"}
 #define CH32_USB_USBFS_VDD_5V               ${doc.CH32_USB_USBFS_VDD_5V!"TRUE"}
+#define CH32_USB_USBFS_SOF_NOTIFY           ${doc.CH32_USB_USBFS_SOF_NOTIFY!"TRUE"}
+#define CH32_USB_USBFS_BUFFERS_SIZE         ${doc.CH32_USB_USBFS_BUFFERS_SIZE!"768U"}
+#define CH32_USB_USBFS_WAKEUP_DURATION      ${doc.CH32_USB_USBFS_WAKEUP_DURATION!"8U"}
 
 #endif /* XMCUCONF_H */

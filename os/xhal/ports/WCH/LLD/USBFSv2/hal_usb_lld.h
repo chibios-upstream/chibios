@@ -112,8 +112,8 @@
  * @details Each endpoint other than zero and four takes 64 bytes for each
  *          direction in use when it is initialized, the size the controller
  *          gives to a buffer. Endpoint four has its buffers in a fixed area
- *          after the endpoint zero one. An endpoint that does not fit is not
- *          enabled and the driver goes in the @p USB_ERROR state.
+ *          after the endpoint zero one. Endpoints that do not fit are a
+ *          programming error, caught by an assertion.
  * @note    The default holds twelve directions, all the endpoints but four
  *          with both of them.
  */

@@ -1237,13 +1237,11 @@ void usb_lld_set_address(hal_usb_driver_c *usbp) {
 
 /**
  * @brief   Enables an endpoint.
- * @note    For an endpoint other than zero: an isochronous or control
- *          endpoint, a direction with a state and without a packet size or
- *          with one over 64 bytes, or buffers that do not fit in the pool
- *          make the driver take the device off the bus and go in the
- *          @p USB_ERROR state. All but the last are programming errors,
- *          caught by an assertion first in a build with
- *          @p CH_DBG_ENABLE_ASSERTS.
+ * @pre     For an endpoint other than zero: not an isochronous or control
+ *          endpoint, a direction with a state has a packet size of one to
+ *          64 bytes, and the buffers fit in the pool, see
+ *          @p CH32_USB_USBFS_BUFFERS_SIZE. These are programming errors,
+ *          caught by assertions in a build with @p CH_DBG_ENABLE_ASSERTS.
  *
  * @param[in] usbp      pointer to the @p hal_usb_driver_c object
  * @param[in] ep        endpoint number
@@ -1255,7 +1253,7 @@ void usb_lld_init_endpoint(hal_usb_driver_c *usbp, usbep_t ep) {
   const USBEndpointConfig *epcp = usbp->epc[ep];
   wch_usbfs_ep_context_t *epdp = &usbp->epd[ep];
   wch_usbfs_ep_t *r = usb_ep_regs(u, ep);
-  bool usein, useout, failed;
+  bool usein, useout;
   uint8_t *base;
   uint8_t mode;
 
@@ -1279,25 +1277,21 @@ void usb_lld_init_endpoint(hal_usb_driver_c *usbp, usbep_t ep) {
     return;
   }
 
-  /* A direction in use (with a state) without a packet size or with one
-     over what a buffer holds: the endpoint is left disabled, the
-     controller would write outside the buffer. An isochronous endpoint is
-     refused, see the driver header, a control endpoint is only endpoint
-     zero. Nothing is exchanged any more on behalf of a device that is not
-     going to work.*/
+  /* A direction in use (with a state) needs a packet size that fits in a
+     buffer, the controller would write outside it otherwise. Isochronous
+     endpoints are not supported, see the driver header, and a control
+     endpoint is only endpoint zero.*/
   usein  = (bool)(epcp->in_state != NULL);
   useout = (bool)(epcp->out_state != NULL);
-  failed = (bool)((usein &&
-                   ((epcp->in_maxsize == 0U) ||
-                    (epcp->in_maxsize > USBFS_BUFFER_SIZE))) ||
-                  (useout &&
-                   ((epcp->out_maxsize == 0U) ||
-                    (epcp->out_maxsize > USBFS_BUFFER_SIZE))) ||
-                  ((epcp->ep_mode & USB_EP_MODE_TYPE) ==
-                   USB_EP_MODE_TYPE_ISOC) ||
-                  ((epcp->ep_mode & USB_EP_MODE_TYPE) ==
-                   USB_EP_MODE_TYPE_CTRL));
-  chDbgAssert(!failed, "invalid endpoint configuration");
+  chDbgAssert(!usein || ((epcp->in_maxsize > 0U) &&
+                         (epcp->in_maxsize <= USBFS_BUFFER_SIZE)),
+              "invalid IN packet size");
+  chDbgAssert(!useout || ((epcp->out_maxsize > 0U) &&
+                          (epcp->out_maxsize <= USBFS_BUFFER_SIZE)),
+              "invalid OUT packet size");
+  chDbgAssert(((epcp->ep_mode & USB_EP_MODE_TYPE) != USB_EP_MODE_TYPE_ISOC) &&
+              ((epcp->ep_mode & USB_EP_MODE_TYPE) != USB_EP_MODE_TYPE_CTRL),
+              "unsupported endpoint type");
 
   /* The buffers of a direction are 64 bytes whatever the packet size, the
      IN one after the OUT one when both are in use. Endpoint four has its
@@ -1309,20 +1303,9 @@ void usb_lld_init_endpoint(hal_usb_driver_c *usbp, usbep_t ep) {
     size_t size = (usein ? USBFS_BUFFER_SIZE : 0U) +
                   (useout ? USBFS_BUFFER_SIZE : 0U);
 
-    if (!failed &&
-        (size > (sizeof ep_buffers - (size_t)usbp->noffset))) {
-      failed = true;
-    }
-    base = failed ? NULL : usb_buffer_alloc(usbp, size);
-  }
-  if (failed) {
-    /* The controller is silenced and the device leaves the bus before the
-       failure is reported, as _usb_error_i() requires. The driver has to
-       be stopped and started again.*/
-    u->INT_EN = 0U;
-    usb_leave_bus(usbp);
-    _usb_error_i(usbp);
-    return;
+    chDbgAssert(size <= (sizeof ep_buffers - (size_t)usbp->noffset),
+                "endpoint buffers pool exhausted");
+    base = usb_buffer_alloc(usbp, size);
   }
 
   /* Data toggles are handled by the driver.*/
@@ -1612,8 +1595,7 @@ void usb_lld_clear_in(hal_usb_driver_c *usbp, usbep_t ep) {
 
 /**
  * @brief   Checks if the bus can be attached to or detached from.
- * @details Not while the controller is stopped or being started or stopped,
- *          and not after a failure, which has detached the device for good.
+ * @details Not while the controller is stopped or being started or stopped.
  *
  * @param[in] usbp      pointer to the @p hal_usb_driver_c object
  * @return              The check result.
@@ -1623,14 +1605,13 @@ static bool usb_bus_is_switchable(hal_usb_driver_c *usbp) {
   return (bool)((usbp->state != HAL_DRV_STATE_UNINIT) &&
                 (usbp->state != HAL_DRV_STATE_STOP) &&
                 (usbp->state != HAL_DRV_STATE_STOPPING) &&
-                (usbp->state != HAL_DRV_STATE_STARTING) &&
-                (usbp->state != USB_ERROR));
+                (usbp->state != HAL_DRV_STATE_STARTING));
 }
 
 /**
  * @brief   Connects the USB device.
  * @note    The device attaches to the bus when the D+ pull-up is enabled.
- * @note    Nothing is done while the driver is stopped and after a failure.
+ * @note    Nothing is done while the driver is stopped.
  *
  * @param[in] usbp      pointer to the @p hal_usb_driver_c object
  *
@@ -1657,7 +1638,7 @@ void usb_lld_connect_bus(hal_usb_driver_c *usbp) {
  *          stopped. Nothing is left to be exchanged on its behalf. A SETUP
  *          packet already given to the upper layer is not withdrawn either,
  *          the bus reset after the next attach ends it.
- * @note    Nothing is done while the driver is stopped and after a failure.
+ * @note    Nothing is done while the driver is stopped.
  *
  * @param[in] usbp      pointer to the @p hal_usb_driver_c object
  *
@@ -1749,13 +1730,11 @@ void usb_lld_serve_interrupt(hal_usb_driver_c *usbp) {
   usbep_t ep;
   bool suspended, retry;
 
-  /* While the driver is stopping, and after a failure has taken the device
-     off the bus, no event is served and no callback is invoked: an
-     interrupt that was pending when the sources were disabled finds
-     nothing to do. The interrupt sources are disabled so that the
+  /* While the driver is stopping no event is served and no callback is
+     invoked: an interrupt that was pending when the sources were disabled
+     finds nothing to do. The interrupt sources are disabled so that the
      interrupt does not fire again until the stop disables the vector.*/
-  if ((usbp->state == HAL_DRV_STATE_STOPPING) ||
-      (usbp->state == USB_ERROR)) {
+  if (usbp->state == HAL_DRV_STATE_STOPPING) {
     u->INT_EN = 0U;
     return;
   }
