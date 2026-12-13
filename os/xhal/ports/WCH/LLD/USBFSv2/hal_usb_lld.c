@@ -23,7 +23,12 @@
  *          size in @p RX_LEN all describe the last one, and with
  *          @p INT_BUSY set it answers NAK to the host until the flag has
  *          been cleared, reference manual section 18.2.1.1. The interrupt
- *          handler serves the transaction and clears the flag last.
+ *          handler serves the transaction and clears the flag last. A
+ *          SETUP packet is not answered NAK: it is received in the endpoint
+ *          zero buffer while the flag is set and is reported once the flag
+ *          has been cleared. The manual does not say when
+ *          @p INT_ST.SETUP_ACT is set; on CH32X035 at 24 and 48 MHz it was
+ *          seen set before the SIE was free again.
  *
  * @addtogroup USB
  * @{
@@ -54,7 +59,9 @@
  * @brief   Retries of a deferred endpoint zero IN packet made at once.
  * @details Each retry pends the interrupt again. Past this number the
  *          packet is retried once a millisecond, so that a controller that
- *          stays busy does not keep the interrupt handler running.
+ *          stays busy does not keep the interrupt handler running. A
+ *          transaction of another endpoint also retries it once, while the
+ *          controller answers NAK.
  */
 #define USBFS_EP0_IN_RETRIES                8U
 
@@ -422,24 +429,61 @@ static void usb_set_pads(uint32_t dm, uint32_t dp, bool dm_up, bool dp_up) {
 }
 
 /**
- * @brief   Tries to copy the first packet of a control read.
+ * @brief   Guarded copy of the first two words of an endpoint zero packet.
+ * @details With MIE masked: samples @p MIS_ST.SIE_FREE, then the register
+ *          at offset @p off, and stores the two words only if the SIE was
+ *          idle and none of the bits in @p mask was set.
+ * @note    The instruction sequence is fixed so the compiler cannot insert
+ *          a call or a spill in the interval.
+ */
+#define USBFS_EP0_GUARDED_STORE(off, mask)                                  \
+  __asm__ volatile ("csrrci %[sts], mstatus, 8" __QINGKE_MASK_FENCE "\n\t"  \
+                    "lbu %[idle], %[mis](%[usb])\n\t"                       \
+                    "lbu %[flags], %[fg](%[usb])\n\t"                       \
+                    "andi %[idle], %[idle], %[free]\n\t"                    \
+                    "andi %[flags], %[flags], %[veto]\n\t"                  \
+                    "beqz %[idle], 1f\n\t"                                  \
+                    "bnez %[flags], 1f\n\t"                                 \
+                    "sw %[a], 0(%[dst])\n\t"                                \
+                    "sw %[b], 4(%[dst])\n"                                  \
+                    "1: andi %[sts], %[sts], 8\n\t"                         \
+                    "csrs mstatus, %[sts]"                                  \
+                    : [sts] "=&r" (sts),                                    \
+                      [idle] "=&r" (idle), [flags] "=&r" (flags)            \
+                    : [usb] "r" (u), [dst] "r" (ep0_buffer),                \
+                      [a] "r" (head[0]), [b] "r" (head[1]),                 \
+                      [mis] "i" (offsetof(wch_usbfs_t, MIS_ST)),            \
+                      [fg] "i" (off),                                       \
+                      [free] "i" (USBFS_MIS_ST_SIE_FREE),                   \
+                      [veto] "i" (mask)                                     \
+                    : "memory")
+
+/**
+ * @brief   Tries to copy a packet of a control read.
  * @details Only the first two words overlap a SETUP. Sample the SIE first,
- *          then the transfer flag so a transaction finishing in between
- *          also prevents the stores. A SETUP starting after the idle
- *          sample must still receive its data PID before writing data.
- *          Keep the two aligned stores within this interval. Prepare the
- *          source words first, even for a short or unaligned reply.
- * @note    Intended for CH32X035 at 24 and 48 MHz. The instruction
- *          sequence is fixed so the compiler cannot insert a call or a
- *          spill in the interval. In advanced mode a fast interrupt must
- *          not stretch it either.
+ *          then the flag that reports a received SETUP, so a transaction
+ *          finishing in between also prevents the stores. A SETUP
+ *          starting after the idle sample must still receive its data PID
+ *          before writing data. Keep the two aligned stores within this
+ *          interval. Prepare the source words first, even for a short or
+ *          unaligned reply.
+ *          Outside the transfer interrupt a received SETUP sets
+ *          @p INT_FG.TRANSFER. Inside it the flag is already set by the
+ *          transaction being served and the controller answers NAK to the
+ *          host, but a SETUP is still received: its data lands while the
+ *          SIE is busy, and @p INT_ST.SETUP_ACT was seen set a few
+ *          microseconds later, before the SIE was free.
+ * @note    Intended for CH32X035 at 24 and 48 MHz. In advanced mode a fast
+ *          interrupt must not stretch the interval.
  *
  * @param[in] u         pointer to the USBFS registers block
  * @param[in] src       first byte of the packet
  * @param[in] n         number of bytes, from one to 64
+ * @param[in] serving   whether called from the transfer interrupt
  * @return              Whether the packet was copied.
  */
-static bool usb_ep0_try_in(wch_usbfs_t *u, const uint8_t *src, size_t n) {
+static bool usb_ep0_try_in(wch_usbfs_t *u, const uint8_t *src, size_t n,
+                           bool serving) {
   uint32_t head[2] = {0U, 0U};
   unsigned attempt;
 
@@ -450,26 +494,14 @@ static bool usb_ep0_try_in(wch_usbfs_t *u, const uint8_t *src, size_t n) {
   for (attempt = 0U; attempt < 8U; attempt++) {
     uint32_t idle, flags, sts;
 
-    __asm__ volatile ("csrrci %[sts], mstatus, 8" __QINGKE_MASK_FENCE "\n\t"
-                      "lbu %[idle], %[mis](%[usb])\n\t"
-                      "lbu %[flags], %[fg](%[usb])\n\t"
-                      "andi %[idle], %[idle], %[free]\n\t"
-                      "andi %[flags], %[flags], %[mask]\n\t"
-                      "beqz %[idle], 1f\n\t"
-                      "bnez %[flags], 1f\n\t"
-                      "sw %[a], 0(%[dst])\n\t"
-                      "sw %[b], 4(%[dst])\n"
-                      "1: andi %[sts], %[sts], 8\n\t"
-                      "csrs mstatus, %[sts]"
-                      : [sts] "=&r" (sts),
-                        [idle] "=&r" (idle), [flags] "=&r" (flags)
-                      : [usb] "r" (u), [dst] "r" (ep0_buffer),
-                        [a] "r" (head[0]), [b] "r" (head[1]),
-                        [mis] "i" (offsetof(wch_usbfs_t, MIS_ST)),
-                        [fg] "i" (offsetof(wch_usbfs_t, INT_FG)),
-                        [free] "i" (USBFS_MIS_ST_SIE_FREE),
-                        [mask] "i" (USBFS_INT_TRANSFER | USBFS_INT_BUS_RST)
-                      : "memory");
+    if (serving) {
+      USBFS_EP0_GUARDED_STORE(offsetof(wch_usbfs_t, INT_ST),
+                              USBFS_INT_ST_SETUP_ACT);
+    }
+    else {
+      USBFS_EP0_GUARDED_STORE(offsetof(wch_usbfs_t, INT_FG),
+                              USBFS_INT_TRANSFER | USBFS_INT_BUS_RST);
+    }
     if (flags != 0U) {
       return false;
     }
@@ -525,7 +557,8 @@ static void usb_ep0_end_deferral(hal_usb_driver_c *usbp) {
  * @brief   Defers an endpoint zero IN packet that could not be written.
  * @details The first retries pend the interrupt. The later ones are made
  *          once a millisecond, at the start of frame notification timer
- *          or, without the notification, at a timer armed for them.
+ *          or, without the notification, at a timer armed for them. A
+ *          transaction of another endpoint also retries the packet.
  *
  * @param[in] usbp      pointer to the @p hal_usb_driver_c object
  */
@@ -556,8 +589,8 @@ static void usb_ep0_defer(hal_usb_driver_c *usbp) {
  * @brief   Makes the next packet of an IN transfer available to the host.
  * @note    An halted endpoint answers STALL, the packet is exchanged after
  *          the halt condition has been cleared.
- * @note    On endpoint zero, outside the transfer interrupt, a packet with
- *          data waits for an idle controller, see @p USBFS_EP0_IN_RETRIES.
+ * @note    On endpoint zero a packet with data waits for an idle
+ *          controller, see @p USBFS_EP0_IN_RETRIES.
  *
  * @param[in] usbp      pointer to the @p hal_usb_driver_c object
  * @param[in] ep        endpoint number
@@ -582,16 +615,21 @@ static void usb_prepare_in(hal_usb_driver_c *usbp, usbep_t ep) {
     n = (size_t)epcp->in_maxsize;
   }
   if (n > 0U) {
-    if ((ep == 0U) && !usbp->serving) {
-      /* Outside a transfer interrupt INT_BUSY offers no protection.
-         On contention leave the endpoint at NAK and retry from the
-         USB interrupt without advancing the transfer or data PID.*/
-      if (!usb_ep0_try_in(u, iesp->txbuf + iesp->txlast, n)) {
+    if (ep == 0U) {
+      /* INT_BUSY does not hold off a SETUP. On contention leave the
+         endpoint at NAK and retry from the USB interrupt without
+         advancing the transfer or data PID.*/
+      if (!usb_ep0_try_in(u, iesp->txbuf + iesp->txlast, n,
+                          usbp->serving)) {
         usb_ep0_defer(usbp);
         return;
       }
       usb_ep0_end_deferral(usbp);
-      if (usb_setup_is_pending(usbp)) {
+
+      /* A SETUP received during the copy of the rest of the packet.*/
+      if (usbp->serving ?
+          ((u->INT_ST & USBFS_INT_ST_SETUP_ACT) != 0U) :
+          usb_setup_is_pending(usbp)) {
         return;
       }
     }
@@ -609,6 +647,22 @@ static void usb_prepare_in(hal_usb_driver_c *usbp, usbep_t ep) {
   usb_write_tx(u, ep, USBFS_EP_T_TOG_PID(pid) |
                       (sidep->halted ? USBFS_EP_T_RES_STALL :
                                        USBFS_EP_T_RES_ACK));
+}
+
+/**
+ * @brief   Retries a deferred endpoint zero IN packet.
+ * @details The packet is dropped if its transfer is gone.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ */
+static void usb_ep0_retry(hal_usb_driver_c *usbp) {
+
+  if (((usbp->transmitting & 1U) != 0U) && (usbp->epc[0] != NULL)) {
+    usb_prepare_in(usbp, 0U);
+  }
+  else {
+    usb_ep0_end_deferral(usbp);
+  }
 }
 
 /**
@@ -1693,7 +1747,7 @@ void usb_lld_serve_interrupt(hal_usb_driver_c *usbp) {
   wch_usbfs_t *u = usbp->usbfs;
   uint8_t flags, st;
   usbep_t ep;
-  bool suspended;
+  bool suspended, retry;
 
   /* While the driver is stopping, and after a failure has taken the device
      off the bus, no event is served and no callback is invoked: an
@@ -1719,12 +1773,18 @@ void usb_lld_serve_interrupt(hal_usb_driver_c *usbp) {
     return;
   }
 
-  /* One transaction. The controller answers NAK to everything until the
-     flag is cleared, so its endpoint buffer, the token and the received
-     size stay as they are while it is served.*/
+  /* One transaction. The controller answers NAK to everything but a SETUP
+     until the flag is cleared, so the token, the received size and the
+     buffers of the other endpoints stay as they are while it is served.
+     A SETUP can be received into the endpoint zero buffer meanwhile.*/
   if ((flags & USBFS_INT_TRANSFER) != 0U) {
     st = u->INT_ST;
     ep = (usbep_t)(st & USBFS_INT_ST_ENDP_MASK);
+
+    /* Endpoint zero transactions resolve a deferred packet themselves:
+       a SETUP cancels it, an OUT ends its transfer.*/
+    retry = usbp->ep0_in_pending && (ep != 0U) &&
+            ((st & USBFS_INT_ST_TOKEN_MASK) != USBFS_INT_ST_TOKEN_SETUP);
     usbp->serving = true;
     if ((st & USBFS_INT_ST_TOKEN_MASK) == USBFS_INT_ST_TOKEN_SETUP) {
       /* Endpoint zero whatever the endpoint field says, the field is not
@@ -1744,6 +1804,15 @@ void usb_lld_serve_interrupt(hal_usb_driver_c *usbp) {
         /* Start of frame, not enabled.*/
         break;
       }
+    }
+    /* While the flag is set the controller answers NAK to everything but
+       a SETUP and the SIE is mostly idle: retry a packet deferred before
+       this transaction, unless a bus event is waiting. Under continuous
+       traffic on other endpoints the retries below would rarely find the
+       SIE idle.*/
+    if (retry && usbp->ep0_in_pending &&
+        ((u->INT_FG & (USBFS_INT_BUS_RST | USBFS_INT_SUSPEND)) == 0U)) {
+      usb_ep0_retry(usbp);
     }
     usbp->serving = false;
     u->INT_FG = (uint8_t)USBFS_INT_TRANSFER;
@@ -1772,16 +1841,20 @@ void usb_lld_serve_interrupt(hal_usb_driver_c *usbp) {
     }
   }
 
-  /* SETUP, reset and withdrawal discard the old request first. A deferred
-     packet is retried only when a retry is due, not on every interrupt,
-     and is deferred again if the controller is still busy.*/
+  /* SETUP, reset and withdrawal discard the old request first. Without a
+     transaction a deferred packet is retried only when a retry is due,
+     not on every interrupt, and is deferred again if the controller is
+     still busy. After a transaction the retry, if any, has been made
+     above and a due one is left to the next interrupt, which is pended
+     again because the pending request this entry consumed may have been
+     the only one.*/
   if (usbp->ep0_in_pending && usbp->ep0_in_due) {
-    usbp->ep0_in_due = false;
-    if (((usbp->transmitting & 1U) != 0U) && (usbp->epc[0] != NULL)) {
-      usb_prepare_in(usbp, 0U);
+    if ((flags & USBFS_INT_TRANSFER) == 0U) {
+      usbp->ep0_in_due = false;
+      usb_ep0_retry(usbp);
     }
     else {
-      usb_ep0_end_deferral(usbp);
+      pficSetPending(CH32_USBFS_NUMBER);
     }
   }
 

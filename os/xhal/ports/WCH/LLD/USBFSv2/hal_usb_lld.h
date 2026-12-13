@@ -260,7 +260,7 @@ typedef struct {
   /* Last SETUP packet, taken out of the buffer shared by all the endpoint  \
      zero traffic.*/                                                        \
   uint8_t                       setup_pkt[8];                               \
-  /* First control IN packet waiting for the shared buffer.*/               \
+  /* Endpoint zero IN packet waiting for the shared buffer.*/               \
   bool                          ep0_in_pending;                             \
   /* Retries of the deferred packet made by pending the interrupt.*/        \
   uint8_t                       ep0_in_retries;                             \
