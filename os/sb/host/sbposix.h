@@ -69,6 +69,15 @@ typedef struct {
    */
   vfs_io_c                      context;
   /**
+   * @brief   Privileged snapshot of the first syscall pathname.
+   */
+  char                          path1[VFS_CFG_PATHLEN_MAX + 1U];
+  /**
+   * @brief   Privileged snapshot of the second syscall pathname.
+   * @details Used by operations such as rename requiring two paths.
+   */
+  char                          path2[VFS_CFG_PATHLEN_MAX + 1U];
+  /**
    * @brief   Descriptor storage, accessed only through the I/O context.
    */
   vfs_descriptor_t              descriptors[SB_CFG_FD_NUM];
@@ -86,6 +95,7 @@ typedef struct {
 #ifdef __cplusplus
 extern "C" {
 #endif
+  bool __sb_io_copy_path(sb_class_t *sbp, char *dst, const char *path);
   void __sb_io_cleanup(sb_class_t *sbp);
   void sb_sysc_stdio(sb_class_t *sbp, struct port_extctx *ectxp);
 #ifdef __cplusplus

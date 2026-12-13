@@ -537,6 +537,7 @@ static const struct vfs_file_node_vmt terminal_vmt = {
 void vfs_test_sb_native(vfs_fs_c *fsp) {
   static sbsh_state_t shell;
   const char *parse_error;
+  char guest_path[] = "/snapshot";
   uint8_t bytes[64], stat_bytes[sizeof(struct stat) + 1U];
   struct stat st;
   DIR *dir;
@@ -548,6 +549,12 @@ void vfs_test_sb_native(vfs_fs_c *fsp) {
   unsigned entries;
 
   sandbox_setup(fsp);
+  test_assert(__sb_io_copy_path(&sandbox, sandbox.io.path1, guest_path) &&
+              strcmp(sandbox.io.path1, guest_path) == 0,
+              "valid guest path snapshot rejected");
+  memset(guest_path, 'x', sizeof guest_path);
+  test_assert(strcmp(sandbox.io.path1, "/snapshot") == 0,
+              "guest mutation changed privileged path snapshot");
   (void)__vfsfile_objinit_impl(&terminal_node, &terminal_vmt, NULL,
                                VFS_MODE_S_IFCHR, VO_RDWR);
   test_assert(vfsIOInstall(&sandbox.io.context, 0,

@@ -114,8 +114,7 @@ static uint32_t sb_io_stat(sb_class_t *sbp,
     return (uint32_t)CH_RET_ENOSYS;
   }
 
-  if (sb_check_string(sbp, (void *)path,
-                      VFS_CFG_PATHLEN_MAX + 1) == (size_t)0) {
+  if (!__sb_io_copy_path(sbp, sbp->io.path1, path)) {
     return (uint32_t)CH_RET_EFAULT;
   }
 
@@ -123,7 +122,7 @@ static uint32_t sb_io_stat(sb_class_t *sbp,
     return (uint32_t)CH_RET_EFAULT;
   }
 
-  ret = vfsIOStat(&sbp->io.context, path, &vstat);
+  ret = vfsIOStat(&sbp->io.context, sbp->io.path1, &vstat);
   if (!CH_RET_IS_ERROR(ret)) {
     sb_io_copy_stat(statbuf, &vstat);
   }
@@ -137,12 +136,11 @@ static uint32_t sb_io_open(sb_class_t *sbp, const char *path, int flags) {
     return (uint32_t)CH_RET_ENOSYS;
   }
 
-  if (sb_check_string(sbp, (void *)path,
-                      VFS_CFG_PATHLEN_MAX + 1) == (size_t)0) {
+  if (!__sb_io_copy_path(sbp, sbp->io.path1, path)) {
     return (uint32_t)CH_RET_EFAULT;
   }
 
-  return (uint32_t)vfsIOOpen(&sbp->io.context, path, flags);
+  return (uint32_t)vfsIOOpen(&sbp->io.context, sbp->io.path1, flags);
 }
 
 static uint32_t sb_io_close(sb_class_t *sbp, int fd) {
@@ -349,12 +347,11 @@ static uint32_t sb_io_chdir(sb_class_t *sbp, const char *path) {
     return (uint32_t)CH_RET_ENOSYS;
   }
 
-  if (sb_check_string(sbp, (void *)path,
-                      VFS_CFG_PATHLEN_MAX + 1) == (size_t)0) {
+  if (!__sb_io_copy_path(sbp, sbp->io.path1, path)) {
     return (uint32_t)CH_RET_EFAULT;
   }
 
-  return (uint32_t)vfsIOChdir(&sbp->io.context, path);
+  return (uint32_t)vfsIOChdir(&sbp->io.context, sbp->io.path1);
 }
 
 static uint32_t sb_io_getcwd(sb_class_t *sbp, char *buf, size_t size) {
@@ -378,12 +375,11 @@ static uint32_t sb_io_unlink(sb_class_t *sbp, const char *path) {
     return (uint32_t)CH_RET_ENOSYS;
   }
 
-  if (sb_check_string(sbp, (void *)path,
-                      VFS_CFG_PATHLEN_MAX + 1) == (size_t)0) {
+  if (!__sb_io_copy_path(sbp, sbp->io.path1, path)) {
     return (uint32_t)CH_RET_EFAULT;
   }
 
-  return (uint32_t)vfsIOUnlink(&sbp->io.context, path);
+  return (uint32_t)vfsIOUnlink(&sbp->io.context, sbp->io.path1);
 }
 
 static uint32_t sb_io_rename(sb_class_t *sbp,
@@ -394,17 +390,16 @@ static uint32_t sb_io_rename(sb_class_t *sbp,
     return (uint32_t)CH_RET_ENOSYS;
   }
 
-  if (sb_check_string(sbp, (void *)oldpath,
-                      VFS_CFG_PATHLEN_MAX + 1) == (size_t)0) {
+  if (!__sb_io_copy_path(sbp, sbp->io.path1, oldpath)) {
     return (uint32_t)CH_RET_EFAULT;
   }
 
-  if (sb_check_string(sbp, (void *)newpath,
-                      VFS_CFG_PATHLEN_MAX + 1) == (size_t)0) {
+  if (!__sb_io_copy_path(sbp, sbp->io.path2, newpath)) {
     return (uint32_t)CH_RET_EFAULT;
   }
 
-  return (uint32_t)vfsIORename(&sbp->io.context, oldpath, newpath);
+  return (uint32_t)vfsIORename(&sbp->io.context,
+                               sbp->io.path1, sbp->io.path2);
 }
 
 static uint32_t sb_io_mkdir(sb_class_t *sbp, const char *path, mode_t mode) {
@@ -413,12 +408,12 @@ static uint32_t sb_io_mkdir(sb_class_t *sbp, const char *path, mode_t mode) {
     return (uint32_t)CH_RET_ENOSYS;
   }
 
-  if (sb_check_string(sbp, (void *)path,
-                      VFS_CFG_PATHLEN_MAX + 1) == (size_t)0) {
+  if (!__sb_io_copy_path(sbp, sbp->io.path1, path)) {
     return (uint32_t)CH_RET_EFAULT;
   }
 
-  return (uint32_t)vfsIOMkdir(&sbp->io.context, path, (vfs_mode_t)mode);
+  return (uint32_t)vfsIOMkdir(&sbp->io.context, sbp->io.path1,
+                              (vfs_mode_t)mode);
 }
 
 static uint32_t sb_io_rmdir(sb_class_t *sbp, const char *path) {
@@ -427,17 +422,48 @@ static uint32_t sb_io_rmdir(sb_class_t *sbp, const char *path) {
     return (uint32_t)CH_RET_ENOSYS;
   }
 
-  if (sb_check_string(sbp, (void *)path,
-                      VFS_CFG_PATHLEN_MAX + 1) == (size_t)0) {
+  if (!__sb_io_copy_path(sbp, sbp->io.path1, path)) {
     return (uint32_t)CH_RET_EFAULT;
   }
 
-  return (uint32_t)vfsIORmdir(&sbp->io.context, path);
+  return (uint32_t)vfsIORmdir(&sbp->io.context, sbp->io.path1);
 }
 
 /*===========================================================================*/
 /* Module exported functions.                                                */
 /*===========================================================================*/
+
+/**
+ * @brief       Copies a sandbox pathname into privileged storage.
+ * @details     The resulting snapshot is bounded and terminated even if DMA
+ *              changes the sandbox memory after validation.
+ *
+ * @param[in]   sbp           Pointer to the sandbox object.
+ * @param[out]  dst           Privileged path buffer.
+ * @param[in]   path          Sandbox pathname.
+ * @return                    The validation result.
+ * @retval true              The snapshot is valid.
+ * @retval false             The pathname is outside sandbox memory or too
+ *                            long.
+ *
+ * @notapi
+ */
+bool __sb_io_copy_path(sb_class_t *sbp, char *dst, const char *path) {
+  size_t n;
+
+  n = sb_check_string(sbp, path, VFS_CFG_PATHLEN_MAX + 1U);
+  if (n == (size_t)0) {
+    return false;
+  }
+
+  /* The checked guest memory can still be changed asynchronously by DMA.
+     Bound the copy by the checked length and restore its terminator so all
+     later path processing uses an immutable privileged snapshot.*/
+  memcpy(dst, path, n);
+  dst[n - 1U] = '\0';
+
+  return true;
+}
 
 void __sb_io_cleanup(sb_class_t *sbp) {
 

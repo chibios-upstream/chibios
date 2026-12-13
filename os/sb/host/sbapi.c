@@ -311,8 +311,7 @@ void sb_sysc_loadelf(sb_class_t *sbp, struct port_extctx *ectxp) {
     return;
   }
 
-  if ((sb_check_string(sbp, (void *)fname,
-                       VFS_CFG_PATHLEN_MAX + 1) == (size_t)0) ||
+  if (!__sb_io_copy_path(sbp, sbp->io.path1, fname) ||
        !MEM_IS_ALIGNED(buf, MEM_NATURAL_ALIGN) ||
        !MEM_IS_ALIGNED(size, MEM_NATURAL_ALIGN) ||
        !sb_is_valid_write_range(sbp, buf, size)) {
@@ -328,7 +327,8 @@ void sb_sysc_loadelf(sb_class_t *sbp, struct port_extctx *ectxp) {
        regions are zeroed on load, only one loaded image at a time can use
        coherent data within a sandbox.*/
     ncrp = sbGetDiscoverableRegion(sbp, SB_REG_ATTR_CACHEABLE, 0U);
-    ectxp->r0 = (uint32_t)sbElfLoadFile(sbGetRoot(sbp), fname, &ma, ncrp);
+    ectxp->r0 = (uint32_t)sbElfLoadFile(sbGetRoot(sbp), sbp->io.path1,
+                                       &ma, ncrp);
   }
 #else
   (void)sbp;
