@@ -210,6 +210,16 @@
 #error "CH32_USB_USBHS_BUFFERS_SIZE must be a multiple of four"
 #endif
 
+/* An endpoint zero IN packet is written in the buffer shortly after the
+   check that no SETUP packet is being received, see usb_ep0_try_in(), and
+   the time between the two grows as HCLK falls. At high speed a SETUP
+   packet follows its token closely, and the guard was measured on the
+   CH32V205 down to 72MHz only, where the check and the writes took 236ns
+   under DMA load.*/
+#if (CH32_USB_USBHS_HIGH_SPEED == TRUE) && (CH32_HCLK < 72000000U)
+#error "USBHS high speed requires CH32_HCLK of at least 72MHz"
+#endif
+
 /*===========================================================================*/
 /* Driver data structures and types.                                         */
 /*===========================================================================*/
@@ -307,10 +317,12 @@ typedef struct {
   /* Last SETUP packet, taken out of the buffer shared by all the endpoint  \
      zero traffic.*/                                                        \
   uint8_t                       setup_pkt[8];                               \
-  /* The SETUP packet waiting to be served was flagged at the check made   \
-     after an IN packet was written in the endpoint zero buffer, it may be  \
-     damaged.*/                                                             \
-  bool                          ep0_setup_suspect;                          \
+  /* A busy SIE deferred the current endpoint zero IN packet.*/             \
+  bool                          ep0_in_pending;                             \
+  /* Retries of the deferred packet made by pending the interrupt.*/        \
+  uint8_t                       ep0_in_retries;                             \
+  /* The SOF interrupt is enabled only to retry the deferred packet.*/      \
+  bool                          ep0_in_sof;                                 \
   usb_lld_nak_statistics_fields                                             \
   usb_lld_test_mode_fields                                                  \
   /* Endpoints hardware contexts, index zero is endpoint zero.*/            \

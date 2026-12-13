@@ -23,6 +23,7 @@
  * @{
  */
 
+#include <stddef.h>
 #include <string.h>
 
 #include "hal.h"
@@ -45,18 +46,12 @@
 #define USBHS_MAX_PACKET_SIZE               1024U
 
 /**
- * @brief   Time for a SETUP packet to be flagged after it is written in the
- *          endpoint zero buffer, in microseconds, at full and high speed.
- * @details Longest time from the first byte of a SETUP packet reaching the
- *          buffer to the controller flagging the packet, with a margin.
- *          The reference manual gives no bound, this one is empirical:
- *          measured on a CH32V205 at 144 MHz, at most 9.6 us at full
- *          speed (polls up to 5.8 us apart, 7.7 us with polls about 2 us
- *          apart) and 5.8 us at high speed. At high speed the time is
- *          spent inside the chip, it could grow at a lower clock.
+ * @brief   Retries of a deferred endpoint zero IN packet made at once.
+ * @details Each retry pends the interrupt again. Past this number the
+ *          packet is retried at each SOF, so that a SIE that stays busy
+ *          does not keep the interrupt handler running.
  */
-#define USBHS_SETUP_SETTLE_FS_US            16U
-#define USBHS_SETUP_SETTLE_HS_US            12U
+#define USBHS_EP0_IN_RETRIES                8U
 
 /**
  * @brief   Interrupt sources always enabled while the driver is active.
@@ -254,13 +249,114 @@ static void usb_latch_speed(hal_usb_driver_c *usbp) {
 }
 
 /**
+ * @brief   Copies an IN packet into the shared endpoint zero buffer.
+ * @details The SIE can write a SETUP at any time. On the CH32V205, at
+ *          both speeds, the first observed idle after the buffer changed
+ *          was accompanied by RX completion. Check the SIE first, then
+ *          RX_CTRL.DONE, before storing the two words a SETUP can
+ *          overwrite. SETUP_IS alone can still describe the previous
+ *          transaction after the receive completion has been cleared.
+ *          A SETUP starting after the idle read must still reach RAM
+ *          after the stores. Keep this empirical interval short and
+ *          exclude fast interrupts from it. At high speed it is short
+ *          enough from an HCLK of 72MHz, which hal_usb_lld.h requires.
+ *
+ * @param[in] u         pointer to the registers block
+ * @param[in] src       first byte of this packet
+ * @param[in] n         number of bytes in this packet, one to 64
+ * @return              Whether the packet was copied.
+ */
+static bool usb_ep0_try_in(wch_usbhs_t *u, const uint8_t *src, size_t n) {
+  uint32_t head[2] = {0U, 0U};
+  unsigned attempt;
+
+  /* The source need not be aligned or contain a full eight bytes.*/
+  memcpy(head, src, n < sizeof head ? n : sizeof head);
+  /* Bound the work per entry. Restore the incoming interrupt state
+     between attempts so fast interrupts can run.*/
+  for (attempt = 0U; attempt < 8U; attempt++) {
+    uint32_t idle, rx, sts;
+
+    __asm__ volatile ("csrrci %[sts], mstatus, 8" __QINGKE_MASK_FENCE "\n\t"
+                      "lbu %[idle], %[mis](%[usb])\n\t"
+                      "lbu %[rx], %[ctrl](%[usb])\n\t"
+                      "andi %[idle], %[idle], %[free]\n\t"
+                      "andi %[rx], %[rx], %[mask]\n\t"
+                      "beqz %[idle], 1f\n\t"
+                      "bnez %[rx], 1f\n\t"
+                      "sw %[a], 0(%[dst])\n\t"
+                      "sw %[b], 4(%[dst])\n"
+                      "1: andi %[sts], %[sts], 8\n\t"
+                      "csrs mstatus, %[sts]"
+                      : [sts] "=&r" (sts), [idle] "=&r" (idle),
+                        [rx] "=&r" (rx)
+                      : [usb] "r" (u), [dst] "r" (ep0_buffer),
+                        [a] "r" (head[0]), [b] "r" (head[1]),
+                        [mis] "i" (offsetof(wch_usbhs_t, MIS_ST)),
+                        [ctrl] "i" (offsetof(wch_usbhs_t, UEP[0].RX_CTRL)),
+                        [free] "i" (USBHS_MIS_ST_SIE_FREE),
+                        [mask] "i" (USBHS_EP_DONE)
+                      : "memory");
+    if (rx != 0U) {
+      return false;
+    }
+    if (idle != 0U) {
+      /* A SETUP never writes beyond the first eight bytes.*/
+      if (n > sizeof head) {
+        memcpy(ep0_buffer + 2, src + sizeof head, n - sizeof head);
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * @brief   Ends the deferral of an endpoint zero IN packet.
+ * @details The packet was written, or the transfer it belongs to is over.
+ *          The SOF interrupt goes back off if it was enabled only for the
+ *          retries.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ */
+static void usb_ep0_end_deferral(hal_usb_driver_c *usbp) {
+
+  usbp->ep0_in_pending = false;
+  usbp->ep0_in_retries = 0U;
+  if (usbp->ep0_in_sof) {
+    usbp->ep0_in_sof = false;
+    usbp->usbhs->INT_EN &= (uint8_t)~USBHS_INT_SOF_ACT;
+  }
+}
+
+/**
+ * @brief   Defers an endpoint zero IN packet that could not be written.
+ * @details The first retries pend the interrupt. The later ones wait for
+ *          a SOF, the interrupt of which is enabled for them if it is off.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ */
+static void usb_ep0_defer(hal_usb_driver_c *usbp) {
+  wch_usbhs_t *u = usbp->usbhs;
+
+  usbp->ep0_in_pending = true;
+  if (usbp->ep0_in_retries < USBHS_EP0_IN_RETRIES) {
+    usbp->ep0_in_retries++;
+    pficSetPending(CH32_USBHS_NUMBER);
+  }
+  else if ((u->INT_EN & USBHS_INT_SOF_ACT) == 0U) {
+    usbp->ep0_in_sof = true;
+    u->INT_EN |= (uint8_t)USBHS_INT_SOF_ACT;
+  }
+}
+
+/**
  * @brief   Makes the next packet of an IN transfer available to the host.
  * @note    An halted endpoint answers STALL, the packet is exchanged after
  *          the halt condition has been cleared.
- * @note    On endpoint zero a packet with data is followed by a busy wait
- *          of @p USBHS_SETUP_SETTLE_FS_US or @p USBHS_SETUP_SETTLE_HS_US,
- *          in whatever context the function runs, also with the system
- *          locked.
+ * @note    On endpoint zero a packet with data waits, if the SIE is busy,
+ *          for a later pass of the interrupt handler, see
+ *          @p USBHS_EP0_IN_RETRIES.
  * @note    On endpoint zero the packet is withdrawn again if a SETUP
  *          packet is flagged right after it was made available.
  *
@@ -292,36 +388,23 @@ static void usb_prepare_in(hal_usb_driver_c *usbp, usbep_t ep) {
   if (n > (size_t)epcp->in_maxsize) {
     n = (size_t)epcp->in_maxsize;
   }
-  if (n > 0U) {
-    memcpy(sidep->buf, iesp->txbuf + iesp->txlast, n);
-  }
-
   if (ep == 0U) {
-    /* The controller does not protect the shared buffer: a SETUP packet
-       can be received while the buffer is being written, and be written
-       over in whole or in part by the IN packet. Nothing in the buffer
-       tells. The controller flags a SETUP packet some time after its bytes
-       reach the buffer, the check below is made that time after the copy:
-       a packet flagged then may have been written over, it is marked and
-       not exposed to the host, see usb_serve_ep0(). A packet not flagged
-       then is taken as having reached the buffer after the copy, intact,
-       which holds as long as the wait covers the time measured for the
-       flag, see USBHS_SETUP_SETTLE_FS_US. A packet flagged within the
-       wait may be intact too, it is stalled all the same: the host
-       abandoned a transfer to send it, and a host that does not try again
-       fails that request.*/
-    if (n > 0U) {
-      halSftDelayX(HAL_SFT_US2CNT(halSftGetCounterFrequencyX(),
-                                  usbp->high_speed ?
-                                  USBHS_SETUP_SETTLE_HS_US :
-                                  USBHS_SETUP_SETTLE_FS_US));
-    }
-    if (usb_setup_is_latched(u)) {
-      if (n > 0U) {
-        usbp->ep0_setup_suspect = true;
+    if ((n > 0U) && !usb_ep0_try_in(u, iesp->txbuf + iesp->txlast, n)) {
+      /* Leave the endpoint at NAK and the transfer position unchanged.
+         A pending receive ends this data stage, its service ends the
+         deferral. Otherwise the packet is retried later.*/
+      if ((u->UEP[0].RX_CTRL & USBHS_EP_DONE) == 0U) {
+        usb_ep0_defer(usbp);
       }
       return;
     }
+    usb_ep0_end_deferral(usbp);
+    if (usb_setup_is_latched(u)) {
+      return;
+    }
+  }
+  else if (n > 0U) {
+    memcpy(sidep->buf, iesp->txbuf + iesp->txlast, n);
   }
   iesp->txlast += n;
 
@@ -547,7 +630,6 @@ static void usb_serve_out(hal_usb_driver_c *usbp, usbep_t ep, uint8_t rxctrl) {
 static void usb_serve_ep0(hal_usb_driver_c *usbp) {
   wch_usbhs_t *u = usbp->usbhs;
   uint8_t rxctrl, txctrl;
-  bool damaged;
 
   rxctrl = u->UEP[0].RX_CTRL;
   txctrl = u->UEP[0].TX_CTRL;
@@ -564,6 +646,8 @@ static void usb_serve_ep0(hal_usb_driver_c *usbp) {
     if ((rxctrl & USBHS_EP_DONE) == 0U) {
       return;
     }
+
+    usb_ep0_end_deferral(usbp);
 
     /* An OUT packet nobody is waiting for while an IN packet is waiting to
        be sent: the host has moved to the status stage of a control read.
@@ -597,11 +681,9 @@ static void usb_serve_ep0(hal_usb_driver_c *usbp) {
     txctrl = u->UEP[0].TX_CTRL;
   }
 
-  /* SETUP packet. One flagged at the check made after an IN packet was
-     written in the buffer may have been written over, see
-     usb_prepare_in(): the request is unknown.*/
+  /* The new request supersedes any unarmed reply.*/
+  usb_ep0_end_deferral(usbp);
   memcpy(usbp->setup_pkt, ep0_buffer, sizeof usbp->setup_pkt);
-  damaged = usbp->ep0_setup_suspect;
 
   /* The end of the last IN packet of a control transfer and the next SETUP
      packet are often pending together, the former is served first. A
@@ -617,19 +699,12 @@ static void usb_serve_ep0(hal_usb_driver_c *usbp) {
 
   /* Both directions restart from DATA1 and stop answering, this also
      acknowledges the events and removes a stall condition.*/
-  usbp->ep0_setup_suspect   = false;
   usbp->epd[0].in.next_pid  = 1U;
   usbp->epd[0].in.armed     = false;
-  usbp->epd[0].in.halted    = damaged;
+  usbp->epd[0].in.halted    = false;
   usbp->epd[0].out.next_pid = 1U;
   usbp->epd[0].out.armed    = false;
-  usbp->epd[0].out.halted   = damaged;
-  if (damaged) {
-    /* The request is unknown, it fails and the host may try again.*/
-    u->UEP[0].TX_CTRL = (uint8_t)(USBHS_EP_TOG_DATA1 | USBHS_EP_RES_STALL);
-    u->UEP[0].RX_CTRL = (uint8_t)(USBHS_EP_TOG_DATA1 | USBHS_EP_RES_STALL);
-    return;
-  }
+  usbp->epd[0].out.halted   = false;
   u->UEP[0].TX_CTRL = (uint8_t)(USBHS_EP_TOG_DATA1 | USBHS_EP_RES_NAK);
   if (((usbp->setup_pkt[0] & 0x80U) != 0U) &&
       ((usbp->setup_pkt[6] | usbp->setup_pkt[7]) != 0U)) {
@@ -669,6 +744,7 @@ static void usb_withdraw_packets(hal_usb_driver_c *usbp) {
 
   /* Endpoint zero. A SETUP packet waiting to be served is left alone, it
      starts a new request.*/
+  usb_ep0_end_deferral(usbp);
   epdp = &usbp->epd[0];
   if (epdp->in.armed) {
     epdp->in.armed = false;
@@ -728,7 +804,6 @@ static void usb_leave_bus(hal_usb_driver_c *usbp) {
   usbp->epd[0].out.armed = false;
   u->UEP[0].RX_CTRL = (uint8_t)(USBHS_EP_TOG(usbp->epd[0].out.next_pid) |
                                 usb_idle_response(&usbp->epd[0].out));
-  usbp->ep0_setup_suspect = false;
   usbp->suspended         = false;
   usbp->link_ready        = false;
   usbp->high_speed        = false;
@@ -865,6 +940,7 @@ void usb_lld_stop(hal_usb_driver_c *usbp) {
     /* The interrupt flags survive the SIE reset, they are cleared first.*/
     u->INT_EN = 0U;
     pficDisableVector(CH32_USBHS_NUMBER);
+    usb_ep0_end_deferral(usbp);
     u->INT_FG = 0xFFU;
     /* A test mode, if one was entered, ends here.*/
     u->TEST_MODE = 0U;
@@ -1014,7 +1090,8 @@ void usb_lld_init_endpoint(hal_usb_driver_c *usbp, usbep_t ep) {
   if (ep == 0U) {
     /* One buffer for both directions. Nothing is accepted except SETUP
        packets, which do not depend on the receiver response.*/
-    usbp->ep0_setup_suspect = false;
+    usb_ep0_end_deferral(usbp);
+
     epdp->in.buf       = (uint8_t *)ep0_buffer;
     epdp->out.buf      = (uint8_t *)ep0_buffer;
     u->UEP0_DMA        = (uint32_t)ep0_buffer;
@@ -1230,8 +1307,8 @@ void usb_lld_start_out(hal_usb_driver_c *usbp, usbep_t ep) {
 
 /**
  * @brief   Starts a transmit operation on an IN endpoint.
- * @note    On endpoint zero a packet with data is followed by a busy wait,
- *          see @p USBHS_SETUP_SETTLE_FS_US.
+ * @note    A busy SIE can defer a non-empty endpoint zero packet to
+ *          the USB interrupt.
  *
  * @param[in] usbp      pointer to the @p hal_usb_driver_c object
  * @param[in] ep        endpoint number
@@ -1241,6 +1318,9 @@ void usb_lld_start_out(hal_usb_driver_c *usbp, usbep_t ep) {
 void usb_lld_start_in(hal_usb_driver_c *usbp, usbep_t ep) {
   USBInEndpointState *iesp = usbp->epc[ep]->in_state;
 
+  if (ep == 0U) {
+    usb_ep0_end_deferral(usbp);
+  }
   iesp->txlast = 0U;
 
   usb_prepare_in(usbp, ep);
@@ -1543,7 +1623,7 @@ void usb_lld_serve_interrupt(hal_usb_driver_c *usbp) {
   wch_usbhs_t *u = usbp->usbhs;
   uint8_t flags;
   usbep_t ep;
-  bool suspended;
+  bool suspended, retry;
 
   /* While the driver is stopping, and after a failure has taken the device
      off the bus, no event is served and no callback is invoked: an
@@ -1557,6 +1637,7 @@ void usb_lld_serve_interrupt(hal_usb_driver_c *usbp) {
     return;
   }
 
+  retry = usbp->ep0_in_pending;
   flags = u->INT_FG;
   /* Bus reset first: the completions pending at this point belong to
      transfers that died with the bus, the reset procedure discards them.
@@ -1641,10 +1722,11 @@ void usb_lld_serve_interrupt(hal_usb_driver_c *usbp) {
   }
 
   /* SOF handling. The flag is raised by every SOF also when its interrupt
-     is not enabled.*/
+     is not enabled. An interrupt enabled only to retry a deferred endpoint
+     zero packet is not notified.*/
   if ((flags & USBHS_INT_SOF_ACT) != 0U) {
     u->INT_FG = (uint8_t)USBHS_INT_SOF_ACT;
-    if ((u->INT_EN & USBHS_INT_SOF_ACT) != 0U) {
+    if (((u->INT_EN & USBHS_INT_SOF_ACT) != 0U) && !usbp->ep0_in_sof) {
       _usb_isr_invoke_sof_cb(usbp);
     }
   }
@@ -1654,6 +1736,20 @@ void usb_lld_serve_interrupt(hal_usb_driver_c *usbp) {
                      USBHS_INT_FIFO_OV);
   if (flags != 0U) {
     u->INT_FG = flags;
+  }
+
+  /* Give hardware events priority over a deferred copy. The packet is
+     retried only in a pass that started with a deferred packet, and is
+     deferred again if the SIE is still busy.*/
+  if (retry && usbp->ep0_in_pending) {
+    if (((usbp->transmitting & 1U) != 0U) && (usbp->epc[0] != NULL) &&
+        ((u->INT_FG & USBHS_INT_BUS_RST) == 0U)) {
+      usbp->ep0_in_pending = false;
+      usb_prepare_in(usbp, 0U);
+    }
+    else {
+      usb_ep0_end_deferral(usbp);
+    }
   }
 }
 
