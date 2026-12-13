@@ -93,17 +93,18 @@
 #endif
 
 /**
- * @brief   Allows runtime clock configurations above the rated system
- *          frequency.
- * @details Effective only together with @p RP_CLOCK_DYNAMIC. When
- *          @p FALSE (default) the runtime validation rejects any
- *          configuration above the rated maximum system frequency
- *          (@p RP_CLK_SYS_MAX); a boot configuration below the rated
- *          maximum may still switch up to it.
+ * @brief   Allows clock configurations above the rated system frequency.
+ * @details When @p FALSE (default) a boot configuration above the rated
+ *          maximum system frequency (@p RP_CLK_SYS_MAX) is rejected at
+ *          compile time and, with @p RP_CLOCK_DYNAMIC, the runtime
+ *          validation rejects any configuration above it; a boot
+ *          configuration below the rated maximum may still switch up to
+ *          it.
  *          Overclocked operation is outside the device specification;
  *          configurations above the rated frequency must carry an
- *          explicit QMI flash divider and may require a raised core
- *          voltage (@p vreg_mv).
+ *          explicit QMI flash divider (@p RP_QMI_CLKDIV at boot) and may
+ *          require a raised core voltage (@p RP_VREG_MV at boot,
+ *          @p vreg_mv at runtime).
  */
 #if !defined(RP_ALLOW_OVERCLOCK) || defined(__DOXYGEN__)
 #define RP_ALLOW_OVERCLOCK                  FALSE
@@ -123,6 +124,41 @@
  */
 #if !defined(RP_CLK_SYS_OVERCLOCK_MAX) || defined(__DOXYGEN__)
 #define RP_CLK_SYS_OVERCLOCK_MAX            300000000U
+#endif
+
+/**
+ * @brief   Core voltage set at boot in millivolts, 0 or 1100..1300 in
+ *          steps of 50.
+ * @details Zero leaves the regulator untouched. Otherwise the regulator
+ *          is set, and given 1 ms to settle, before clk_sys switches to
+ *          PLL_SYS. A non-zero value requires @p RP_ALLOW_OVERCLOCK, as
+ *          @p vreg_mv does at runtime.
+ */
+#if !defined(RP_VREG_MV) || defined(__DOXYGEN__)
+#define RP_VREG_MV                          0U
+#endif
+
+/**
+ * @brief   Boot flash clock divider, 0 or 1..255.
+ * @details Zero keeps the flash timing the boot ROM programmed, CLKDIV 3
+ *          and RXDELAY 2. Otherwise, before clk_sys switches to PLL_SYS,
+ *          the divider in effect is only raised, the one timing field
+ *          that may change while the flash is read; @p hal_lld_init()
+ *          then sets CLKDIV to this value and RXDELAY to
+ *          @p RP_QMI_RXDELAY from RAM. Required for a system frequency
+ *          above @p RP_CLK_SYS_MAX.
+ */
+#if !defined(RP_QMI_CLKDIV) || defined(__DOXYGEN__)
+#define RP_QMI_CLKDIV                       0U
+#endif
+
+/**
+ * @brief   Boot flash read sample delay in half system clocks, 0..7.
+ * @details Required with a non-zero @p RP_QMI_CLKDIV and rejected without
+ *          it, so it has no default; the boot ROM programs 2.
+ */
+#if defined(__DOXYGEN__)
+#define RP_QMI_RXDELAY                      2U
 #endif
 
 /**
@@ -298,13 +334,49 @@
 #error "RP_CLOCK_DYNAMIC requires tick-less mode, in periodic mode SysTick counts clk_sys and the kernel tick would scale with every switch"
 #endif
 
-#if (RP_ALLOW_OVERCLOCK == TRUE) && (RP_CLOCK_DYNAMIC == FALSE)
-#error "RP_ALLOW_OVERCLOCK requires RP_CLOCK_DYNAMIC"
-#endif
-
 #if (RP_ALLOW_OVERCLOCK == TRUE) &&                                         \
     ((RP_CLK_SYS_OVERCLOCK_MAX) < (RP_CLK_SYS_MAX))
 #error "RP_CLK_SYS_OVERCLOCK_MAX below the rated system frequency"
+#endif
+
+/*
+ * Boot configuration checks, the limits the runtime validation applies
+ * to a halclkcfg_t entry.
+ */
+#if ((RP_CLK_SYS_FREQ) > (RP_CLK_SYS_MAX)) && (RP_ALLOW_OVERCLOCK == FALSE)
+#error "system frequency above RP_CLK_SYS_MAX requires RP_ALLOW_OVERCLOCK"
+#elif (RP_ALLOW_OVERCLOCK == TRUE) &&                                       \
+      ((RP_CLK_SYS_FREQ) > (RP_CLK_SYS_OVERCLOCK_MAX))
+#error "system frequency above RP_CLK_SYS_OVERCLOCK_MAX"
+#elif ((RP_CLK_SYS_FREQ) > (RP_CLK_SYS_MAX)) && (RP_QMI_CLKDIV == 0)
+#error "system frequency above RP_CLK_SYS_MAX requires RP_QMI_CLKDIV"
+#endif
+
+#if (RP_VREG_MV != 0) &&                                                    \
+    ((RP_VREG_MV < 1100) || (RP_VREG_MV > 1300) || ((RP_VREG_MV % 50) != 0))
+#error "RP_VREG_MV out of valid range (0 or 1100-1300 in steps of 50)"
+#elif (RP_VREG_MV != 0) && (RP_ALLOW_OVERCLOCK == FALSE)
+#error "RP_VREG_MV requires RP_ALLOW_OVERCLOCK"
+#endif
+
+#if (RP_QMI_CLKDIV < 0) || (RP_QMI_CLKDIV > 255)
+#error "RP_QMI_CLKDIV out of valid range (0-255)"
+#elif (RP_QMI_CLKDIV > 0) && !defined(RP_QMI_RXDELAY)
+#error "RP_QMI_CLKDIV requires RP_QMI_RXDELAY"
+#elif (RP_QMI_CLKDIV == 0) && defined(RP_QMI_RXDELAY)
+#error "RP_QMI_RXDELAY requires RP_QMI_CLKDIV"
+#elif (RP_QMI_CLKDIV > 0) &&                                                \
+      ((RP_QMI_RXDELAY < 0) || (RP_QMI_RXDELAY > 7))
+#error "RP_QMI_RXDELAY out of valid range (0-7)"
+#endif
+
+/*
+ * A runtime switch reads the flash at the reference frequency while
+ * PLL_SYS relocks, with the boot RXDELAY; halclkcfg_t does not carry one.
+ */
+#if (RP_CLOCK_DYNAMIC == TRUE) && (RP_QMI_CLKDIV > 0) &&                    \
+    defined(RP_QMI_RXDELAY) && (RP_QMI_RXDELAY > RP_QMI_CLKDIV)
+#error "RP_QMI_RXDELAY above RP_QMI_CLKDIV is not supported with RP_CLOCK_DYNAMIC"
 #endif
 
 #if (RP_QMI_CONTINUOUS_READ_MODE < 0) || (RP_QMI_CONTINUOUS_READ_MODE > 0xFF)

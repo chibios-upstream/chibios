@@ -112,7 +112,9 @@
  *          advanced kernel mode.
  * @note    Hardware stacking, nesting and one preemption bit.
  */
-#define RISCV_QINGKE_INTSYSCR_ADVANCED  0x00000007U
+#define RISCV_QINGKE_INTSYSCR_ADVANCED  (INTSYSCR_HWSTKEN |                   \
+                                         INTSYSCR_INESTEN |                   \
+                                         INTSYSCR_PREEMPT_1BIT)
 
 /**
  * @brief   Default value written in the core configuration CSR at reset.

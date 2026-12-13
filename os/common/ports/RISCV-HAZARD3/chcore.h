@@ -530,15 +530,11 @@ struct port_context {
 #if !defined(_FROM_ASM_)
 
 /*
- * Port variables accessed from assembly and inline functions.
+ * Port variables accessed from assembly and inline functions, one element
+ * per core in all modes.
  */
-#if CH_CFG_SMP_MODE == TRUE
 extern volatile bool port_preemption_pending[];
 extern volatile uint8_t port_isr_nesting[];
-#else
-extern volatile bool port_preemption_pending;
-extern volatile uint8_t port_isr_nesting;
-#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -635,7 +631,7 @@ static inline bool port_is_isr_context(void) {
 #if CH_CFG_SMP_MODE == TRUE
   return port_isr_nesting[SIO->CPUID] != 0U;
 #else
-  return port_isr_nesting != 0U;
+  return port_isr_nesting[0] != 0U;
 #endif
 }
 
@@ -651,7 +647,7 @@ static inline void __port_irq_epilogue(void) {
 #if CH_CFG_SMP_MODE == TRUE
   port_preemption_pending[SIO->CPUID] = true;
 #else
-  port_preemption_pending = true;
+  port_preemption_pending[0] = true;
 #endif
 }
 
@@ -795,15 +791,21 @@ static inline void port_setup_context(struct port_context *ctxp,
   ctxp->sp->ra = (uint32_t)__port_thread_start;
 }
 
+#if !defined(port_rt_get_counter_value)
 /**
  * @brief   Returns the current value of the realtime counter.
+ * @note    In this port the realtime counter is the core cycle counter
+ *          @p mcycle, @p port_init() enables it. It wraps every 2^32
+ *          core clock cycles, about 28.6s at 150MHz.
  *
  * @return              The realtime counter value.
  */
-#if !defined(port_rt_get_counter_value)
 static inline rtcnt_t port_rt_get_counter_value(void) {
-  /* Read MTIME from SIO */
-  return *((volatile uint32_t *)(RISCV_SIO_BASE + RISCV_SIO_MTIME_OFFSET));
+  rtcnt_t cnt;
+
+  __asm__ volatile ("csrr %0, mcycle" : "=r"(cnt));
+
+  return cnt;
 }
 #endif
 
