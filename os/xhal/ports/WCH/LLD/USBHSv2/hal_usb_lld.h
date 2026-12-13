@@ -33,12 +33,11 @@
  *          controller, the driver has no support for high bandwidth
  *          endpoints and the reference manual does not say what the
  *          controller sends on an isochronous endpoint with no packet ready
- *          or halted. Initializing one takes the device off the bus and puts
- *          the driver in the @p USB_ERROR state, also when an application
- *          does it on a @p SET_INTERFACE request of a configured device;
- *          in a build with @p CH_DBG_ENABLE_ASSERTS an assertion halts the
- *          system first. The support can come back together with a test of
- *          isochronous transfers.
+ *          or halted. Initializing one is a programming error, caught by an
+ *          assertion in a build with @p CH_DBG_ENABLE_ASSERTS, also when an
+ *          application does it on a @p SET_INTERFACE request of a
+ *          configured device. The support can come back together with a
+ *          test of isochronous transfers.
  * @note    Link power management (LPM) is not supported: the controller's
  *          LPM enable bit is left clear and its LPM events are not handled.
  *          An application that has a BOS descriptor must not advertise the
@@ -129,8 +128,8 @@
  *          buffer when the endpoint is initialized: of the maximum packet
  *          size for the IN direction, of the largest of the two maximum
  *          packet sizes of the endpoint for the OUT direction, both rounded
- *          up to a multiple of four. An endpoint that does not fit is not
- *          enabled and the driver goes in the @p USB_ERROR state.
+ *          up to a multiple of four. Endpoints that do not fit are a
+ *          programming error, caught by an assertion.
  * @note    The default holds one pair of bulk endpoints at high speed, 512
  *          bytes each way, and 512 bytes more. Two such pairs take 2048
  *          bytes, and so does one endpoint with a 1024 bytes IN direction

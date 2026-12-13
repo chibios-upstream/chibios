@@ -330,6 +330,7 @@ bool ch32_usbhs_pll_enable(void) {
 /**
  * @brief   Releases the 480MHz PLL of the USBHS controller.
  * @details The PLL is stopped when its last user releases it.
+ * @pre     Called once for each @p ch32_usbhs_pll_enable() that succeeded.
  *
  * @special
  */
@@ -337,11 +338,10 @@ void ch32_usbhs_pll_disable(void) {
   syssts_t sts;
 
   sts = chSysGetStatusAndLockX();
-  if (usbhs_pll_users > 0U) {
-    usbhs_pll_users--;
-    if ((usbhs_pll_users == 0U) && !usbhs_pll_foreign) {
-      RCC->CTLR &= ~RCC_CTLR_USBHS_PLLON;
-    }
+  chDbgAssert(usbhs_pll_users > 0U, "unbalanced USBHS PLL release");
+  usbhs_pll_users--;
+  if ((usbhs_pll_users == 0U) && !usbhs_pll_foreign) {
+    RCC->CTLR &= ~RCC_CTLR_USBHS_PLLON;
   }
   chSysRestoreStatusX(sts);
 }

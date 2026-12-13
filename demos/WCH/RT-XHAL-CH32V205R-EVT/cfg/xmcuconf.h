@@ -88,15 +88,9 @@
  * USB driver system settings.
  */
 #define CH32_USB_USE_USBHS                  FALSE
-/* A build may select the other speed.*/
-#if !defined(CH32_USB_USBHS_HIGH_SPEED)
 #define CH32_USB_USBHS_HIGH_SPEED           FALSE
-#endif
 #define CH32_USB_USBHS_BUFFERS_SIZE         1536U
-/* A build may leave the SOF interrupt off.*/
-#if !defined(CH32_USB_USBHS_SOF_INTERRUPT)
 #define CH32_USB_USBHS_SOF_INTERRUPT        TRUE
-#endif
 #define CH32_USB_USBHS_NAK_STATISTICS       FALSE
 
 #endif /* XMCUCONF_H */
