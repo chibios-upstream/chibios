@@ -582,7 +582,6 @@ static void usb_serve_out(hal_usb_driver_c *usbp, usbep_t ep, uint8_t rxctrl) {
     }
     oesp->rxcnt  += n;
     oesp->rxsize -= n;
-    oesp->rxpkts -= 1U;
     sidep->next_pid ^= 1U;
   }
 
@@ -607,8 +606,8 @@ static void usb_serve_out(hal_usb_driver_c *usbp, usbep_t ep, uint8_t rxctrl) {
     return;
   }
 
-  /* Short packet or all packets have been received.*/
-  if ((oesp->rxpkts == 0U) || (n < (size_t)epcp->out_maxsize)) {
+  /* Short packet or no more bytes requested.*/
+  if ((oesp->rxsize == 0U) || (n < (size_t)epcp->out_maxsize)) {
     /* Transfer complete.*/
     _usb_isr_invoke_out_cb(usbp, ep);
   }
@@ -1289,19 +1288,6 @@ void usb_lld_read_setup(hal_usb_driver_c *usbp, usbep_t ep, uint8_t *buf) {
  * @notapi
  */
 void usb_lld_start_out(hal_usb_driver_c *usbp, usbep_t ep) {
-  USBOutEndpointState *oesp = usbp->epc[ep]->out_state;
-
-  /* Transfer initialization.*/
-  if (oesp->rxsize == 0U) {
-    /* Special case for zero sized packets.*/
-    oesp->rxpkts = 1U;
-  }
-  else {
-    oesp->rxpkts = (oesp->rxsize / usbp->epc[ep]->out_maxsize) +
-                   (((oesp->rxsize % usbp->epc[ep]->out_maxsize) != 0U) ?
-                    1U : 0U);
-  }
-
   usb_prepare_out(usbp, ep);
 }
 
