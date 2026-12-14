@@ -18,6 +18,11 @@
 
 #include "portab.h"
 
+/* EP1 uses 64 bytes in each direction and EP2 IN uses 8 bytes.*/
+#if CH32_USB_USBHS_BUFFERS_SIZE < (64U + 64U + 8U)
+#error "CDC requires at least 136 bytes of USBHS endpoint buffers"
+#endif
+
 void portab_setup(void) {
 
   /*

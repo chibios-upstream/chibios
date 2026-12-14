@@ -89,7 +89,7 @@
  */
 #define CH32_USB_USE_USBHS                  TRUE
 #define CH32_USB_USBHS_HIGH_SPEED           FALSE
-#define CH32_USB_USBHS_BUFFERS_SIZE         1536U
+#define CH32_USB_USBHS_BUFFERS_SIZE         136U
 #define CH32_USB_USBHS_SOF_INTERRUPT        TRUE
 #define CH32_USB_USBHS_NAK_STATISTICS       FALSE
 

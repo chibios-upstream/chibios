@@ -111,6 +111,11 @@ static bool measuring, gap_seen;
 #define HID_EP_SIZE             (HID_REPORT_SIZE * 2U)
 #endif
 
+/* EP1 IN needs one buffer for the maximum packet, including overrides.*/
+#if CH32_USB_USBHS_BUFFERS_SIZE < HID_EP_SIZE
+#error "USBHS endpoint buffer pool too small for HID_EP_SIZE"
+#endif
+
 #define USB_DESCRIPTOR_HID          0x21U
 #define USB_DESCRIPTOR_HID_REPORT   0x22U
 
