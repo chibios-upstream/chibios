@@ -493,10 +493,10 @@ static void rtc_arm_alarm(uint64_t alarm_ms) {
 
   POWMAN->CLR.TIMER = POWMAN_PASSWORD | POWMAN_TIMER_ALARM;
 
-  /* An interrupt pended by a previous alarm must not be misattributed
-     to the new one: the handler would disable the comparator enabled
-     below. Pending state is cleared after the latched flag has been
-     cleared and before the interrupt is enabled again.*/
+  /* An interrupt pended on this core by a previous alarm is discarded,
+     after the latched flag has been cleared and before the interrupt is
+     enabled again. The handler dismisses one pended on the other core,
+     it finds the flag clear.*/
   nvicClearPending(RP_POWMAN_IRQ_TIMER_NUMBER);
 
   POWMAN->SET.INTE  = POWMAN_PASSWORD | POWMAN_INTE_TIMER;
@@ -515,33 +515,51 @@ static void rtc_arm_alarm(uint64_t alarm_ms) {
  * @isr
  */
 OSAL_IRQ_HANDLER(RP_POWMAN_IRQ_TIMER_HANDLER) {
+#if RTC_SUPPORTS_CALLBACKS == TRUE
+  rtccb_t cb = NULL;
+#endif
 
   OSAL_IRQ_PROLOGUE();
 
-  /* The alarm comparator is level-sensitive (alarm_time >= current_time),
-     so it must be disabled before the latched flag is cleared.*/
-  rtc_disable_alarm(&RTCD1);
-  POWMAN->CLR.TIMER = POWMAN_PASSWORD | POWMAN_TIMER_ALARM;
+  osalSysLockFromISR();
 
-  /* A stale pending interrupt taken after the alarm has been disabled
-     must neither re-arm the alarm nor invoke the callback: an empty
-     mask would otherwise be handled as an alarm repeating every
-     second.*/
-  if (RTCD1.mask != RTC_ALARM_DISABLE_ALL_MATCHING) {
-    if ((RTCD1.mask & RTC_ALARM_NON_REPEATING) != RTC_ALARM_NON_REPEATING) {
-      uint64_t next_alarm_ms = next_match_ms(&RTCD1.alarm, RTCD1.mask,
-                                             powman_now_ms());
-      if (next_alarm_ms != 0) {
-        rtc_arm_alarm(next_alarm_ms);
+  /* The latched flag is tested under the lock. An interrupt left pending
+     by an alarm which was disabled or programmed again in the meantime,
+     from this core or from the other core whose pending state cannot be
+     cleared from here, finds it clear and is dismissed: it must not
+     disable the new alarm nor invoke the callback early.*/
+  if ((POWMAN->TIMER & POWMAN_TIMER_ALARM) != 0U) {
+
+    /* The alarm comparator is level-sensitive
+       (alarm_time >= current_time), so it must be disabled before the
+       latched flag is cleared.*/
+    rtc_disable_alarm(&RTCD1);
+    POWMAN->CLR.TIMER = POWMAN_PASSWORD | POWMAN_TIMER_ALARM;
+
+    /* An alarm which fired before being disabled must neither be
+       re-armed nor invoke the callback: an empty mask would otherwise
+       be handled as an alarm repeating every second.*/
+    if (RTCD1.mask != RTC_ALARM_DISABLE_ALL_MATCHING) {
+      if ((RTCD1.mask & RTC_ALARM_NON_REPEATING) != RTC_ALARM_NON_REPEATING) {
+        uint64_t next_alarm_ms = next_match_ms(&RTCD1.alarm, RTCD1.mask,
+                                               powman_now_ms());
+        if (next_alarm_ms != 0) {
+          rtc_arm_alarm(next_alarm_ms);
+        }
       }
+#if RTC_SUPPORTS_CALLBACKS == TRUE
+      cb = RTCD1.callback;
+#endif
     }
+  }
+
+  osalSysUnlockFromISR();
 
 #if RTC_SUPPORTS_CALLBACKS == TRUE
-    if (RTCD1.callback != NULL) {
-      RTCD1.callback(&RTCD1, RTC_EVENT_ALARM);
-    }
-#endif
+  if (cb != NULL) {
+    cb(&RTCD1, RTC_EVENT_ALARM);
   }
+#endif
 
   OSAL_IRQ_EPILOGUE();
 }
@@ -621,6 +639,25 @@ void rtc_lld_set_time(RTCDriver *rtcp, const RTCDateTime *timespec) {
   POWMAN->SET_TIME_63TO48 = POWMAN_PASSWORD |
                             (uint32_t)((milliseconds >> 48) & 0xFFFFUL);
   POWMAN->SET.TIMER = POWMAN_PASSWORD | POWMAN_TIMER_RUN;
+
+#if RTC_ALARMS > 0
+  /* A repeating alarm is moved to its next match after the new time. The
+     match computed from the previous time would skip occurrences when
+     the time is set backwards and report a missed one at once when it is
+     set forwards.*/
+  if ((rtcp->mask != RTC_ALARM_DISABLE_ALL_MATCHING) &&
+      ((rtcp->mask & RTC_ALARM_NON_REPEATING) != RTC_ALARM_NON_REPEATING)) {
+    uint64_t next_alarm_ms = next_match_ms(&rtcp->alarm, rtcp->mask,
+                                           milliseconds);
+    if (next_alarm_ms != 0) {
+      rtc_arm_alarm(next_alarm_ms);
+    }
+    else {
+      rtc_disable_alarm(rtcp);
+      POWMAN->CLR.TIMER = POWMAN_PASSWORD | POWMAN_TIMER_ALARM;
+    }
+  }
+#endif
 
   /* Leaving a reentrant critical zone.*/
   osalSysRestoreStatusX(sts);

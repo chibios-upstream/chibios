@@ -166,22 +166,32 @@ CH_IRQ_HANDLER(RP_RTC_IRQ_HANDLER) {
  */
 void rtc_lld_serve_interrupt(void) {
   syssts_t sts;
-  bool armed;
+  bool armed = false;
 
-  /* The interrupt is level-based on the match condition, matching must
-     be disabled in order to clear it. The alarm is single-shot through
-     the portable API so matching is not re-enabled.*/
-  rtc_disable_alarm(&RTCD1);
-
-  /* A stale pending interrupt taken after the alarm has been disarmed
-     must not publish the event nor invoke the callback. The fired
-     one-shot alarm reads back as disarmed from here on.*/
   sts = chSysGetStatusAndLockX();
-  armed = (RTCD1.alrmr != 0U);
-  RTCD1.alrmr = 0U;
-  if (armed) {
-    RTCD1.events |= RTC_FLAGS_ALARM_A;
+
+  /* The interrupt status is tested under the lock. An interrupt left
+     pending by an alarm which was disarmed or programmed again in the
+     meantime, from this core or from the other core whose pending state
+     cannot be cleared from here, finds it clear and is dismissed: it must
+     not disarm the new alarm nor report it early.*/
+  if ((RTCD1.rtc->INTS & RTC_INTS_RTC) != 0U) {
+
+    /* The interrupt is level-based on the match condition, matching must
+       be disabled in order to clear it. The alarm is single-shot through
+       the portable API so matching is not re-enabled.*/
+    rtc_disable_alarm(&RTCD1);
+
+    /* An alarm which fired before being disarmed must not publish the
+       event nor invoke the callback. The fired one-shot alarm reads back
+       as disarmed from here on.*/
+    armed = (RTCD1.alrmr != 0U);
+    RTCD1.alrmr = 0U;
+    if (armed) {
+      RTCD1.events |= RTC_FLAGS_ALARM_A;
+    }
   }
+
   chSysRestoreStatusX(sts);
 
   if (armed && (RTCD1.cb != NULL)) {

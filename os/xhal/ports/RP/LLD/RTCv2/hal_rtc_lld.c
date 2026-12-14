@@ -216,24 +216,34 @@ CH_IRQ_HANDLER(RP_POWMAN_IRQ_TIMER_HANDLER) {
  */
 void rtc_lld_serve_interrupt(void) {
   syssts_t sts;
-  bool armed;
+  bool armed = false;
 
-  /* The alarm comparator is level-sensitive (alarm_time >= current
-     time), so it must be disabled before the latched flag is cleared.
-     The alarm is single-shot through the portable API so it is not
-     re-armed.*/
-  rtc_disable_alarm();
-  POWMAN->CLR.TIMER = POWMAN_PASSWORD | POWMAN_TIMER_ALARM;
-
-  /* A stale pending interrupt taken after the alarm has been disarmed
-     must not publish the event nor invoke the callback. The fired
-     one-shot alarm reads back as disarmed from here on.*/
   sts = chSysGetStatusAndLockX();
-  armed = (RTCD1.alrmr != 0U);
-  RTCD1.alrmr = 0U;
-  if (armed) {
-    RTCD1.events |= RTC_FLAGS_ALARM_A;
+
+  /* The latched flag is tested under the lock. An interrupt left pending
+     by an alarm which was disarmed or programmed again in the meantime,
+     from this core or from the other core whose pending state cannot be
+     cleared from here, finds it clear and is dismissed: it must not
+     disarm the new alarm nor report it early.*/
+  if ((POWMAN->TIMER & POWMAN_TIMER_ALARM) != 0U) {
+
+    /* The alarm comparator is level-sensitive (alarm_time >= current
+       time), so it must be disabled before the latched flag is cleared.
+       The alarm is single-shot through the portable API so it is not
+       re-armed.*/
+    rtc_disable_alarm();
+    POWMAN->CLR.TIMER = POWMAN_PASSWORD | POWMAN_TIMER_ALARM;
+
+    /* An alarm which fired before being disarmed must not publish the
+       event nor invoke the callback. The fired one-shot alarm reads back
+       as disarmed from here on.*/
+    armed = (RTCD1.alrmr != 0U);
+    RTCD1.alrmr = 0U;
+    if (armed) {
+      RTCD1.events |= RTC_FLAGS_ALARM_A;
+    }
   }
+
   chSysRestoreStatusX(sts);
 
   if (armed && (RTCD1.cb != NULL)) {
