@@ -116,7 +116,8 @@ flash_error_t efl_lld_read(hal_efl_driver_c *self, flash_offset_t offset,
                            size_t n, uint8_t *rp) {
 
   chDbgCheck((self != NULL) && (rp != NULL) && (n > 0U));
-  chDbgCheck((size_t)offset + n <= (size_t)self->descriptor.size);
+  chDbgCheck((offset < self->descriptor.size) &&
+             (n <= (size_t)(self->descriptor.size - offset)));
   chDbgAssert(self->state == FLASH_READ, "invalid state");
 
   /* Read from memory-mapped XIP region. */
@@ -135,7 +136,9 @@ flash_error_t efl_lld_read(hal_efl_driver_c *self, flash_offset_t offset,
  * @return              An error code.
  * @retval FLASH_NO_ERROR           if the program operation succeeded.
  * @retval FLASH_ERROR_PROGRAM      if the program operation failed.
- * @retval FLASH_ERROR_HW_FAILURE   if access to the memory failed.
+ * @retval FLASH_ERROR_HW_FAILURE   if access to the memory failed or
+ *                                  @p rpEflBeforeXipOff() refused the
+ *                                  operation.
  *
  * @notapi
  */
@@ -145,11 +148,14 @@ flash_error_t efl_lld_program(hal_efl_driver_c *self, flash_offset_t offset,
   syssts_t sts;
 
   chDbgCheck((self != NULL) && (pp != NULL) && (n > 0U));
-  chDbgCheck((size_t)offset + n <= (size_t)self->descriptor.size);
+  chDbgCheck((offset < self->descriptor.size) &&
+             (n <= (size_t)(self->descriptor.size - offset)));
   chDbgAssert(self->state == FLASH_PGM, "invalid state");
 
   /* Allow the application to prepare for XIP becoming unavailable. */
-  rpEflBeforeXipOff();
+  if (!rpEflBeforeXipOff()) {
+    return FLASH_ERROR_HW_FAILURE;
+  }
 
   /* Program in page-sized chunks.  The source data copy is intentionally
    * done outside the system lock while XIP is still enabled; only the
@@ -221,7 +227,9 @@ flash_error_t efl_lld_start_erase_all(hal_efl_driver_c *self) {
  * @return              An error code.
  * @retval FLASH_NO_ERROR           if the erase completed.
  * @retval FLASH_ERROR_ERASE        if the erase operation failed.
- * @retval FLASH_ERROR_HW_FAILURE   if access to the memory failed.
+ * @retval FLASH_ERROR_HW_FAILURE   if access to the memory failed or
+ *                                  @p rpEflBeforeXipOff() refused the
+ *                                  operation.
  *
  * @notapi
  */
@@ -239,7 +247,9 @@ flash_error_t efl_lld_start_erase_sector(hal_efl_driver_c *self,
   offset = (flash_offset_t)sector * RP_FLASH_SECTOR_SIZE;
 
   /* Allow the application to prepare for XIP becoming unavailable. */
-  rpEflBeforeXipOff();
+  if (!rpEflBeforeXipOff()) {
+    return FLASH_ERROR_HW_FAILURE;
+  }
 
   /* Lock the system around the single RAM-resident erase sequence. */
   sts = chSysGetStatusAndLockX();
@@ -351,8 +361,10 @@ flash_error_t efl_lld_verify_erase(hal_efl_driver_c *self,
  * @retval FLASH_ERROR_ERASE        if the erase operation failed.
  * @retval FLASH_ERROR_HW_FAILURE   if @p cmd is not a supported erase
  *                                  command, if the erase extent falls
- *                                  outside the device or if access to
- *                                  the memory failed.
+ *                                  outside the device, if access to
+ *                                  the memory failed or if
+ *                                  @p rpEflBeforeXipOff() refused the
+ *                                  operation.
  *
  * @api
  */
@@ -406,7 +418,12 @@ flash_error_t rpEflStartEraseBlock(hal_efl_driver_c *self,
   }
 
   /* Allow the application to prepare for XIP becoming unavailable. */
-  rpEflBeforeXipOff();
+  if (!rpEflBeforeXipOff()) {
+#if HAL_USE_MUTUAL_EXCLUSION == TRUE
+    drvUnlock(self);
+#endif
+    return FLASH_ERROR_HW_FAILURE;
+  }
 
   /* Erase is one uninterrupted RAM-resident XIP-off transaction, so the
    * whole helper runs under syslock. */
@@ -439,18 +456,21 @@ flash_error_t rpEflStartEraseBlock(hal_efl_driver_c *self,
  *          the XIP-off window, otherwise the caller serializes the
  *          driver accesses.  Do not call it with the driver already
  *          acquired through @p flsAcquireExclusive().
+ * @note    On any error the ID buffer is zeroed, it is never left stale
+ *          or partially written.
  *
  * @param[in,out] self  pointer to an EFL driver instance
  * @param[out] uid      pointer to an 8-byte buffer for the unique ID
  * @return              An error code.
  * @retval FLASH_NO_ERROR           if the unique ID has been read.
  * @retval FLASH_BUSY_ERASING       if there is an erase operation in progress.
- * @retval FLASH_ERROR_HW_FAILURE   on communication or controller
- *                                  failures, including transfer
- *                                  timeouts and XIP exit/restore
- *                                  failures propagated from the lower
- *                                  layer.  No other error codes are
- *                                  returned by this function.
+ * @retval FLASH_ERROR_HW_FAILURE   if @p rpEflBeforeXipOff() refused the
+ *                                  operation, or on communication or
+ *                                  controller failures, including
+ *                                  transfer timeouts and XIP
+ *                                  exit/restore failures propagated from
+ *                                  the lower layer.  No other error
+ *                                  codes are returned by this function.
  *
  * @api
  */
@@ -475,11 +495,18 @@ flash_error_t rpEflReadUniqueId(hal_efl_driver_c *self, uint8_t *uid) {
 #if HAL_USE_MUTUAL_EXCLUSION == TRUE
     drvUnlock(self);
 #endif
+    memset(uid, 0, RP_FLASH_UNIQUE_ID_SIZE);
     return FLASH_BUSY_ERASING;
   }
 
   /* Allow the application to prepare for XIP becoming unavailable. */
-  rpEflBeforeXipOff();
+  if (!rpEflBeforeXipOff()) {
+#if HAL_USE_MUTUAL_EXCLUSION == TRUE
+    drvUnlock(self);
+#endif
+    memset(uid, 0, RP_FLASH_UNIQUE_ID_SIZE);
+    return FLASH_ERROR_HW_FAILURE;
+  }
 
   sts = chSysGetStatusAndLockX();
   err = rp_efl_lld_read_uid_full(self, rx, sizeof(rx));
@@ -495,15 +522,23 @@ flash_error_t rpEflReadUniqueId(hal_efl_driver_c *self, uint8_t *uid) {
   if (err == FLASH_NO_ERROR) {
     memcpy(uid, rx + 4U, RP_FLASH_UNIQUE_ID_SIZE);
   }
+  else {
+    memset(uid, 0, RP_FLASH_UNIQUE_ID_SIZE);
+  }
 
   return err;
 }
 
 /**
  * @brief   Default RP EFL pre-XIP-off hook.
- * @details Weak no-op implementation applications may override.
+ * @details Weak no-op implementation applications may override, it never
+ *          refuses the flash operation.
+ *
+ * @return              Always @p true.
  */
-CC_WEAK void rpEflBeforeXipOff(void) {
+CC_WEAK bool rpEflBeforeXipOff(void) {
+
+  return true;
 }
 
 /**

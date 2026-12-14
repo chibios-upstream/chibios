@@ -212,7 +212,8 @@ CC_FORCE_INLINE
 static inline hal_mailbox_driver_c *mboxObjectInit(hal_mailbox_driver_c *self) {
   extern const struct hal_mailbox_driver_vmt __hal_mailbox_driver_vmt;
 
-  return __mbox_objinit_impl(self, &__hal_mailbox_driver_vmt);
+  return (hal_mailbox_driver_c *)__mbox_objinit_impl(self,
+                                                     &__hal_mailbox_driver_vmt);
 }
 /** @} */
 

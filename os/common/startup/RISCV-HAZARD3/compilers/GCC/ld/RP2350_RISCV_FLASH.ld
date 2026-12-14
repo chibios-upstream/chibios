@@ -167,8 +167,11 @@ SECTIONS
         *(.gnu.linkonce.s.*)
     } > DATA_RAM AT > DATA_RAM_LMA
 
-    /* Initialized data (contiguous with .sdata for CRT0 copy) */
-    .data : ALIGN(4)
+    /* Initialized data (contiguous with .sdata for CRT0 copy).
+       NOTE: ALIGN_WITH_INPUT makes the load address follow the padding
+       inserted in RAM when an input section is aligned to more than 4
+       bytes, CRT0 copies .sdata and .data as a single block. */
+    .data : ALIGN_WITH_INPUT
     {
         *(.data)
         *(.data.*)
@@ -292,6 +295,8 @@ SECTIONS
 
     ASSERT((__embedded_block_end__ - __flash_binary_start) <= 4096,
            "embedded block must be within the first 4096 image bytes")
+    ASSERT((LOADADDR(.data) - LOADADDR(.sdata)) == (ADDR(.data) - ADDR(.sdata)),
+           ".sdata and .data must be equally spaced in flash and in RAM")
     ASSERT((_vectors & 63) == 0,
            "Hazard3 vector table must be 64-byte aligned")
     ASSERT(_vectors == __vectors_base__,

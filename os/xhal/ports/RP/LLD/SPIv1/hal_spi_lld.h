@@ -162,9 +162,9 @@
 #error "HAL_USE_SPI requires HAL_USE_PAL"
 #endif
 
-/* IRQ and DMA settings checks. The IRQ priority is used for the DMA
-   channels vector whose handler interacts with the kernel, therefore a
-   kernel-compatible priority is required.*/
+/* IRQ and DMA settings checks. The IRQ priority is used for the SSP
+   vector and for the DMA channels vector, both handlers interact with
+   the kernel, therefore a kernel-compatible priority is required.*/
 #if RP_SPI_USE_SPI0 &&                                                      \
     !CH_IRQ_IS_VALID_KERNEL_PRIORITY(RP_IRQ_SPI0_PRIORITY)
 #error "Invalid IRQ priority assigned to SPI0"
@@ -285,6 +285,20 @@
  *          the driver state transition, within the same critical section.
  *          This serializes completions, errors and aborts across both
  *          cores.
+ * @note    The SSP receive overrun interrupt is unmasked only while the
+ *          generation is odd. Its service checks the generation and the
+ *          overrun flag under the system lock and terminates the transfer
+ *          through the stop path, the SSP drops the overrunning frame and
+ *          the RX DMA sequence would otherwise never complete.
+ * @note    RP devices have one NVIC per core, @p drvStart() enables the
+ *          SSP vector on the calling core, the core that also serves the
+ *          DMA channel interrupts. A stop performed by the other core
+ *          disables the vector on that core only, the enable left on the
+ *          starting core is harmless because a pending service finds an
+ *          even generation and does not access the SSP. If the driver is
+ *          then started by the other core both cores serve the vector,
+ *          the checks under the system lock make the second service a
+ *          no-op.
  */
 #define spi_lld_driver_fields                                               \
   /* Pointer to the SPIx registers block.*/                                 \

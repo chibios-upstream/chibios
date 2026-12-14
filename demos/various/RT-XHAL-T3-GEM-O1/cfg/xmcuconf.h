@@ -63,6 +63,11 @@
 #define AM67_PWM_USE_ECAP0                  TRUE
 
 /*
+ * WDG driver system settings.
+ */
+#define AM67_WDG_USE_RTI0                   TRUE
+
+/*
  * MAILBOX driver system settings.
  */
 #define AM67_MAILBOX_USE_MAILBOX0           TRUE
