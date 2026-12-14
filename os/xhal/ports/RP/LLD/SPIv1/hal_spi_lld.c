@@ -126,6 +126,21 @@ static bool spi_lld_validate_config(const hal_spi_config_t *config,
 }
 
 /**
+ * @brief   Closes the transfer generation.
+ * @details The generation counter becomes even, claiming the terminal
+ *          event of the transfer in flight. The receive overrun interrupt
+ *          is masked, it is only unmasked while a transfer is in flight.
+ * @note    Must be called with the system lock held.
+ *
+ * @param[in] spip      pointer to the @p SPIDriver object
+ */
+static void spi_lld_tgen_close(SPIDriver *spip) {
+
+  spip->tgen++;
+  spip->spi->SSPIMSC = 0U;
+}
+
+/**
  * @brief   Shared end-of-rx service routine.
  * @details The terminal event is claimed against the transfer generation
  *          counter before any driver state transition, see the notes in
@@ -154,7 +169,7 @@ static void spi_lld_serve_rx_interrupt(SPIDriver *spip, uint32_t ct) {
   /* DMA errors handling.*/
   if ((ct & DMA_CTRL_TRIG_AHB_ERROR) != 0U) {
     if (((gen & 1U) != 0U) && (gen == spip->tgen)) {
-      spip->tgen++;
+      spi_lld_tgen_close(spip);
 
       /* Stopping DMAs within the claim critical section, the channels
          cannot belong to a transfer started concurrently by the other
@@ -181,7 +196,7 @@ static void spi_lld_serve_rx_interrupt(SPIDriver *spip, uint32_t ct) {
     if (((gen & 1U) != 0U) && (gen == spip->tgen) &&
         ((spip->dmarx->channel->CTRL_TRIG & DMA_CTRL_TRIG_EN) == 0U) &&
         (dmaChannelGetCounterX(spip->dmarx) == 0U)) {
-      spip->tgen++;
+      spi_lld_tgen_close(spip);
       _spi_isr_complete_code_i(spip);
     }
   }
@@ -213,7 +228,7 @@ static void spi_lld_serve_tx_interrupt(SPIDriver *spip, uint32_t ct) {
   if ((ct & DMA_CTRL_TRIG_AHB_ERROR) != 0U) {
     chSysLockFromISR();
     if (((gen & 1U) != 0U) && (gen == spip->tgen)) {
-      spip->tgen++;
+      spi_lld_tgen_close(spip);
 
       /* Stopping DMAs within the claim critical section, the channels
          cannot belong to a transfer started concurrently by the other
@@ -238,9 +253,48 @@ static void spi_lld_serve_tx_interrupt(SPIDriver *spip, uint32_t ct) {
 }
 
 /**
+ * @brief   Shared SSP service routine.
+ * @details Serves the receive overrun interrupt. The SSP discards a frame
+ *          received while its RX FIFO is full, the RX DMA sequence then
+ *          stays short of its count and would never complete, the
+ *          transfer is stopped and reported as failed instead.
+ * @note    The SSP is only accessed while a transfer is in flight: the
+ *          interrupt is unmasked by the transfer start and masked when
+ *          the terminal event is claimed. A service left pending on a
+ *          core by a terminated transfer, possibly after a stop performed
+ *          by the other core which put the SSP in reset, is discarded.
+ * @note    The system lock, the SMP spinlock, is held while
+ *          @p spi_lld_stop_transfer() waits for up to 8 frames still in
+ *          the TX FIFO to be clocked out, about 1-2 us at the bit rates
+ *          where overruns happen.
+ *
+ * @param[in] spip      pointer to the @p SPIDriver object
+ */
+static void spi_lld_serve_interrupt(SPIDriver *spip) {
+
+  chSysLockFromISR();
+
+  if (((spip->tgen & 1U) != 0U) &&
+      ((spip->spi->SSPMIS & SPI_SSPMIS_RORMIS) != 0U)) {
+
+    /* Claiming the terminal event, stopping the DMA channels and
+       draining the SSP, the overrun condition is cleared by the next
+       transfer start.*/
+    (void) spi_lld_stop_transfer(spip, NULL);
+
+    /* Reporting the failure.*/
+    _spi_isr_error_code_i(spip);
+  }
+
+  chSysUnlockFromISR();
+}
+
+/**
  * @brief   Opens a new transfer generation.
  * @details The generation counter becomes odd, marking a transfer in
- *          flight with an unclaimed terminal event.
+ *          flight with an unclaimed terminal event. The receive overrun
+ *          interrupt is unmasked after clearing a condition left by a
+ *          previous transfer.
  * @note    Must be called with the system lock held, the transfer start
  *          methods are invoked in I-class context by the shared driver.
  *
@@ -251,6 +305,8 @@ static void spi_lld_tgen_open(SPIDriver *spip) {
   chDbgAssert((spip->tgen & 1U) == 0U, "transfer already in flight");
 
   spip->tgen++;
+  spip->spi->SSPICR  = SPI_SSPICR_RORIC;
+  spip->spi->SSPIMSC = SPI_SSPIMSC_RORIM;
 }
 
 /**
@@ -310,8 +366,8 @@ static msg_t spi_lld_get_dma(SPIDriver *spip, uint32_t rxchn,
 /**
  * @brief   SPI deactivation.
  * @details Masks the DMA interrupts, stops any DMA activity, disables the
- *          SSP, releases the DMA channels and finally puts the peripheral
- *          back in reset.
+ *          SSP, releases the DMA channels, disables the SSP vector and
+ *          finally puts the peripheral back in reset.
  *          Shared by the stop path and by the start failure rollback.
  *
  * @param[in] spip      pointer to the @p SPIDriver object
@@ -341,15 +397,19 @@ static void spi_lld_deactivate(SPIDriver *spip) {
   spip->dmarx = NULL;
   spip->dmatx = NULL;
 
+  /* The SSP vector is disabled on the calling core only, see the notes
+     in the driver header.*/
   if (false) {
   }
 #if RP_SPI_USE_SPI0 == TRUE
   else if (&SPID0 == spip) {
+    nvicDisableVector(RP_SPI0_IRQ_NUMBER);
     rp_peripheral_reset(RESETS_ALLREG_SPI0);
   }
 #endif
 #if RP_SPI_USE_SPI1 == TRUE
   else if (&SPID1 == spip) {
+    nvicDisableVector(RP_SPI1_IRQ_NUMBER);
     rp_peripheral_reset(RESETS_ALLREG_SPI1);
   }
 #endif
@@ -361,6 +421,38 @@ static void spi_lld_deactivate(SPIDriver *spip) {
 /*===========================================================================*/
 /* Driver interrupt handlers.                                                */
 /*===========================================================================*/
+
+#if (RP_SPI_USE_SPI0 == TRUE) || defined(__DOXYGEN__)
+/**
+ * @brief   SPI0 interrupt handler.
+ *
+ * @isr
+ */
+CH_IRQ_HANDLER(RP_SPI0_IRQ_HANDLER) {
+
+  CH_IRQ_PROLOGUE();
+
+  spi_lld_serve_interrupt(&SPID0);
+
+  CH_IRQ_EPILOGUE();
+}
+#endif
+
+#if (RP_SPI_USE_SPI1 == TRUE) || defined(__DOXYGEN__)
+/**
+ * @brief   SPI1 interrupt handler.
+ *
+ * @isr
+ */
+CH_IRQ_HANDLER(RP_SPI1_IRQ_HANDLER) {
+
+  CH_IRQ_PROLOGUE();
+
+  spi_lld_serve_interrupt(&SPID1);
+
+  CH_IRQ_EPILOGUE();
+}
+#endif
 
 /*===========================================================================*/
 /* Driver exported functions.                                                */
@@ -423,6 +515,7 @@ msg_t spi_lld_start(SPIDriver *spip) {
       return msg;
     }
     rp_peripheral_unreset(RESETS_ALLREG_SPI0);
+    nvicEnableVector(RP_SPI0_IRQ_NUMBER, RP_IRQ_SPI0_PRIORITY);
   }
 #endif
 #if RP_SPI_USE_SPI1 == TRUE
@@ -435,6 +528,7 @@ msg_t spi_lld_start(SPIDriver *spip) {
       return msg;
     }
     rp_peripheral_unreset(RESETS_ALLREG_SPI1);
+    nvicEnableVector(RP_SPI1_IRQ_NUMBER, RP_IRQ_SPI1_PRIORITY);
   }
 #endif
   else {
@@ -683,7 +777,7 @@ msg_t spi_lld_receive(SPIDriver *spip, size_t n, void *rxbuf) {
  * @brief   Aborts the ongoing SPI operation, if any.
  * @note    This function is invoked with the system lock held, the
  *          terminal event claim is therefore atomic with respect to the
- *          claims performed by the DMA services on either core.
+ *          claims performed by the DMA and SSP services on either core.
  *
  * @param[in] spip      pointer to the @p SPIDriver object
  * @param[out] sizep    pointer to the counter of frames not yet transferred
@@ -702,7 +796,7 @@ msg_t spi_lld_stop_transfer(SPIDriver *spip, size_t *sizep) {
      still performed because it is idempotent on idle channels and,
      after a DMA error, it is the only path draining the SSP FIFOs.*/
   if ((spip->tgen & 1U) != 0U) {
-    spip->tgen++;
+    spi_lld_tgen_close(spip);
   }
 
   /* No new data requests from the SSP while aborting, the abort

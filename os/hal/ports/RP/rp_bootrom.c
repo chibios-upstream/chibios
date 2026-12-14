@@ -34,8 +34,16 @@
 #if defined(RP2040)
 #define RP_ROM_BOOTROM_TABLE_LOOKUP_OFFSET   0x18U
 #define RP_ROM_BOOTROM_DATA_TABLE_OFFSET     0x16U
+#elif defined(__riscv)
+/* The RISC-V lookup pointers are located right below the RISC-V ROM entry
+   point at 0x7DFC, the pointers at 0x14 and 0x16 are for ARM code only.
+   The function lookup returns the address of the table entry, which holds
+   a jump instruction, the data lookup returns the value in the entry.*/
+#define RP_ROM_BOOTROM_TABLE_LOOKUP_OFFSET   0x7DFAU
+#define RP_ROM_BOOTROM_DATA_LOOKUP_OFFSET    0x7DF8U
 #else
 #define RP_ROM_BOOTROM_TABLE_LOOKUP_OFFSET   0x16U
+#define RP_ROM_BOOTROM_DATA_LOOKUP_OFFSET    0x16U
 #endif
 
 static inline void *rp_rom_hword_ptr(uint32_t addr) {
@@ -112,7 +120,7 @@ void *rpRomDataLookupX(uint32_t code) {
 
   rom_table_lookup =
       (rp_rom_table_lookup_2350_fn_t)rp_rom_hword_ptr(
-          RP_ROM_BOOTROM_TABLE_LOOKUP_OFFSET);
+          RP_ROM_BOOTROM_DATA_LOOKUP_OFFSET);
 
   return rom_table_lookup(code, RP_ROM_RT_FLAG_DATA);
 #endif
