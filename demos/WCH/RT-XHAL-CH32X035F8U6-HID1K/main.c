@@ -32,6 +32,11 @@
 #include "ch.h"
 #include "hal.h"
 
+/* USBFS reserves one 64-byte buffer for EP1 IN, even for short reports.*/
+#if CH32_USB_USBFS_BUFFERS_SIZE < 64U
+#error "HID requires at least 64 bytes of USBFS endpoint buffers"
+#endif
+
 /*===========================================================================*/
 /* Results.                                                                  */
 /*===========================================================================*/
@@ -58,7 +63,7 @@ struct hid_stats {
   uint32_t                  count[STATS_SECONDS];   /* Reports per second.*/
   uint32_t                  min_gap[STATS_SECONDS]; /* Cycles between two.*/
   uint32_t                  max_gap[STATS_SECONDS];
-  uint32_t                  sofs;               /* SOF events measuring.*/
+  uint32_t                  sofs;               /* Timer notifications.*/
   uint32_t                  wakeups;            /* Stream restarts.*/
   uint32_t                  reserved[6];
   uint32_t                  gap_hist[40];       /* Time between gaps, ms.*/
@@ -556,7 +561,7 @@ static void print_results(void) {
   print_u(hid_stats.seconds);
   print(" s, ");
   print_u(hid_stats.sofs);
-  print(" start of frame events\r\n");
+  print(" emulated start of frame events\r\n");
 }
 
 /*

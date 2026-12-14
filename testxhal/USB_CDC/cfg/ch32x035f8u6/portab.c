@@ -18,6 +18,11 @@
 
 #include "portab.h"
 
+/* USBFS reserves 64 bytes each for EP1 IN, EP1 OUT and EP2 IN.*/
+#if CH32_USB_USBFS_BUFFERS_SIZE < (3U * 64U)
+#error "CDC requires at least 192 bytes of USBFS endpoint buffers"
+#endif
+
 void portab_setup(void) {
 
   /*

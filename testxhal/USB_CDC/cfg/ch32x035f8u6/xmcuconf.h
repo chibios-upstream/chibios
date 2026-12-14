@@ -71,7 +71,7 @@
 #define CH32_USB_USE_USBFS                  TRUE
 #define CH32_USB_USBFS_VDD_5V               TRUE
 #define CH32_USB_USBFS_SOF_NOTIFY           TRUE
-#define CH32_USB_USBFS_BUFFERS_SIZE         768U
+#define CH32_USB_USBFS_BUFFERS_SIZE         192U
 #define CH32_USB_USBFS_WAKEUP_DURATION      8U
 
 #endif /* XMCUCONF_H */
