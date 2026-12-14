@@ -238,7 +238,7 @@ static void adc_lld_serve_dma_interrupt(void *p, uint32_t ct) {
           }
         }
         else {
-          /* depth == 1: no half-buffer, just re-arm full buffer.*/
+          /* Depth of one: no half buffer, the full buffer is re-armed.*/
           dest = adcp->samples;
           count = total;
           full = true;
