@@ -76,11 +76,11 @@
 #define AM67_HAS_MAILBOX0                   FALSE
 #endif
 
-#if AM67_MAILBOX_USE_MAILBOX0 && !AM67_HAS_MAILBOX0
+#if (AM67_MAILBOX_USE_MAILBOX0 == TRUE) && (AM67_HAS_MAILBOX0 == FALSE)
 #error "MAILBOX0 not present in the selected device"
 #endif
 
-#if !AM67_MAILBOX_USE_MAILBOX0
+#if AM67_MAILBOX_USE_MAILBOX0 == FALSE
 #error "MAILBOX driver activated but no mailbox cluster assigned"
 #endif
 
@@ -97,7 +97,8 @@
  */
 #define mailbox_lld_driver_fields                                           \
   TI_MAILBOX_TypeDef        *mbx;                                           \
-  uint32_t                  irq
+  uint32_t                  irq;                                            \
+  uint32_t                  user
 
 /**
  * @brief   Low level fields of the MAILBOX configuration structure.
@@ -119,7 +120,7 @@
 /* External declarations.                                                    */
 /*===========================================================================*/
 
-#if AM67_MAILBOX_USE_MAILBOX0 && !defined(__DOXYGEN__)
+#if (AM67_MAILBOX_USE_MAILBOX0 == TRUE) && !defined(__DOXYGEN__)
 extern MailboxDriver MAILBOXD1;
 #endif
 

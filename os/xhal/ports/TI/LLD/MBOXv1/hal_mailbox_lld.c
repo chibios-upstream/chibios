@@ -105,16 +105,20 @@ static uint32_t mailbox_nonempty(MailboxDriver *mbp, uint32_t fifos) {
 /**
  * @brief   Validates a configuration.
  *
+ * @param[in] mbp       pointer to the @p MailboxDriver object
  * @param[in] config    configuration to be validated
  * @return              The configuration if valid, @p NULL otherwise.
  */
-static const MailboxConfig *mailbox_validate_config(const MailboxConfig *config) {
+static const MailboxConfig *mailbox_validate_config(MailboxDriver *mbp,
+                                                    const MailboxConfig *config) {
 
   if (config == NULL) {
     return NULL;
   }
 
-  if ((config->user >= TI_MAILBOX_NUM_USERS) ||
+  /* The vector of the driver serves one interrupt user only, any other user
+     would enable bits that never interrupt this core.*/
+  if ((config->user != mbp->user) ||
       ((config->rx_fifos & ~MAILBOX_FIFO_MASK) != 0U)) {
     return NULL;
   }
@@ -177,6 +181,10 @@ static void mailbox_serve_interrupt(MailboxDriver *mbp) {
     fifos = mailbox_nonempty(mbp, fifos);
     irqp->ENABLE_SET = pending & ~mailbox_newmsg_bits(fifos);
   }
+
+  /* After the rounds and the masking: the waiting thread finds the FIFOs
+     through mboxGetPendingX(), masked ones included.*/
+  __mbox_wakeup_rx(mbp);
 }
 
 /**
@@ -219,6 +227,7 @@ void mailbox_lld_init(void) {
   mboxObjectInit(&MAILBOXD1);
   MAILBOXD1.mbx = (TI_MAILBOX_TypeDef *)(void *)AM67_MAILBOX0_BASE;
   MAILBOXD1.irq = AM67_MAILBOX0_IRQ;
+  MAILBOXD1.user = AM67_MAILBOX0_IRQ_USER;
 #endif
 }
 
@@ -302,7 +311,7 @@ const MailboxConfig *mailbox_lld_setcfg(MailboxDriver *mbp,
 
   chDbgCheck(mbp != NULL);
 
-  if (mailbox_validate_config(config) == NULL) {
+  if (mailbox_validate_config(mbp, config) == NULL) {
     return NULL;
   }
 
@@ -315,6 +324,10 @@ const MailboxConfig *mailbox_lld_setcfg(MailboxDriver *mbp,
     return NULL;
   }
 
+  /* The handler derives the expected sources from mbp->config, it must see
+     the new set before any enable is written, the class stores the same
+     pointer again on return.*/
+  mbp->config = config;
   mbp->mbx->IRQ[config->user].ENABLE_CLR =
     mailbox_newmsg_bits(oldcfg->rx_fifos & ~config->rx_fifos);
   mbp->mbx->IRQ[config->user].ENABLE_SET =
@@ -353,16 +366,24 @@ const MailboxConfig *mailbox_lld_selcfg(MailboxDriver *mbp, unsigned cfgnum) {
  * @notapi
  */
 msg_t mailbox_lld_post(MailboxDriver *mbp, uint32_t fifo, uint32_t msg) {
+  syssts_t sts;
+  msg_t ret;
 
   chDbgCheck(fifo < TI_MAILBOX_NUM_FIFOS);
 
+  /* The check and the write are one zone, a poster in the callback could
+     take the last slot in between.*/
+  sts = chSysGetStatusAndLockX();
   if ((mbp->mbx->FIFOSTATUS[fifo] & TI_MAILBOX_FIFOSTATUS_FULL) != 0U) {
-    return HAL_RET_HW_BUSY;
+    ret = HAL_RET_HW_BUSY;
   }
+  else {
+    mbp->mbx->MESSAGE[fifo] = msg;
+    ret = HAL_RET_SUCCESS;
+  }
+  chSysRestoreStatusX(sts);
 
-  mbp->mbx->MESSAGE[fifo] = msg;
-
-  return HAL_RET_SUCCESS;
+  return ret;
 }
 
 /**
@@ -379,10 +400,16 @@ msg_t mailbox_lld_post(MailboxDriver *mbp, uint32_t fifo, uint32_t msg) {
  */
 msg_t mailbox_lld_fetch(MailboxDriver *mbp, uint32_t fifo, uint32_t *msgp) {
   const MailboxConfig *config = (const MailboxConfig *)mbp->config;
+  syssts_t sts;
 
   chDbgCheck(fifo < TI_MAILBOX_NUM_FIFOS);
 
+  /* The check, the read and the unmask are one zone, the callback could
+     drain the FIFO in between.*/
+  sts = chSysGetStatusAndLockX();
   if ((mbp->mbx->MSGSTATUS[fifo] & TI_MAILBOX_MSGSTATUS_MASK) == 0U) {
+    chSysRestoreStatusX(sts);
+
     return HAL_RET_NO_RESOURCE;
   }
 
@@ -393,6 +420,7 @@ msg_t mailbox_lld_fetch(MailboxDriver *mbp, uint32_t fifo, uint32_t *msgp) {
       ((mbp->mbx->MSGSTATUS[fifo] & TI_MAILBOX_MSGSTATUS_MASK) == 0U)) {
     mbp->mbx->IRQ[config->user].ENABLE_SET = TI_MAILBOX_IRQ_NEWMSG(fifo);
   }
+  chSysRestoreStatusX(sts);
 
   return HAL_RET_SUCCESS;
 }
