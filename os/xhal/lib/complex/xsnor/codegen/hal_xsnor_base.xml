@@ -673,6 +673,7 @@ return err;</implementation>
                 <brief>Leaves the memory mapped mode.</brief>
                 <api />
                 <implementation>
+
 chDbgCheck(self != NULL);
 chDbgAssert(self->state == FLASH_MMAP, "invalid state");
 
@@ -867,6 +868,7 @@ return xcfg;]]></implementation>
             </method>
             <method shortname="selcfg">
               <implementation><![CDATA[
+
 (void)self;
 (void)cfgnum;
 
