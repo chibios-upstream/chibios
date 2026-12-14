@@ -130,6 +130,7 @@ static void __sch_reschedule_behind(void) {
 
   /* Picks the first thread from the ready queue and makes it current.*/
   ntp = threadref(ch_pqueue_remove_highest(&oip->rlist.pqueue));
+  __dbg_remote_resched_clear(oip);
   ntp->state = CH_STATE_CURRENT;
   __instance_set_currthread(oip, ntp);
 
@@ -166,6 +167,7 @@ static void __sch_reschedule_ahead(void) {
 
   /* Picks the first thread from the ready queue and makes it current.*/
   ntp = threadref(ch_pqueue_remove_highest(&oip->rlist.pqueue));
+  __dbg_remote_resched_clear(oip);
   ntp->state = CH_STATE_CURRENT;
   __instance_set_currthread(oip, ntp);
 
@@ -360,6 +362,7 @@ void chSchGoSleepS(tstate_t newstate) {
 
   /* Next thread in ready list becomes current.*/
   ntp = threadref(ch_pqueue_remove_highest(&oip->rlist.pqueue));
+  __dbg_remote_resched_clear(oip);
   ntp->state = CH_STATE_CURRENT;
   __instance_set_currthread(oip, ntp);
 
@@ -436,8 +439,7 @@ void chSchWakeupS(thread_t *ntp, msg_t msg) {
 
   chDbgCheckClassS();
 
-  chDbgAssert((oip->rlist.pqueue.next == &oip->rlist.pqueue) ||
-              (oip->rlist.current->hdr.pqueue.prio >= oip->rlist.pqueue.next->prio),
+  chDbgAssert(__dbg_priority_order_ok(oip),
               "priority order violation");
 
   /* Storing the message to be retrieved by the target thread when it will
@@ -557,6 +559,7 @@ void chSchDoPreemption(void) {
 
   /* Picks the first thread from the ready queue and makes it current.*/
   ntp = threadref(ch_pqueue_remove_highest(&oip->rlist.pqueue));
+  __dbg_remote_resched_clear(oip);
   ntp->state = CH_STATE_CURRENT;
   __instance_set_currthread(oip, ntp);
 
@@ -668,6 +671,7 @@ thread_t *chSchSelectFirst(void) {
 
   /* Picks the first thread from the ready queue and makes it current.*/
   ntp = threadref(ch_pqueue_remove_highest(&oip->rlist.pqueue));
+  __dbg_remote_resched_clear(oip);
   ntp->state = CH_STATE_CURRENT;
   __instance_set_currthread(oip, ntp);
 
