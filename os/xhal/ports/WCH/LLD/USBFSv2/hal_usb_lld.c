@@ -955,6 +955,18 @@ static void usb_leave_bus(hal_usb_driver_c *usbp) {
 
 #if (CH32_USB_USBFS_SOF_NOTIFY == TRUE) || defined(__DOXYGEN__)
 /**
+ * @brief   Checks whether the device can receive a frame notification.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ * @return              The check result.
+ */
+static inline bool usb_sof_enabled(hal_usb_driver_c *usbp) {
+
+  return (bool)((usbp->state == USB_ACTIVE) && !usbp->suspended &&
+                ((usbp->usbfs->BASE_CTRL & USBFS_BASE_CTRL_DEV_PU_EN) != 0U));
+}
+
+/**
  * @brief   Start of frame timer callback.
  * @details The notification is sent by the interrupt handler of the
  *          controller, made pending here: the binder is then never entered
@@ -968,12 +980,14 @@ static void usb_sof_tick(virtual_timer_t *vtp, void *p) {
 
   (void)vtp;
 
-  usbp->sof_due = true;
+  usbp->sof_due = usb_sof_enabled(usbp);
   if (usbp->ep0_in_pending) {
-    /* A deferred endpoint zero packet past its immediate retries.*/
+    /* Endpoint zero needs retries even before configuration.*/
     usbp->ep0_in_due = true;
   }
-  pficSetPending(CH32_USBFS_NUMBER);
+  if (usbp->sof_due || usbp->ep0_in_due) {
+    pficSetPending(CH32_USBFS_NUMBER);
+  }
 }
 #endif
 
@@ -1848,8 +1862,7 @@ void usb_lld_serve_interrupt(hal_usb_driver_c *usbp) {
      device is configured, attached and the bus is not suspended.*/
   if (usbp->sof_due) {
     usbp->sof_due = false;
-    if ((usbp->state == USB_ACTIVE) && !usbp->suspended &&
-        ((u->BASE_CTRL & USBFS_BASE_CTRL_DEV_PU_EN) != 0U)) {
+    if (usb_sof_enabled(usbp)) {
       _usb_isr_invoke_sof_cb(usbp);
     }
   }
