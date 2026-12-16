@@ -1095,6 +1095,12 @@ bool mmcErase(MMCDriver *mmcp, uint32_t startblk, uint32_t endblk) {
   /* Erase operation in progress.*/
   mmcp->state = BLK_WRITING;
 
+  /* (Re)starting the SPI in case it has been reprogrammed externally or a
+     previous start failed.*/
+  if (spiStart(mmcp->config->spip, mmcp->config->hscfg) != HAL_RET_SUCCESS) {
+    goto failed;
+  }
+
   /* Handling command differences between HC and normal cards.*/
   if (!mmcp->block_addresses) {
     startblk *= MMCSD_BLOCK_SIZE;
