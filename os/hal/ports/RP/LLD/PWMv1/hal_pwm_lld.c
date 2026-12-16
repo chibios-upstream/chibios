@@ -134,6 +134,13 @@ PWMDriver PWMD11;
 /* Driver local variables and types.                                         */
 /*===========================================================================*/
 
+/**
+ * @brief   Core owning the wrap vector shared by all the PWM slices.
+ * @note    Written by the start of the first slice, meaningful while a
+ *          slice is started.
+ */
+static uint32_t pwm_core;
+
 /*===========================================================================*/
 /* Driver local functions.                                                   */
 /*===========================================================================*/
@@ -375,8 +382,22 @@ void pwm_lld_start(PWMDriver *pwmp) {
   if (pwmp->state == PWM_STOP) {
     /* Clock activation and timer reset. */
     rp_peripheral_unreset(RESETS_ALLREG_PWM);
-    nvicEnableVector(RP_PWM_IRQ_WRAP_0_NUMBER, RP_PWM_IRQ_WRAP_NUMBER_PRIORITY);
+
+    /* The wrap vector is shared by all the slices, the core starting the
+       first one owns it until the last one is stopped. A start on the
+       other core must not enable it there too. */
+    if (p->EN == 0U) {
+      pwm_core = SIO->CPUID;
+      nvicEnableVector(RP_PWM_IRQ_WRAP_0_NUMBER, RP_PWM_IRQ_WRAP_NUMBER_PRIORITY);
+    }
+    else {
+      osalDbgAssert(SIO->CPUID == pwm_core, "wrong core");
+    }
   } else {
+    /* The configuration is used by the interrupt handler without locking,
+       it can only be changed on the core owning the vector. */
+    osalDbgAssert(SIO->CPUID == pwm_core, "wrong core");
+
     /* Driver re-configuration scenario, it must be stopped first. */
     p->CH[pwmp->timer_id].CSR = 0;
     p->CH[pwmp->timer_id].CTR = 0;
@@ -469,6 +490,11 @@ void pwm_lld_stop(PWMDriver *pwmp) {
 
   /* If in ready state then disables the PWM clock. */
   if (pwmp->state == PWM_READY) {
+    /* The vector belongs to the core that started the first slice, an
+       interrupt handler in progress on it is not excluded by a stop on
+       the other core. */
+    osalDbgAssert(SIO->CPUID == pwm_core, "wrong core");
+
     /* Disabling this slice wrap interrupt first, the vector is shared
        among all slices and must not be able to fire for a stopped
        driver. */
