@@ -240,6 +240,9 @@ static bool adc_lld_dma_pending(const rp_dma_channel_t *dmachp) {
  *          of a channel has been lost and its writes may have gone past
  *          the buffer half. The conversion is then stopped with
  *          @p ADC_ERR_OVERFLOW.
+ * @note    A stale event of the second channel served when the first half
+ *          of a restarted conversion is already pending cannot be told
+ *          from a lost turn and is reported as @p ADC_ERR_OVERFLOW too.
  *
  * @param[in] adcp      pointer to the @p hal_adc_driver_c object
  * @param[in] ct        content of the CTRL_TRIG register
@@ -304,6 +307,13 @@ static void adc_lld_serve_channel_interrupt(hal_adc_driver_c *adcp,
           if (second && (adcp->depth > 1U)) {
             base = base + count;
           }
+
+          /* A completion of this channel still pending here is the one being
+             served, taken by the stale event of an earlier conversion. It is
+             discarded while the channel is idle: the DMA dispatcher would
+             otherwise serve it on the running channel and pause it.*/
+          dmachp->dma->INTS0 = dmachp->chnmask;
+          dmachp->dma->INTS1 = dmachp->chnmask;
 
           /* Rewinding the write address of the just-completed channel
              and re-arming it for its next turn, see the notes above.*/
