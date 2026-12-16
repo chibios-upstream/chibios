@@ -596,18 +596,6 @@ msg_t i2c_lld_master_receive_timeout(I2CDriver *i2cp, i2caddr_t addr,
     osalSysUnlock();
   }
 
-  /* Remaining share of the caller timeout after the bus-busy wait, the
-     deadline covers the entire call. Nothing is armed yet, returning
-     is safe. */
-  if (timeout != TIME_INFINITE) {
-    sysinterval_t elapsed = osalTimeDiffX(start, osalOsGetSystemTimeX());
-
-    if (elapsed >= timeout) {
-      return MSG_TIMEOUT;
-    }
-    timeout -= elapsed;
-  }
-
   i2cp->txbytes = 0U;
   i2cp->txptr = NULL;
   i2cp->rxbytes = rxbytes;
@@ -618,6 +606,18 @@ msg_t i2c_lld_master_receive_timeout(I2CDriver *i2cp, i2caddr_t addr,
   msg = i2c_lld_disableS(i2cp);
   if (msg != MSG_OK) {
     return msg;
+  }
+
+  /* Remaining share of the caller timeout after the bus-busy wait and
+     the disable, which both release the lock: the deadline covers the
+     entire call. Nothing is armed yet, returning is safe. */
+  if (timeout != TIME_INFINITE) {
+    sysinterval_t elapsed = osalTimeDiffX(start, osalOsGetSystemTimeX());
+
+    if (elapsed >= timeout) {
+      return MSG_TIMEOUT;
+    }
+    timeout -= elapsed;
   }
 
   /* Set address. */
@@ -716,18 +716,6 @@ msg_t i2c_lld_master_transmit_timeout(I2CDriver *i2cp, i2caddr_t addr,
     osalSysUnlock();
   }
 
-  /* Remaining share of the caller timeout after the bus-busy wait, the
-     deadline covers the entire call. Nothing is armed yet, returning
-     is safe. */
-  if (timeout != TIME_INFINITE) {
-    sysinterval_t elapsed = osalTimeDiffX(start, osalOsGetSystemTimeX());
-
-    if (elapsed >= timeout) {
-      return MSG_TIMEOUT;
-    }
-    timeout -= elapsed;
-  }
-
   i2cp->txbytes = txbytes;
   i2cp->txptr = txbuf;
   i2cp->rxbytes = rxbytes;
@@ -738,6 +726,18 @@ msg_t i2c_lld_master_transmit_timeout(I2CDriver *i2cp, i2caddr_t addr,
   msg = i2c_lld_disableS(i2cp);
   if (msg != MSG_OK) {
     return msg;
+  }
+
+  /* Remaining share of the caller timeout after the bus-busy wait and
+     the disable, which both release the lock: the deadline covers the
+     entire call. Nothing is armed yet, returning is safe. */
+  if (timeout != TIME_INFINITE) {
+    sysinterval_t elapsed = osalTimeDiffX(start, osalOsGetSystemTimeX());
+
+    if (elapsed >= timeout) {
+      return MSG_TIMEOUT;
+    }
+    timeout -= elapsed;
   }
 
   /* Set target address. */
