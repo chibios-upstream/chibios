@@ -813,11 +813,18 @@ void sio_lld_serve_interrupt(SIODriver *siop) {
       /* Opportunistic TX-end detection.  The PL011 has no transmission
          complete interrupt so the physical end of transmission is only
          observable through the flags register: TX FIFO empty and the
-         shift register no longer busy.*/
+         shift register no longer busy.  The flags are sampled in the
+         critical section that resumes the waiter, a transmission
+         started by a higher priority interrupt is either seen here or
+         follows the wakeup.*/
+#if SIO_USE_SYNCHRONIZATION
+      osalSysLockFromISR();
       if ((u->UARTFR & (UART_UARTFR_TXFE | UART_UARTFR_BUSY)) ==
           UART_UARTFR_TXFE) {
-        __sio_wakeup_txend(siop);
+        osalThreadResumeI(&siop->sync_txend, MSG_OK);
       }
+      osalSysUnlockFromISR();
+#endif
     }
 
     /* The callback is invoked.*/
