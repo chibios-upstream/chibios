@@ -87,6 +87,8 @@
  *          sequence masks interrupts through the Cortex-M PRIMASK
  *          register. RISC-V (Hazard3) builds reject @p TRUE at
  *          compile time.
+ * @note    The switches are serialized using a mutex, @p CH_CFG_USE_MUTEXES
+ *          or @p CH_CFG_USE_SEMAPHORES must be enabled.
  */
 #if !defined(RP_CLOCK_DYNAMIC) || defined(__DOXYGEN__)
 #define RP_CLOCK_DYNAMIC                    FALSE
@@ -327,6 +329,11 @@
  */
 #if (RP_CLOCK_DYNAMIC == TRUE) && defined(__riscv)
 #error "RP_CLOCK_DYNAMIC is not supported on the RISC-V (Hazard3) cores"
+#endif
+
+#if (RP_CLOCK_DYNAMIC == TRUE) && (CH_CFG_USE_MUTEXES != TRUE) &&           \
+    (CH_CFG_USE_SEMAPHORES != TRUE)
+#error "RP_CLOCK_DYNAMIC requires CH_CFG_USE_MUTEXES or CH_CFG_USE_SEMAPHORES"
 #endif
 
 #if (RP_CLOCK_DYNAMIC == TRUE) && defined(CH_CFG_ST_TIMEDELTA) &&           \
