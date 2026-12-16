@@ -678,7 +678,9 @@ void sduWakeupHookI(SerialUSBDriver *sdup) {
      hardware without releasing the queued output buffers; without this call
      full buffers already in obqueue would remain stalled after wakeup
      because obqTryFlushI() only flushes when obqueue is empty and obnotify()
-     cannot fire while obqueue is full.*/
+     cannot fire while obqueue is full. If a multi-packet buffer was partly
+     transmitted before suspend, it is sent again from its start so the host
+     can receive the already-sent prefix twice.*/
   (void) sdu_start_transmit(sdup);
 }
 
@@ -771,16 +773,10 @@ void sduSOFHookI(SerialUSBDriver *sdup) {
     return;
   }
 
-  /* Starting transmission if full buffers are already queued, otherwise
-     checking if there is a partially filled buffer to flush and transmit.*/
-  if (!obqIsEmptyI(&sdup->obqueue) || obqTryFlushI(&sdup->obqueue)) {
-    size_t n;
-    uint8_t *buf = obqGetFullBufferI(&sdup->obqueue, &n);
-
-    osalDbgAssert(buf != NULL, "queue is empty");
-
-    usbStartTransmitI(sdup->config->usbp, sdup->config->bulk_in, buf, n);
-  }
+  /* Flushing any partially filled buffer and starting transmission if a
+     full buffer is queued.*/
+  (void) obqTryFlushI(&sdup->obqueue);
+  (void) sdu_start_transmit(sdup);
 }
 
 /**
