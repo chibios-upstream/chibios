@@ -171,8 +171,9 @@ struct I2CDriver {
   /**
    * @brief     Core that started the driver.
    * @note      The I2C vector is enabled in this core's interrupt
-   *            controller, the driver must be restarted and stopped on
-   *            this core, this is checked by an assertion.
+   *            controller, the driver must be stopped on this core, this
+   *            is checked by an assertion. Restarts do not touch the
+   *            vector and can be performed on any core.
    */
   uint32_t                  core;
   /**

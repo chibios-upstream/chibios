@@ -397,6 +397,14 @@ static void i2c_lld_serve_stop(I2CDriver *i2cp) {
     return;
   }
 
+  /* The STOP of another master can be served just as the last command of
+     this transfer is refused, the failure is then found in the raw
+     status and is not a completion. */
+  if ((dp->RAWINTRSTAT & I2C_ERROR_INTERRUPTS) != 0U) {
+    i2c_lld_serve_errors(i2cp);
+    return;
+  }
+
   /* Own STOP, the final read data, if any, is already complete in the
      RX FIFO and is stored before the waiter is resumed. */
   i2c_lld_drain_rx(i2cp);
@@ -539,8 +547,14 @@ void i2c_lld_init(void) {
 /**
  * @brief   Configures and activates the I2C peripheral.
  * @note    In SMP builds the core starting the driver from @p I2C_STOP
- *          owns the I2C vector, restarts and the stop must be performed
- *          on that core.
+ *          owns the I2C vector, the stop must be performed on that core.
+ *          Restarts can be performed on any core.
+ * @note    If the controller does not disable in time, because a transfer
+ *          is still on the bus, the function returns without applying the
+ *          new configuration: the controller keeps the previous settings
+ *          while @p i2cStart() reports success. Stopping the driver and
+ *          starting it again aborts the transfer and resets the
+ *          controller.
  *
  * @param[in] i2cp      pointer to the @p I2CDriver object
  *
@@ -569,10 +583,6 @@ void i2c_lld_start(I2CDriver *i2cp) {
       nvicEnableVector(RP_I2C1_IRQ_NUMBER, RP_IRQ_I2C1_PRIORITY);
     }
 #endif
-  }
-  else {
-    /* Restart, only on the core owning the vector. */
-    osalDbgAssert(SIO->CPUID == i2cp->core, "wrong core");
   }
 
   /* Disable I2C peripheral for setup phase. */
