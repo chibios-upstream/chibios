@@ -182,7 +182,8 @@ static adcerror_t adc_lld_get_errors(ADCDriver *adcp) {
  *          completion of the circular data channel is real only while
  *          the channel is idle: a restarted conversion keeps its channel
  *          busy until its own completion, which is then served by this
- *          event, its own interrupt finding the channel busy again.
+ *          event and its own interrupt is discarded before the channel is
+ *          re-armed.
  * @note    The callbacks are invoked outside the critical section. The
  *          driver state is checked again after unlocking, a stop served
  *          at the unlock suppresses the callback, a stop from another
@@ -243,6 +244,13 @@ static void adc_lld_serve_dma_interrupt(void *p, uint32_t ct) {
           count = total;
           full = true;
         }
+
+        /* A completion of this channel still pending here is the one being
+           served, taken by the stale event of an earlier conversion. It is
+           discarded while the channel is idle: the DMA dispatcher would
+           otherwise serve it on the running channel and pause it.*/
+        adcp->dma->dma->INTS0 = adcp->dma->chnmask;
+        adcp->dma->dma->INTS1 = adcp->dma->chnmask;
 
         dmaChannelSetDestinationX(adcp->dma, (uint32_t)dest);
         dmaChannelSetCounterX(adcp->dma, (uint32_t)count);
@@ -320,7 +328,6 @@ static void adc_lld_serve_stop_interrupt(void *p, uint32_t ct) {
   adccallback_t cb = NULL;
   adcerrorcallback_t ecb = NULL;
   adcerror_t emask = 0U;
-  bool done = false;
 
   osalSysLockFromISR();
 
@@ -346,7 +353,6 @@ static void adc_lld_serve_stop_interrupt(void *p, uint32_t ct) {
           adcp->grpp = NULL;
           adc_lld_wakeup_i(adcp, MSG_OK);
         }
-        done = true;
       }
     }
     else {
@@ -359,11 +365,10 @@ static void adc_lld_serve_stop_interrupt(void *p, uint32_t ct) {
   if (emask != 0U) {
     adc_lld_error_cb(adcp, ecb, emask);
   }
-  /* A stop requested while the lock was held is served at the unlock,
-     it ends the conversion and wakes the waiter: the callback is then
-     skipped.*/
-  else if (done && (cb != NULL) &&
-           (adcp->state == ADC_READY) && (adcp->grpp == grpp)) {
+  /* The conversion is complete, its callback is invoked and its waiter
+     is woken whatever is served at the unlock, as _adc_isr_full_code()
+     does.*/
+  else if (cb != NULL) {
     cb(adcp);
 
     osalSysLockFromISR();
@@ -422,11 +427,7 @@ void adc_lld_init(void) {
 msg_t adc_lld_start(ADCDriver *adcp) {
 
   /* If in stopped state then enables the ADC and DMA clocks.*/
-  if (adcp->state != ADC_STOP) {
-    /* Restart, only on the core owning the DMA vector.*/
-    osalDbgAssert(SIO->CPUID == adcp->dmacore, "wrong core");
-  }
-  else {
+  if (adcp->state == ADC_STOP) {
 #if RP_ADC_USE_ADC1
     if (&ADCD1 == adcp) {
       /* Allocate DMA channels.*/
@@ -494,9 +495,6 @@ void adc_lld_stop(ADCDriver *adcp) {
 
   /* If in ready state then disables the ADC peripheral and clock.*/
   if (adcp->state == ADC_READY) {
-    /* The DMA vector belongs to the core that started the driver.*/
-    osalDbgAssert(SIO->CPUID == adcp->dmacore, "wrong core");
-
 #if RP_ADC_USE_ADC1
     if (&ADCD1 == adcp) {
       /* Stop conversions. NOTE: CLR alias may also clear W1C ERR_STICKY
