@@ -84,9 +84,9 @@ typedef struct ch_system_debug {
    * @details Set when another instance changes this instance's ready list
    *          or the priority of its current thread and notifies it,
    *          cleared when this instance next selects the highest priority
-   *          ready thread. Until then the ready list head may legally
-   *          have a higher priority than the current thread, the
-   *          notification is pending.
+   *          ready thread or verifies that no preemption is needed. Until
+   *          then the ready list head may legally have a higher priority
+   *          than the current thread, the notification is pending.
    */
   bool                  remote_resched;
 #endif

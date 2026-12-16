@@ -527,6 +527,11 @@ bool chSchIsPreemptionRequired(void) {
   tprio_t p1 = firstprio(&oip->rlist.pqueue);
   tprio_t p2 = tp->hdr.pqueue.prio;
 
+  /* Order verified, no remote reschedule is pending.*/
+  if (p1 <= p2) {
+    __dbg_remote_resched_clear(oip);
+  }
+
 #if CH_CFG_TIME_QUANTUM > 0
   /* If the running thread has not reached its time quantum, reschedule only
      if the first thread on the ready queue has a higher priority.
@@ -609,6 +614,11 @@ void chSchPreemption(void) {
   thread_t *tp = __instance_get_currthread(oip);
   tprio_t p1 = firstprio(&oip->rlist.pqueue);
   tprio_t p2 = tp->hdr.pqueue.prio;
+
+  /* Order verified, no remote reschedule is pending.*/
+  if (p1 <= p2) {
+    __dbg_remote_resched_clear(oip);
+  }
 
   /* Note, we are favoring the path where preemption is necessary
      because higher priority threads are ready.*/
