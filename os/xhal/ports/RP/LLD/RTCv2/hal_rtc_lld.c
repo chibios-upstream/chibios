@@ -174,9 +174,11 @@ static void rtc_arm_alarm(uint64_t alarm_ms) {
                               (uint32_t)((alarm_ms >> 48) & 0xFFFFUL);
   POWMAN->CLR.TIMER = POWMAN_PASSWORD | POWMAN_TIMER_ALARM;
 
-  /* An interrupt pended by a previous alarm must not be misattributed
-     to the new one, pending state is cleared before enabling so that
-     an intentionally-past alarm time still fires.*/
+  /* An interrupt pended on this core by a previous alarm is discarded,
+     after the latched flag has been cleared and before the interrupt is
+     enabled again. The handler dismisses one pended on the other core,
+     it finds the flag clear. An intentionally-past alarm time still
+     fires.*/
   nvicClearPending(RP_POWMAN_IRQ_TIMER_NUMBER);
 
   POWMAN->SET.INTE  = POWMAN_PASSWORD | POWMAN_INTE_TIMER;

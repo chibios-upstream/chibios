@@ -597,9 +597,11 @@ msg_t rtc_lld_set_alarm(hal_rtc_driver_c *rtcp,
   rtcp->rtc->IRQSETUP0 = setup0;
   rtcp->rtc->IRQSETUP1 = setup1;
 
-  /* An interrupt pended by a previous alarm must not be misattributed
-     to the new one, pending state is cleared before enabling so that
-     an intentionally-past alarm time still fires.*/
+  /* An interrupt pended on this core by a previous alarm is discarded,
+     after matching has been disabled and before it is enabled again. The
+     handler dismisses one pended on the other core, it finds the
+     interrupt status clear. An intentionally-past alarm time still
+     fires.*/
   nvicClearPending(RP_RTC_IRQ_NUMBER);
 
   /* Enable the interrupt and the matching.*/
