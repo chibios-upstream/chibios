@@ -85,10 +85,8 @@ endif
 PROJECT = ch
 
 # Target settings.
-# The QingKe V4C is RV32IMAC, but its LR and SC execute as plain loads and
-# stores and SC always reports success, so an LR/SC sequence is not atomic.
-# Only the AMO instructions are enabled: a compare-and-swap then fails to
-# link instead of losing updates at run time.
+# LR/SC atomicity across interrupts has not been verified on the CH592.
+# Enable AMOs only, as specified in rvparams.h.
 MCU  = rv32imc_zaamo
 
 # Imported source files and paths.
@@ -150,7 +148,9 @@ CPPWARN = -Wall -Wextra -Wundef
 # List all user C define here, like -D_DEBUG=1
 # NOTE: The options tested by the port assembly code and the debug
 #       options go in both UDEFS and UADEFS. The QingKe V4C runs the
-#       compact mode only.
+#       compact mode only. At the 6.4MHz reset clock, use
+#       -DCH_CFG_ST_FREQUENCY=200 in both for fully instrumented builds
+#       because critical sections can exceed one millisecond.
 UDEFS =
 
 # Define ASM defines here
