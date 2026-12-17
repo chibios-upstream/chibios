@@ -79,12 +79,10 @@ CH_IRQ_HANDLER(CH5_UART3_HANDLER) {
 }
 #endif
 
-/* All state changes, including reading the destructive LSR, are serialized
-   by the system lock. Reading LSR for TX completion must not consume an RX
-   error or lose its notification when the hardware drops the IRQ.*/
-UART_RAM
-static uint8_t sample_status(SIODriver *siop) {
-  uint8_t lsr = siop->uart->LSR;
+/* Keep event decoding off the per-byte path. Return the original status
+   so that sample_status() can tail-call this function.*/
+UART_RAM CC_NO_INLINE
+static uint8_t latch_status(SIODriver *siop, uint8_t lsr, bool notify) {
   sioevents_t flags = 0U;
 
   if ((lsr & CH5_UART_LSR_OE) != 0U) {
@@ -99,14 +97,41 @@ static uint8_t sample_status(SIODriver *siop) {
   if ((lsr & CH5_UART_LSR_BI) != 0U) {
     flags |= SIO_EV_RX_BREAK;
   }
-  if (siop->tx_pending && ((lsr & CH5_UART_LSR_TEMT) != 0U)) {
+  if (((lsr & CH5_UART_LSR_TEMT) != 0U) && siop->tx_pending) {
     flags |= SIO_EV_TX_END;
     siop->tx_pending = false;
   }
-  if ((flags & siop->enabled & ~siop->latched) != 0U) {
-    pficSetPending(siop->irq);
-  }
+
+  /* Polling can consume an error or TX completion before the ISR.
+     The ISR itself is already about to deliver the sampled events.*/
+  flags &= ~siop->latched;
   siop->latched |= flags;
+  if (notify && (flags != 0U)) {
+    sioevents_t wanted = siop->enabled;
+
+#if SIO_USE_SYNCHRONIZATION == TRUE
+    if ((siop->sync_rx != NULL) || (siop->sync_rxidle != NULL)) {
+      wanted |= RX_ERRORS;
+    }
+#endif
+    if ((flags & wanted) != 0U) {
+      pficSetPending(siop->irq);
+    }
+  }
+  return lsr;
+}
+
+/* Read the destructive LSR under the system lock. Polling for TX
+   completion must preserve RX errors even if the hardware drops the IRQ.*/
+UART_RAM
+static uint8_t sample_status(SIODriver *siop, bool notify) {
+  uint8_t lsr = siop->uart->LSR;
+
+  if (((lsr & (CH5_UART_LSR_OE | CH5_UART_LSR_PE | CH5_UART_LSR_FE |
+               CH5_UART_LSR_BI)) != 0U) ||
+      (((lsr & CH5_UART_LSR_TEMT) != 0U) && siop->tx_pending)) {
+    return latch_status(siop, lsr, notify);
+  }
   return lsr;
 }
 
@@ -321,7 +346,7 @@ bool sio_lld_has_rx_errors(SIODriver *siop) {
   syssts_t sts = chSysGetStatusAndLockX();
   bool errors;
 
-  (void)sample_status(siop);
+  (void)sample_status(siop, true);
   errors = (siop->latched & RX_ERRORS) != 0U;
   chSysRestoreStatusX(sts);
   return errors;
@@ -331,7 +356,7 @@ bool sio_lld_is_tx_ongoing(SIODriver *siop) {
   syssts_t sts = chSysGetStatusAndLockX();
   bool ongoing;
 
-  ongoing = (sample_status(siop) & CH5_UART_LSR_TEMT) == 0U;
+  ongoing = (sample_status(siop, true) & CH5_UART_LSR_TEMT) == 0U;
   chSysRestoreStatusX(sts);
   return ongoing;
 }
@@ -339,7 +364,7 @@ bool sio_lld_is_tx_ongoing(SIODriver *siop) {
 static sioevents_t get_events(SIODriver *siop) {
   sioevents_t events;
 
-  (void)sample_status(siop);
+  (void)sample_status(siop, true);
   events = siop->latched;
   if (!sio_lld_is_rx_empty(siop)) {
     events |= SIO_EV_RX_NOTEMPTY;
@@ -381,7 +406,7 @@ size_t sio_lld_read(SIODriver *siop, uint8_t *buffer, size_t n) {
 
   while ((rd < n) && !sio_lld_is_rx_empty(siop)) {
     /* Capture the status of this frame before advancing the FIFO.*/
-    (void)sample_status(siop);
+    (void)sample_status(siop, true);
     buffer[rd++] = siop->uart->DATA;
   }
   if (rd != 0U) {
@@ -440,12 +465,13 @@ UART_RAM
 void sio_lld_serve_interrupt(SIODriver *siop) {
   sioevents_t events;
   uint8_t lsr;
+  bool rx_errors;
 
   chSysLockFromISR();
   /* IIR acknowledges THRE. Sample all sources, including any event saved
      by a concurrent X-class status query, before rearming interrupts.*/
   (void)siop->uart->IIR;
-  lsr = sample_status(siop);
+  lsr = sample_status(siop, false);
   events = siop->latched;
   if ((lsr & CH5_UART_LSR_DATA) != 0U) {
     if (!siop->rx_seen) {
@@ -461,12 +487,14 @@ void sio_lld_serve_interrupt(SIODriver *siop) {
       chVTSetI(&siop->txvt, 1U, tx_check, siop);
     }
   }
+  /* RX waiters must see errors even when callbacks for them are masked.*/
+  rx_errors = (events & RX_ERRORS) != 0U;
   events &= siop->enabled & ~siop->delivered;
   siop->delivered |= events;
   set_irqs(siop);
   chSysUnlockFromISR();
 
-  if ((events & RX_ERRORS) != 0U) {
+  if (rx_errors) {
     __sio_wakeup_errors(siop);
   }
   else {
