@@ -247,7 +247,7 @@ const struct hal_adc_driver_vmt __hal_adc_driver_vmt = {
  *              callback of the previous one is running, by the callback itself
  *              or from another core. In the latter case the callback can
  *              already find the state, events and errors of the new
- *              conversion.
+ *              conversion, and it can still be reading the samples buffer.
  *
  * @param[in,out] ip            Pointer to a @p hal_adc_driver_c instance.
  * @param[in]     grpnum        Conversion group number.
@@ -316,7 +316,7 @@ msg_t adcStartConversionLinear(void *ip, unsigned grpnum, adcsample_t *samples,
  *              callback of the previous one is running, by the callback itself
  *              or from another core. In the latter case the callback can
  *              already find the state, events and errors of the new
- *              conversion.
+ *              conversion, and it can still be reading the samples buffer.
  *
  * @param[in,out] ip            Pointer to a @p hal_adc_driver_c instance.
  * @param[in]     grpnum        Conversion group number.
@@ -445,6 +445,10 @@ void adcStopConversion(void *ip) {
 #if (ADC_USE_SYNCHRONIZATION == TRUE) || defined (__DOXYGEN__)
 /**
  * @brief       Performs a synchronous ADC conversion.
+ * @note        Under SMP, if a callback is installed, this function can return
+ *              on one core while the callback is still running on another
+ *              core. The samples buffer then needs its own synchronization
+ *              before it is modified or used for a new conversion.
  *
  * @param[in,out] ip            Pointer to a @p hal_adc_driver_c instance.
  * @param[in]     grpnum        Conversion group number.
