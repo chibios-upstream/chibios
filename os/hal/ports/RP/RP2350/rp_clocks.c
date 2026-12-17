@@ -184,9 +184,9 @@ static volatile uint32_t rp_clock_seq;
 static uint32_t rp_clock_boot_qmi_div;
 
 /**
- * @brief   Serializes the clock switches.
+ * @brief   Clock switch in progress flags, one for each core.
  */
-static mutex_t rp_clock_mutex;
+static volatile uint32_t rp_clock_switching[2];
 #endif
 
 #if (RP_QMI_USE_CONTINUOUS_READ == TRUE) || defined(__DOXYGEN__)
@@ -789,13 +789,38 @@ RAMFUNC static void rp_clock_set_qmi_clkdiv(uint32_t clkdiv) {
 }
 
 /**
- * @brief   Initializes the runtime clock switching.
- *
- * @notapi
+ * @brief   Marks the beginning of a clock switch, checks for overlaps.
+ * @details Each core writes its own flag, then reads the one of the other
+ *          core. Of two overlapping switches at least one finds the flag of
+ *          the other, no atomic operation or lock is required.
+ * @note    Interrupts are masked because the switch can be preempted by
+ *          another one on the same core between the check and the write.
  */
-void rp_clock_switch_init(void) {
+static void rp_clock_switch_begin(void) {
+  uint32_t core, primask;
+  bool overlap;
 
-  osalMutexObjectInit(&rp_clock_mutex);
+  primask = __get_PRIMASK();
+  __disable_irq();
+
+  core = SIO->CPUID;
+  overlap = (bool)(rp_clock_switching[core] != 0U);
+  rp_clock_switching[core] = 1U;
+  __DMB();
+  overlap = overlap || (bool)(rp_clock_switching[core ^ 1U] != 0U);
+
+  __set_PRIMASK(primask);
+
+  osalDbgAssert(!overlap, "overlapping clock switches");
+}
+
+/**
+ * @brief   Marks the end of a clock switch.
+ */
+static void rp_clock_switch_end(void) {
+
+  __DMB();
+  rp_clock_switching[SIO->CPUID] = 0U;
 }
 
 /**
@@ -816,9 +841,13 @@ void rp_clock_switch_init(void) {
  *          the switch (timing stays in specification throughout); it
  *          slows to the parked frequency while PLL_SYS relocks. Only
  *          local interrupts are masked, no kernel lock is taken.
- * @note    Switches requested by more threads, on the same core or not, are
- *          serialized by a mutex: the function can block and must be called
- *          from thread context with the kernel running.
+ * @note    Switches must not overlap, on the same core or on different
+ *          cores, the caller must serialize them together with the restart
+ *          of the affected drivers. An overlapping switch can return
+ *          success with clk_sys still parked on clk_ref by the other one,
+ *          or corrupt the clock points sequence counter, after which
+ *          @p rp_clock_get_hz() never returns. Overlaps are caught by an
+ *          assertion, if enabled.
  * @note    While PLL_SYS relocks the system transits through the
  *          reference frequency, transiently violating the RP2350-E12
  *          clk_sys/clk_usb ratio; do not switch while USB traffic is
@@ -830,7 +859,7 @@ void rp_clock_switch_init(void) {
  * @retval false        if the switch operation succeeded.
  * @retval true         if the switch operation failed.
  *
- * @api
+ * @special
  */
 bool hal_lld_clock_switch_mode(const halclkcfg_t *ccp) {
   uint32_t sys_freq, div_old, div_new, div_safe, primask;
@@ -846,9 +875,8 @@ bool hal_lld_clock_switch_mode(const halclkcfg_t *ccp) {
   sys_freq = ccp->pll_sys_vco_freq /
              (ccp->pll_sys_postdiv1 * ccp->pll_sys_postdiv2);
 
-  /* The current divider, frequency and voltage are sampled below and used
-     up to the end, no other switch can be allowed in between. */
-  osalMutexLock(&rp_clock_mutex);
+  /* The state sampled below is used up to the end of the switch.*/
+  rp_clock_switch_begin();
 
   /* Effective divider values: the CLKDIV encoding zero means divide by
      256, comparisons must never be done on raw encodings. The boot
@@ -878,7 +906,7 @@ bool hal_lld_clock_switch_mode(const halclkcfg_t *ccp) {
      a timeout aborts the switch with the clocks untouched. */
   if ((ccp->vreg_mv != 0U) && (ccp->vreg_mv > rp_clock_get_vreg_mv())) {
     if (rp_clock_set_vreg(ccp->vreg_mv, 1U)) {
-      osalMutexUnlock(&rp_clock_mutex);
+      rp_clock_switch_end();
       return true;
     }
   }
@@ -954,7 +982,7 @@ bool hal_lld_clock_switch_mode(const halclkcfg_t *ccp) {
   }
 #endif
 
-  osalMutexUnlock(&rp_clock_mutex);
+  rp_clock_switch_end();
 
   return false;
 }

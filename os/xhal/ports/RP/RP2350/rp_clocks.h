@@ -146,9 +146,6 @@ extern "C" {
 #endif
   void rp_clock_init(void);
   uint32_t rp_clock_get_hz(uint32_t clk_index);
-#if (RP_CLOCK_DYNAMIC == TRUE) || defined(__DOXYGEN__)
-  void rp_clock_switch_init(void);
-#endif
   void rp_qmi_init(void);
   void rp_qmi_restore_read(uint32_t rfmt, uint32_t rcmd);
   bool rp_qmi_is_continuous(void);

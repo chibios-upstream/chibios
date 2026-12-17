@@ -87,8 +87,6 @@
  *          sequence masks interrupts through the Cortex-M PRIMASK
  *          register. RISC-V (Hazard3) builds reject @p TRUE at
  *          compile time.
- * @note    The switches are serialized using a mutex, the OSAL only provides
- *          one if mutexes or semaphores are enabled in the kernel.
  */
 #if !defined(RP_CLOCK_DYNAMIC) || defined(__DOXYGEN__)
 #define RP_CLOCK_DYNAMIC                    FALSE
