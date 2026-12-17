@@ -331,6 +331,96 @@ static void reset_ep0(USBDriver *usbp) {
   usbp->epc[0]->in_state->armed = false;
 }
 
+/**
+ * @brief   Withdraws the buffers of the transfers in progress.
+ * @details The upper layer considers all the transfers terminated on a bus
+ *          suspend and can reuse their memory, the controller would go on
+ *          with them after the resume. The buffers are taken back and the
+ *          transfers are not armed any more, the data toggles are left
+ *          matching the last packets exchanged with the host: a buffer
+ *          that has not been used gives back its PID.
+ * @note    The endpoints keep their configuration and their halt
+ *          condition, they answer NAK until a transfer is started again.
+ * @note    The abort is not used on RP2040, see
+ *          @p usb_revoke_ep0_buffers(). The bus is idle when a suspend is
+ *          detected, no transaction is in progress.
+ *
+ * @param[in] usbp      pointer to the @p USBDriver object
+ */
+static void usb_withdraw_buffers(USBDriver *usbp) {
+  const USBEndpointConfig *epcp;
+  uint32_t mask, word;
+  usbep_t ep;
+#if defined(RP2350)
+  uint32_t start;
+#endif
+
+  osalSysLockFromISR();
+
+  /* Transfers in progress, same bits layout as the ABORT, ABORTDONE and
+     BUFSTATUS registers.*/
+  mask = 0U;
+  for (ep = 0U; ep <= (usbep_t)USB_MAX_ENDPOINTS; ep++) {
+    epcp = usbp->epc[ep];
+    if (epcp == NULL) {
+      continue;
+    }
+    if ((epcp->in_state != NULL) && epcp->in_state->armed) {
+      mask |= 1U << (ep * 2U);
+    }
+    if ((epcp->out_state != NULL) && epcp->out_state->armed) {
+      mask |= 2U << (ep * 2U);
+    }
+  }
+
+  if (mask != 0U) {
+#if defined(RP2350)
+    /* Bounded wait for the acknowledge, see usb_revoke_ep0_buffers().*/
+    start = TIMER0->TIMERAWL;
+    USB->SET.ABORT = mask;
+    while ((USB->ABORTDONE & mask) != mask) {
+      if ((uint32_t)(TIMER0->TIMERAWL - start) > 1000U) {
+        break;
+      }
+    }
+#endif
+
+    for (ep = 0U; ep <= (usbep_t)USB_MAX_ENDPOINTS; ep++) {
+      epcp = usbp->epc[ep];
+      if ((mask & (1U << (ep * 2U))) != 0U) {
+        word = BUF_CTRL(ep).IN;
+        BUF_CTRL(ep).IN = word & USB_BUFFER_STALL;
+        if ((word & USB_BUFFER_BUFFER0_AVAILABLE) != 0U) {
+          epcp->in_state->next_pid ^= 1U;
+        }
+        if ((word & USB_BUFFER_BUFFER1_AVAILABLE) != 0U) {
+          epcp->in_state->next_pid ^= 1U;
+        }
+        epcp->in_state->armed = false;
+      }
+      if ((mask & (2U << (ep * 2U))) != 0U) {
+        word = BUF_CTRL(ep).OUT;
+        BUF_CTRL(ep).OUT = word & USB_BUFFER_STALL;
+        if ((word & USB_BUFFER_BUFFER0_AVAILABLE) != 0U) {
+          epcp->out_state->next_pid ^= 1U;
+        }
+        epcp->out_state->armed = false;
+      }
+    }
+
+#if defined(RP2350)
+    /* Same order as in usb_lld_disable_endpoints().*/
+    USB->CLR.ABORT = mask;
+    USB->CLR.ABORTDONE = mask;
+#endif
+
+    /* A completion not served yet belongs to a terminated transfer.*/
+    USB->CLR.BUFSTATUS = mask;
+  }
+
+  osalSysUnlockFromISR();
+}
+
 #if (RP_USB_E15_WORKAROUND == TRUE) || defined(__DOXYGEN__)
 /**
  * @brief   TIMER0 timestamp of the most recent frame start.
@@ -723,6 +813,9 @@ static void usb_lld_serve_interrupt(USBDriver *usbp) {
   if (ints & USB_INTS_DEV_SUSPEND) {
     USB->CLR.SIESTATUS = USB_SIE_STATUS_SUSPENDED;
 
+    /* The transfers are terminated by the suspend, their buffers are taken
+       back before the upper layer is told.*/
+    usb_withdraw_buffers(usbp);
     _usb_suspend(usbp);
   }
 
@@ -814,6 +907,9 @@ void usb_lld_start(USBDriver *usbp) {
       osalDbgAssert(RP_USB_CLK == 48000000U,
                     "invalid USB clock frequency");
 
+      /* The calling core owns the vector.*/
+      usbp->core = SIO->CPUID;
+
       /* Reset usb controller, the registers are left at their reset
          values. Those must not be cleared, the RP2350 enables silicon
          fixes in LINESTATE_TUNING by default.*/
@@ -888,6 +984,9 @@ void usb_lld_stop(USBDriver *usbp) {
 #if RP_USB_USE_USB1 == TRUE
   if (&USBD1 == usbp) {
     if (usbp->state != USB_STOP) {
+      /* The vector belongs to the core that started the driver.*/
+      osalDbgAssert(SIO->CPUID == usbp->core, "wrong core");
+
       /* Disable USB interrupt */
       USB->INTE = 0;
       nvicDisableVector(RP_USBCTRL_IRQ_NUMBER);
@@ -1170,6 +1269,10 @@ void usb_lld_read_setup(USBDriver *usbp, usbep_t ep, uint8_t *buf) {
 void usb_lld_start_out(USBDriver *usbp, usbep_t ep) {
   USBOutEndpointState *oesp = usbp->epc[ep]->out_state;
 
+  /* A transfer started on a core not owning the vector races the handler
+     of the completion of the previous one.*/
+  osalDbgAssert(SIO->CPUID == usbp->core, "wrong core");
+
   /* Transfer initialization.*/
   if (oesp->rxsize == 0U) {
     /* Special case for zero sized packets.*/
@@ -1193,6 +1296,11 @@ void usb_lld_start_out(USBDriver *usbp, usbep_t ep) {
  */
 void usb_lld_start_in(USBDriver *usbp, usbep_t ep) {
   USBInEndpointState *iesp = usbp->epc[ep]->in_state;
+
+  /* A transfer started on a core not owning the vector races the handler
+     of the completion of the previous one.*/
+  osalDbgAssert(SIO->CPUID == usbp->core, "wrong core");
+
   iesp->txlast = 0;
   iesp->armed = true;
 

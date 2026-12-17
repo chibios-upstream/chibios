@@ -117,13 +117,16 @@ static void gpt_lld_serve_interrupt(GPTDriver *gptp) {
   TIMER1->INTR     = mask;
 
   if (gptp->state == GPT_CONTINUOUS) {
-    uint32_t elapsed;
+    uint32_t elapsed, period;
 
     /* Next deadline on the period grid. Periods missed while the event
        was waiting are merged into this event, as a hardware timer would
-       do.*/
+       do. The period is sampled once, an interval change takes effect
+       from the cycle starting here.*/
+    period = gptp->period;
     elapsed = TIMER1->TIMERAWL - gptp->deadline;
-    gptp->deadline += ((elapsed / gptp->period) + 1U) * gptp->period;
+    gptp->deadline += ((elapsed / period) + 1U) * period;
+    gptp->start     = gptp->deadline - period;
     gpt_lld_arm(gptp);
   }
 
@@ -263,7 +266,14 @@ void gpt_lld_start(GPTDriver *gptp) {
     }
     gpt_started++;
 
+    /* The calling core owns the vector.*/
+    gptp->core = SIO->CPUID;
     nvicEnableVector(gptp->irqn, gptp->irqprio);
+  }
+  else {
+    /* The configuration is used by the interrupt handler without locking,
+       it can only be changed on the core owning the vector.*/
+    osalDbgAssert(SIO->CPUID == gptp->core, "wrong core");
   }
 
   gptp->scale = RP_GPT_TIMER_FREQUENCY / gptp->config->frequency;
@@ -279,6 +289,9 @@ void gpt_lld_start(GPTDriver *gptp) {
 void gpt_lld_stop(GPTDriver *gptp) {
 
   if (gptp->state == GPT_READY) {
+    /* The vector belongs to the core that started the driver.*/
+    osalDbgAssert(SIO->CPUID == gptp->core, "wrong core");
+
     nvicDisableVector(gptp->irqn);
 
     /* The last driver puts TIMER1 back in reset.*/
@@ -311,7 +324,8 @@ void gpt_lld_start_timer(GPTDriver *gptp, gptcnt_t interval) {
   TIMER1->INTR     = mask;
   TIMER1->SET.INTE = mask;
 
-  gptp->deadline = TIMER1->TIMERAWL + gptp->period;
+  gptp->start    = TIMER1->TIMERAWL;
+  gptp->deadline = gptp->start + gptp->period;
   gpt_lld_arm(gptp);
 }
 
