@@ -15,16 +15,16 @@
 */
 
 /*
- * Report rate measurement for the USBFS driver of the CH32X035: a HID device
- * with one interrupt IN endpoint polled every 1ms, the controller is full
- * speed only. A new report is made available each time the previous one has
- * been taken by the host, so the number of completed reports per second is the
- * rate at which the host really polls the device.
+ * HID report rate measurement for CH32X035 and CH592 USBFS.
+ * The full-speed device has one interrupt IN endpoint polled every
+ * millisecond. A new report is made available each time the previous one has
+ * been taken by the host. The count measures completed transfers. It cannot
+ * distinguish missed polls from polls that received a NAK.
  *
- * The host loads its generic HID driver and polls the endpoint without any
- * application. The results are printed on USART2 (PA2 TX, 115200-8-N-1)
- * when the measurement is over, and also kept in RAM for a debug probe, see
- * the "status" word.
+ * Keep the HID interface open on hosts that suspend idle devices. Results
+ * are printed at 115200 baud on USART2 (PA2) or CH592 UART0 (PB7)
+ * after the measurement. They are also kept in RAM for a debug probe,
+ * see the "status" word.
  */
 
 #include <string.h>
@@ -32,8 +32,15 @@
 #include "ch.h"
 #include "hal.h"
 
+#if defined(BOARD_WEACT_CH592F)
+#define HID_CONSOLE             SIOD0
+#else
+#define HID_CONSOLE             SIOD2
+#define HID_BLINK_LINE          PAL_LINE(GPIOA, 5U)
+#endif
+
 /* USBFS reserves one 64-byte buffer for EP1 IN, even for short reports.*/
-#if CH32_USB_USBFS_BUFFERS_SIZE < 64U
+#if WCH_USBFS_BUFFERS_SIZE < 64U
 #error "HID requires at least 64 bytes of USBFS endpoint buffers"
 #endif
 
@@ -90,8 +97,8 @@ static bool measuring, gap_seen;
  * The device is a mouse that never moves by default, the input stack of the
  * host is then the one a keyboard or a mouse goes through. It only has the
  * report protocol, it is not a boot device. Defining HID_VENDOR_DEFINED
- * makes it a vendor-defined device instead, which the host polls without
- * anything consuming the reports.
+ * selects an eight-byte vendor report. Its first four bytes hold a
+ * little-endian sequence number for the host to check.
  */
 #define HID_EP                  1U
 #if defined(HID_VENDOR_DEFINED)
@@ -247,6 +254,9 @@ static const usb_descriptor_t strings[] = {
 
 static uint8_t report[HID_REPORT_SIZE];
 static USBInEndpointState ep1_state;
+#if defined(HID_VENDOR_DEFINED)
+static uint32_t first_report;
+#endif
 
 /*
  * A report has been taken by the host: the interval since the previous one
@@ -496,17 +506,15 @@ void test_halt_hook(const char *reason) {
 }
 
 /*
- * Results on USART2, once the measurement is over: printing while measuring
- * would add interrupts of its own.
- * A write to the stream of an unbuffered SIO driver returns once the
- * transmitter has taken what it can, one byte on this USART, so the rest
- * is written by further calls.
+ * Print after the measurement to avoid adding serial interrupts. A write
+ * to an unbuffered SIO stream can return as soon as the transmitter has
+ * accepted part of the buffer, so keep writing until it has taken it all.
  */
 static void write_all(const uint8_t *bp, size_t n) {
   size_t done;
 
   while (n > 0U) {
-    done = stmWrite((BaseSequentialStream *)&SIOD2.chn, bp, n);
+    done = stmWrite((BaseSequentialStream *)&HID_CONSOLE.chn, bp, n);
     bp += done;
     n  -= done;
   }
@@ -533,7 +541,7 @@ static void print_u(uint32_t value) {
 static void print_results(void) {
   uint32_t sec, total, cpu;
 
-  if (drvStart(&SIOD2, NULL) != HAL_RET_SUCCESS) {
+  if (drvStart(&HID_CONSOLE, NULL) != HAL_RET_SUCCESS) {
     return;
   }
   cpu   = hid_stats.hclk / 1000000U;
@@ -543,6 +551,11 @@ static void print_results(void) {
   print(" speed, nominal ");
   print_u(hid_stats.high_speed != 0U ? 8000U : 1000U);
   print(" reports a second\r\n");
+#if defined(HID_VENDOR_DEFINED)
+  print("first report ");
+  print_u(first_report);
+  print("\r\n");
+#endif
   for (sec = 0U; sec < hid_stats.seconds; sec++) {
     print("second ");
     print_u(sec + 1U);
@@ -579,8 +592,9 @@ int main(void) {
 
   hid_stats.hclk = halClockGetPointX(CLK_HCLK);
 
-  /* The board has no LED, PA5 is a spare pad of the package.*/
-  palSetLineMode(PAL_LINE(GPIOA, 5U), PAL_MODE_OUTPUT_PUSHPULL);
+#if defined(HID_BLINK_LINE)
+  palSetLineMode(HID_BLINK_LINE, PAL_MODE_OUTPUT_PUSHPULL);
+#endif
 
   usbBinderObjectInit(&hid_binder, &hid_binder_vmt);
   msg = drvStart(&USBD1, NULL);
@@ -607,6 +621,10 @@ int main(void) {
 
   /* One entry per second.*/
   chSysLock();
+#if defined(HID_VENDOR_DEFINED)
+  /* The pending report carries the number of previous completions.*/
+  first_report = hid_stats.total;
+#endif
   cur_count = 0U;
   cur_min   = 0xFFFFFFFFU;
   cur_max   = 0U;
@@ -631,7 +649,9 @@ int main(void) {
   hid_stats.status = 1U;
   print_results();
   while (true) {
-    palToggleLine(PAL_LINE(GPIOA, 5U));
+#if defined(HID_BLINK_LINE)
+    palToggleLine(HID_BLINK_LINE);
+#endif
     chThdSleepMilliseconds(500);
   }
 }
