@@ -46,6 +46,10 @@
 #define CH5_HAS_UART1               TRUE
 #define CH5_HAS_UART2               TRUE
 #define CH5_HAS_UART3               TRUE
+
+/* USB attributes.*/
+#define CH5_HAS_USBFS               TRUE
+#define WCH_USBFS_CH592             TRUE
 /** @} */
 
 #endif /* CH5_REGISTRY_H */

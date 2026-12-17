@@ -16,7 +16,7 @@
 
 /**
  * @file    USBFSv2/hal_usb_lld.h
- * @brief   WCH USBFS (CH32X035 variant) USB subsystem low level driver
+ * @brief   WCH USBFS (CH32X035 and CH592) USB subsystem low level driver
  *          header.
  *
  * @addtogroup USB
@@ -58,6 +58,28 @@
 /* Driver pre-compile time settings.                                         */
 /*===========================================================================*/
 
+#if defined(WCH_USBFS_CH5)
+/* CH592 USB is clocked from the 480MHz PLL. Limit the EP0 guarded
+   stores to the two tested PLL profiles.*/
+#if !CH5_HAS_USBFS || !CH5_USB_USE_USBFS
+#error "USB driver activated without CH592 USBFS"
+#endif
+#if (CH5_HCLK != 48000000U) && (CH5_HCLK != 60000000U)
+#error "CH592 USBFS requires a 48MHz or 60MHz PLL profile"
+#endif
+#define WCH_USBFS_SRAM_SIZE                 (26U * 1024U)
+#if !defined(CH5_IRQ_USBFS_PRIORITY)
+#error "CH5_IRQ_USBFS_PRIORITY not defined"
+#endif
+#define WCH_USBFS_USE                       CH5_USB_USE_USBFS
+#define WCH_USBFS_HCLK                      CH5_HCLK
+#define WCH_USBFS_IRQ                       CH5_USBFS_NUMBER
+#define WCH_USBFS_HANDLER                   CH5_USBFS_HANDLER
+#define WCH_USBFS_PRIORITY                  CH5_IRQ_USBFS_PRIORITY
+#define WCH_USBFS_SOF_NOTIFY                CH5_USB_USBFS_SOF_NOTIFY
+#define WCH_USBFS_BUFFERS_SIZE              CH5_USB_USBFS_BUFFERS_SIZE
+#define WCH_USBFS_WAKEUP_DURATION           CH5_USB_USBFS_WAKEUP_DURATION
+#else
 /**
  * @name    CH32 configuration options
  * @{
@@ -155,26 +177,34 @@
 #error "CH32_IRQ_USBFS_PRIORITY not defined in xmcuconf.h"
 #endif
 
-#if CH32_USB_USE_USBFS &&                                                   \
-    !CH_IRQ_IS_VALID_KERNEL_PRIORITY(CH32_IRQ_USBFS_PRIORITY)
-#error "Invalid IRQ priority assigned to USBFS"
-#endif
-
-#if (CH32_USB_USBFS_BUFFERS_SIZE % 64U) != 0U
-#error "CH32_USB_USBFS_BUFFERS_SIZE must be a multiple of 64"
-#endif
-
-#if (CH32_USB_USBFS_WAKEUP_DURATION < 1U) ||                                \
-    (CH32_USB_USBFS_WAKEUP_DURATION > 15U)
-#error "CH32_USB_USBFS_WAKEUP_DURATION must be 1 to 15 milliseconds"
-#endif
-
 /* An endpoint zero IN packet is written in the buffer shortly after the
    check that no SETUP packet is being received, see usb_ep0_try_in(), and
    the time between the two grows as HCLK falls. The guard was measured on
    the CH32X035 at 24MHz and 48MHz only.*/
 #if CH32_USB_USE_USBFS && (CH32_HCLK < 24000000U)
 #error "USBFS requires CH32_HCLK of at least 24MHz"
+#endif
+
+#define WCH_USBFS_USE                       CH32_USB_USE_USBFS
+#define WCH_USBFS_HCLK                      CH32_HCLK
+#define WCH_USBFS_IRQ                       CH32_USBFS_NUMBER
+#define WCH_USBFS_HANDLER                   CH32_USBFS_HANDLER
+#define WCH_USBFS_PRIORITY                  CH32_IRQ_USBFS_PRIORITY
+#define WCH_USBFS_SOF_NOTIFY                CH32_USB_USBFS_SOF_NOTIFY
+#define WCH_USBFS_BUFFERS_SIZE              CH32_USB_USBFS_BUFFERS_SIZE
+#define WCH_USBFS_WAKEUP_DURATION           CH32_USB_USBFS_WAKEUP_DURATION
+#endif
+
+#if !CH_IRQ_IS_VALID_KERNEL_PRIORITY(WCH_USBFS_PRIORITY)
+#error "Invalid IRQ priority assigned to USBFS"
+#endif
+
+#if (WCH_USBFS_BUFFERS_SIZE == 0U) || ((WCH_USBFS_BUFFERS_SIZE % 64U) != 0U)
+#error "USBFS buffer size must be a positive multiple of 64"
+#endif
+
+#if (WCH_USBFS_WAKEUP_DURATION < 1U) || (WCH_USBFS_WAKEUP_DURATION > 15U)
+#error "USBFS wakeup duration must be 1 to 15 milliseconds"
 #endif
 
 /*===========================================================================*/
@@ -303,7 +333,7 @@ typedef struct {
 /* External declarations.                                                    */
 /*===========================================================================*/
 
-#if (CH32_USB_USE_USBFS == TRUE) && !defined(__DOXYGEN__)
+#if (WCH_USBFS_USE == TRUE) && !defined(__DOXYGEN__)
 extern hal_usb_driver_c USBD1;
 #endif
 
