@@ -497,6 +497,13 @@ void adc_lld_stop(ADCDriver *adcp) {
   if (adcp->state == ADC_READY) {
 #if RP_ADC_USE_ADC1
     if (&ADCD1 == adcp) {
+      /* The DMA interrupts belong to the core that started the driver. The
+         end of a linear conversion makes the driver ready before its
+         callback is invoked: on another core the stop would not exclude
+         the DMA handler and could leave it accessing a DMA placed under
+         reset, which hangs the core.*/
+      osalDbgAssert(SIO->CPUID == adcp->dmacore, "wrong core");
+
       /* Stop conversions. NOTE: CLR alias may also clear W1C ERR_STICKY
          as a side-effect; acceptable during shutdown.*/
       adcp->adc->CLR.CS = ADC_CS_START_MANY | ADC_CS_TS_EN;

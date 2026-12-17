@@ -17,6 +17,11 @@
 /**
  * @file    ADCv1/hal_adc_lld.h
  * @brief   RP2040/RP2350 ADC subsystem low level driver header.
+ * @note    In SMP builds the driver belongs to the core that started it:
+ *          the DMA interrupts are served by that core and the callbacks are
+ *          invoked there.  The stop must be performed on that core, this is
+ *          checked by an assertion.  Conversions can be started and stopped
+ *          from both cores.
  *
  * @addtogroup ADC
  * @{
