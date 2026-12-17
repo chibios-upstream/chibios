@@ -17,6 +17,12 @@
 /**
  * @file    SPIv1/hal_spi_lld.h
  * @brief   RP SPI subsystem low level driver header.
+ * @note    In SMP builds each driver belongs to the core that started it:
+ *          the DMA interrupts are enabled in that core's interrupt
+ *          controller and the callbacks are invoked there.  Live
+ *          reconfigurations and the stop must be performed on that core,
+ *          both are checked by an assertion.  Transfers can be started
+ *          from both cores.  Drivers can belong to different cores.
  *
  * @addtogroup SPI
  * @{
@@ -178,7 +184,9 @@
   /* RX DMA mode bit mask.*/                                                \
   uint32_t                  rxdmamode;                                      \
   /* TX DMA mode bit mask.*/                                                \
-  uint32_t                  txdmamode;
+  uint32_t                  txdmamode;                                      \
+  /* Core that started the driver.*/                                        \
+  uint32_t                  core;
 
 /**
  * @brief   Low level fields of the SPI configuration structure.
