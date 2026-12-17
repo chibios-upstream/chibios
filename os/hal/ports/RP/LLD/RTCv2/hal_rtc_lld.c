@@ -658,7 +658,9 @@ void rtc_lld_init(void) {
  * @note    Fractional seconds part will be silently ignored. There is no
  *          possibility to set it on RP2350 platform.
  * @note    A repeating alarm is moved to its next match from the new time,
- *          an alarm matching the second being set fires at once.
+ *          an alarm matching the second being set fires at once. The alarm
+ *          is left unchanged if the current second is being set again, so
+ *          an alarm already served in that second does not fire twice.
  * @note    The function can be called from any context.
  *
  * @param[in] rtcp      pointer to RTC driver structure
@@ -669,9 +671,10 @@ void rtc_lld_init(void) {
 void rtc_lld_set_time(RTCDriver *rtcp, const RTCDateTime *timespec) {
   uint64_t milliseconds;
 #if RTC_ALARMS > 0
+  uint64_t previous_ms;
   RTCDateTime alarm;
   rtcdtmask_t mask = RTC_ALARM_DISABLE_ALL_MATCHING;
-  uint32_t setcnt;
+  uint32_t setcnt = 0U;
 #endif
 
   osalDbgCheck(rtc_datetime_is_valid(timespec));
@@ -684,6 +687,10 @@ void rtc_lld_set_time(RTCDriver *rtcp, const RTCDateTime *timespec) {
 
   /* SET_TIME_* may only be written while the timer is stopped.*/
   POWMAN->CLR.TIMER = POWMAN_PASSWORD | POWMAN_TIMER_RUN;
+#if RTC_ALARMS > 0
+  /* Read while stopped, the second cannot change after the check below.*/
+  previous_ms = powman_now_ms();
+#endif
   POWMAN->SET_TIME_15TO0 = POWMAN_PASSWORD |
                            (uint32_t)(milliseconds & 0xFFFFUL);
   POWMAN->SET_TIME_31TO16 = POWMAN_PASSWORD |
@@ -699,14 +706,20 @@ void rtc_lld_set_time(RTCDriver *rtcp, const RTCDateTime *timespec) {
      match computed from the previous time would skip occurrences when
      the time is set backwards and report a missed one at once when it is
      set forwards. The alarm is disabled here and armed again after the
-     search, which is performed outside the critical zone.*/
-  setcnt = ++rtcp->setcnt;
-  if ((rtcp->mask != RTC_ALARM_DISABLE_ALL_MATCHING) &&
-      ((rtcp->mask & RTC_ALARM_NON_REPEATING) != RTC_ALARM_NON_REPEATING)) {
-    rtc_disable_alarm(rtcp);
-    POWMAN->CLR.TIMER = POWMAN_PASSWORD | POWMAN_TIMER_ALARM;
-    alarm = rtcp->alarm;
-    mask  = rtcp->mask;
+     search, which is performed outside the critical zone.
+     Nothing is done if the time stays in the same second: the alarm
+     already armed is still the right one, the one of this second could
+     have been served already. The settings counter is not changed, a
+     search in progress remains valid.*/
+  if ((previous_ms / 1000U) != (milliseconds / 1000U)) {
+    setcnt = ++rtcp->setcnt;
+    if ((rtcp->mask != RTC_ALARM_DISABLE_ALL_MATCHING) &&
+        ((rtcp->mask & RTC_ALARM_NON_REPEATING) != RTC_ALARM_NON_REPEATING)) {
+      rtc_disable_alarm(rtcp);
+      POWMAN->CLR.TIMER = POWMAN_PASSWORD | POWMAN_TIMER_ALARM;
+      alarm = rtcp->alarm;
+      mask  = rtcp->mask;
+    }
   }
 #endif
 
