@@ -478,8 +478,8 @@ void rp_clock_init(void) {
   {
     /* Deactivating the dynamic table explicitly: this code can run
        before CRT0 clears BSS and retained SRAM after a warm reset
-       could otherwise present a stale table or an odd sequence to
-       early callers. */
+       could otherwise present a stale table, an odd sequence or a
+       switch in progress to early callers. */
     unsigned i;
 
     for (i = 0U; i < RP_CLK_COUNT; i++) {
@@ -487,6 +487,8 @@ void rp_clock_init(void) {
     }
     rp_clock_seq = 0U;
     rp_clock_boot_qmi_div = 0U;
+    rp_clock_switching[0] = 0U;
+    rp_clock_switching[1] = 0U;
   }
 #endif
 
@@ -791,8 +793,12 @@ RAMFUNC static void rp_clock_set_qmi_clkdiv(uint32_t clkdiv) {
 /**
  * @brief   Marks the beginning of a clock switch, checks for overlaps.
  * @details Each core writes its own flag, then reads the one of the other
- *          core. Of two overlapping switches at least one finds the flag of
- *          the other, no atomic operation or lock is required.
+ *          core. Two switches cannot both go on from here to
+ *          @p rp_clock_switch_end() at the same time without at least one
+ *          finding the flag of the other, no atomic operation or lock is
+ *          required.
+ * @note    The validation of the configuration comes before and changes
+ *          nothing, an overlap limited to it is harmless and not detected.
  * @note    Interrupts are masked because the switch can be preempted by
  *          another one on the same core between the check and the write.
  */
@@ -846,8 +852,9 @@ static void rp_clock_switch_end(void) {
  *          of the affected drivers. An overlapping switch can return
  *          success with clk_sys still parked on clk_ref by the other one,
  *          or corrupt the clock points sequence counter, after which
- *          @p rp_clock_get_hz() never returns. Overlaps are caught by an
- *          assertion, if enabled.
+ *          @p rp_clock_get_hz() never returns. If assertions are enabled
+ *          then a switch changing the clocks or the core voltage while
+ *          another one is doing it is caught.
  * @note    While PLL_SYS relocks the system transits through the
  *          reference frequency, transiently violating the RP2350-E12
  *          clk_sys/clk_usb ratio; do not switch while USB traffic is
