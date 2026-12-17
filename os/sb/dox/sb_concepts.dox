@@ -215,7 +215,13 @@
  * Pointers and ranges passed by the guest are validated by the host
  * against the sandbox regions: a range must lie within a single memory
  * region, writable if the host writes it. An invalid argument makes the
- * call return @p CH_RET_EFAULT, the sandbox keeps running.
+ * call return @p CH_RET_EFAULT, the sandbox keeps running.<br>
+ * The sandbox memory can change during a call, for example because of a DMA
+ * transfer started by the guest. Parameters in memory, like paths and
+ * structures, are copied into host memory while being checked and the host
+ * only uses the copies, handlers of application codes must do the same
+ * using @p sb_copy_string() and @p sb_copy_params(). Data buffers are
+ * accessed in place.
  *
  * @section sb_host_to_guest Host to Guest Communication
  *
