@@ -174,7 +174,7 @@
 /* USB driver settings.                                                      */
 /*===========================================================================*/
 
-#define USB_USE_SYNCHRONIZATION             TRUE
+#define USB_USE_SYNCHRONIZATION             FALSE
 #define USB_USE_CONFIGURATIONS              FALSE
 
 /*===========================================================================*/
