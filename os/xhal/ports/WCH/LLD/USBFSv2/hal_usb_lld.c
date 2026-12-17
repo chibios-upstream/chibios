@@ -1871,8 +1871,12 @@ void usb_lld_serve_interrupt(hal_usb_driver_c *usbp) {
         break;
       case USBFS_INT_ST_TOKEN_OUT:
 #if defined(WCH_USBFS_CH5)
-        /* A new SETUP overwrites an earlier EP0 OUT in shared SRAM.*/
-        if ((ep == 0U) && ((st & USBFS_INT_ST_SETUP_ACT) != 0U)) {
+        /* SETUP overwrites EP0 data, but preserves RX_LEN and TOG_OK.
+           A matching zero-length status OUT has no payload to lose.
+           Complete it before the next SETUP can reset the waiter.*/
+        if ((ep == 0U) && ((st & USBFS_INT_ST_SETUP_ACT) != 0U) &&
+            (((st & USBFS_INT_ST_TOG_OK) == 0U) || (u->RX_LEN != 0U) ||
+             (usbp->ep0state == USB_EP0_OUT_RX))) {
           break;
         }
 #endif
