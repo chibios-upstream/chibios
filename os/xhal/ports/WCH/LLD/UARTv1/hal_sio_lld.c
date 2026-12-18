@@ -228,13 +228,14 @@ static void tx_check(virtual_timer_t *vtp, void *arg) {
 }
 
 /**
- * @brief   Ends the receiver idle state.
+ * @brief   Ends the receiver idle state, a receive burst is in progress.
  *
  * @param[in] siop      pointer to the @p SIODriver object
  */
 UART_RAM
 static void rx_end_idle(SIODriver *siop) {
 
+  siop->rx_burst = true;
   siop->rx_idle = false;
   siop->latched &= ~SIO_EV_RX_IDLE;
   siop->delivered &= ~SIO_EV_RX_IDLE;
@@ -264,6 +265,7 @@ static void rx_check(virtual_timer_t *vtp, void *arg) {
     chVTSetI(vtp, siop->idle_delay, rx_check, arg);
   }
   else {
+    siop->rx_burst = false;
     if (!siop->rx_idle) {
       siop->rx_idle = true;
       siop->latched |= SIO_EV_RX_IDLE;
@@ -300,9 +302,9 @@ static void rx_activity(SIODriver *siop) {
 /**
  * @brief   Tracks receiver activity after a FIFO observation.
  * @details FIFO growth since the last sample restarts idle detection.
- *          Otherwise a receiver that is not idle gets an idle timer if
- *          none is running, an existing deadline is kept.
- * @note    Only called after frames have been received.
+ *          Otherwise the idle timer is started if none is running and a
+ *          receive burst is in progress or unread frames keep the RX
+ *          interrupt masked, an existing deadline is kept.
  *
  * @param[in] siop      pointer to the @p SIODriver object
  * @param[in] grew      the FIFO grew since the last sample
@@ -313,7 +315,8 @@ static void rx_track(SIODriver *siop, bool grew) {
   if (grew) {
     rx_activity(siop);
   }
-  else if (!siop->rx_idle && ((siop->enabled & SIO_EV_RX_IDLE) != 0U) &&
+  else if (((siop->enabled & SIO_EV_RX_IDLE) != 0U) &&
+           (siop->rx_burst || !sio_lld_is_rx_empty(siop)) &&
            !chVTIsArmedI(&siop->rxvt)) {
     chVTSetI(&siop->rxvt, siop->idle_delay, rx_check, siop);
   }
@@ -353,6 +356,7 @@ static void reset_uart(SIODriver *siop) {
   siop->wakeups = 0U;
   siop->rxcount = 0U;
   siop->rx_seen = false;
+  siop->rx_burst = false;
   siop->rx_idle = false;
   siop->tx_pending = false;
 }
@@ -616,7 +620,7 @@ void sio_lld_update_enable_flags(SIODriver *siop) {
   if ((siop->enabled & SIO_EV_RX_IDLE) == 0U) {
     chVTResetI(&siop->rxvt);
   }
-  else if (siop->rx_seen || !sio_lld_is_rx_empty(siop)) {
+  else {
     rx_track(siop, siop->uart->RFC != siop->rxcount);
   }
   if (((siop->enabled | waited_events(siop)) & SIO_EV_TX_END) == 0U) {
@@ -652,6 +656,28 @@ bool sio_lld_has_rx_errors(SIODriver *siop) {
   errors = (siop->latched & RX_ERRORS) != 0U;
   chSysRestoreStatusX(sts);
   return errors;
+}
+
+/**
+ * @brief   Determines the activity state of the receiver.
+ * @details The receiver is idle while the FIFO did not grow since the
+ *          last sample. Clearing the @p SIO_EV_RX_IDLE event does not
+ *          change this state. Lock free: the sample is read before the
+ *          state, so an update in between can only report activity.
+ * @note    Can be called from any context.
+ *
+ * @param[in] siop      pointer to the @p SIODriver object
+ * @return              The RX activity state.
+ * @retval false        if RX is in active state.
+ * @retval true         if RX is in idle state.
+ *
+ * @notapi
+ */
+bool sio_lld_is_rx_idle(SIODriver *siop) {
+  uint8_t count = *(volatile uint8_t *)&siop->rxcount;
+  bool idle = *(volatile bool *)&siop->rx_idle;
+
+  return idle && (siop->uart->RFC == count);
 }
 
 /**
