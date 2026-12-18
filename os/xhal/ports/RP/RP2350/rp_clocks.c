@@ -801,8 +801,13 @@ RAMFUNC static void rp_clock_set_qmi_clkdiv(uint32_t clkdiv) {
  *          nothing, an overlap limited to it is harmless and not detected.
  * @note    Interrupts are masked because the switch can be preempted by
  *          another one on the same core between the check and the write.
+ *
+ * @return              The overlap check result.
+ * @retval false        if no other switch is in progress.
+ * @retval true         if another switch is in progress, on the same core
+ *                      or on the other one.
  */
-static void rp_clock_switch_begin(void) {
+static bool rp_clock_switch_begin(void) {
   uint32_t core, primask;
   bool overlap;
 
@@ -817,7 +822,7 @@ static void rp_clock_switch_begin(void) {
 
   __set_PRIMASK(primask);
 
-  chDbgAssert(!overlap, "overlapping clock switches");
+  return overlap;
 }
 
 /**
@@ -870,6 +875,7 @@ static void rp_clock_switch_end(void) {
  */
 bool hal_lld_clock_switch_mode(const halclkcfg_t *ccp) {
   uint32_t sys_freq, div_old, div_new, div_safe, primask;
+  bool overlap;
 #if RP_QMI_MIN_DESELECT_NS > 0U
   uint32_t cur_freq, sel_new, sel_safe;
 #endif
@@ -882,8 +888,10 @@ bool hal_lld_clock_switch_mode(const halclkcfg_t *ccp) {
   sys_freq = ccp->pll_sys_vco_freq /
              (ccp->pll_sys_postdiv1 * ccp->pll_sys_postdiv2);
 
-  /* The state sampled below is used up to the end of the switch.*/
-  rp_clock_switch_begin();
+  /* The state sampled below is used up to the end of the switch. The
+     flags are also maintained with assertions disabled.*/
+  overlap = rp_clock_switch_begin();
+  chDbgAssert(!overlap, "overlapping clock switches");
 
   /* Effective divider values: the CLKDIV encoding zero means divide by
      256, comparisons must never be done on raw encodings. The boot
