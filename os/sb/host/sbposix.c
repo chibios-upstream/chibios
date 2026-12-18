@@ -63,7 +63,7 @@ __CH_STATIC_ASSERT(sb_direntry_info_fits,
    buffer while holding one of these, never the opposite.*/
 static struct {
   guarded_memory_pool_t         buffers_pool;
-  vfs_shared_buffer_t           buffers[VFS_CFG_PATHBUFS_NUM];
+  vfs_shared_buffer_t           buffers[SB_CFG_PATHBUFS_NUM];
 } sb_io_static;
 
 /*===========================================================================*/
@@ -479,7 +479,7 @@ void __sb_io_init(void) {
                           sizeof (vfs_shared_buffer_t));
   chGuardedPoolLoadArray(&sb_io_static.buffers_pool,
                          &sb_io_static.buffers[0],
-                         VFS_CFG_PATHBUFS_NUM);
+                         SB_CFG_PATHBUFS_NUM);
 }
 
 /**

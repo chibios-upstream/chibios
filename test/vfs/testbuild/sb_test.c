@@ -42,6 +42,11 @@
 #define SBUSER_H
 #define SB_CFG_ENABLE_VFS TRUE
 #define SB_CFG_FD_NUM 8
+/* Different from the VFS default, so that the two pool sizes cannot be
+   mixed up without a failure.*/
+#if !defined(SB_CFG_PATHBUFS_NUM)
+#define SB_CFG_PATHBUFS_NUM 2
+#endif
 #define SB_CFG_NUM_REGIONS 2
 #define port_extctx sb_test_extctx
 struct sb_test_extctx {
@@ -517,6 +522,7 @@ void vfs_test_sb_path_copies(void) {
   };
   static const char oldname[] = "/first", newname[] = "/second";
   vfs_shared_buffer_t *held[VFS_CFG_PATHBUFS_NUM];
+  vfs_shared_buffer_t *sbheld[SB_CFG_PATHBUFS_NUM] = {NULL};
   const size_t page = (size_t)sysconf(_SC_PAGESIZE);
   char *guest, *end, *oldpath, *newpath, *path;
   thread_t *thread;
@@ -597,15 +603,15 @@ void vfs_test_sb_path_copies(void) {
   /* Path altered before being copied, the check applies to the new content.*/
   memcpy(newpath, newname, sizeof newname);
   vfs_test_fs_reset();
-  for (j = 0U; j < VFS_CFG_PATHBUFS_NUM; j++) {
-    test_assert(__sb_io_path_take(&sandbox, newpath, &held[j]) ==
+  for (j = 0U; j < SB_CFG_PATHBUFS_NUM; j++) {
+    test_assert(__sb_io_path_take(&sandbox, newpath, &sbheld[j]) ==
                 CH_RET_SUCCESS, "path buffer not available");
   }
   thread = path_call_start(SB_POSIX_STAT, newpath, guest);
   waited = path_call.result == (msg_t)1;
   memset(oldpath, 'x', (size_t)(end - oldpath));
-  for (j = 0U; j < VFS_CFG_PATHBUFS_NUM; j++) {
-    __sb_io_path_release(held[j]);
+  for (j = 0U; j < SB_CFG_PATHBUFS_NUM; j++) {
+    __sb_io_path_release(sbheld[j]);
   }
   (void)chThdWait(thread);
   test_assert(waited, "call did not wait for a path buffer");
@@ -615,7 +621,7 @@ void vfs_test_sb_path_copies(void) {
   chSysLock();
   available = chGuardedPoolGetCounterI(&sb_io_static.buffers_pool);
   chSysUnlock();
-  test_assert(available == (cnt_t)VFS_CFG_PATHBUFS_NUM, "path buffer lost");
+  test_assert(available == (cnt_t)SB_CFG_PATHBUFS_NUM, "path buffer lost");
   sandbox_cleanup();
   (void)munmap(guest, 2U * page);
 }
