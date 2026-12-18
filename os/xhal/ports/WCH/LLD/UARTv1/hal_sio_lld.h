@@ -102,6 +102,10 @@
 #error "SIO enabled without an assigned UART"
 #endif
 
+#if !defined(__CHIBIOS_RT__)
+#error "the CH5xx UART SIO driver requires ChibiOS/RT virtual timers"
+#endif
+
 /* Checks on allocation of UARTx units.*/
 #if CH5_SIO_USE_UART0
 #if !CH5_HAS_UART0 || defined(CH5_UART0_IS_USED)
@@ -161,11 +165,13 @@
   uint32_t                  irq;                                            \
   sioevents_t               latched;                                        \
   sioevents_t               delivered;                                      \
+  sioevents_t               wakeups;                                        \
   virtual_timer_t           txvt;                                           \
   virtual_timer_t           rxvt;                                           \
   sysinterval_t             idle_delay;                                     \
   uint8_t                   rxcount;                                        \
   bool                      rx_seen;                                        \
+  bool                      rx_idle;                                        \
   bool                      tx_pending
 
 /**
@@ -194,6 +200,8 @@
 
 /**
  * @brief   Determines the activity state of the receiver.
+ * @note    This is the receiver state, clearing the @p SIO_EV_RX_IDLE
+ *          event does not change it.
  *
  * @param[in] siop      pointer to the @p SIODriver object
  * @return              The RX activity state.
@@ -202,8 +210,7 @@
  *
  * @notapi
  */
-#define sio_lld_is_rx_idle(siop)                                            \
-  (((siop)->latched & SIO_EV_RX_IDLE) != 0U)
+#define sio_lld_is_rx_idle(siop)        ((siop)->rx_idle)
 
 /*===========================================================================*/
 /* External declarations.                                                    */
