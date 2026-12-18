@@ -615,10 +615,11 @@ bool sio_lld_has_rx_errors(SIODriver *siop) {
 
 /**
  * @brief   Determines the activity state of the receiver.
- * @details Frames received after the last FIFO sample end the idle state
- *          and restart idle detection. A full FIFO cannot show further
- *          growth.
- * @note    Can be called from any context.
+ * @details Frames received after the last FIFO sample end the idle state.
+ *          The UART interrupt is pended to record the activity, it restarts
+ *          idle detection if @p SIO_EV_RX_IDLE is enabled. A full FIFO
+ *          cannot show further growth.
+ * @note    Can be called from any context, no I-class function is used.
  *
  * @param[in] siop      pointer to the @p SIODriver object
  * @return              The RX activity state.
@@ -629,12 +630,12 @@ bool sio_lld_has_rx_errors(SIODriver *siop) {
  */
 bool sio_lld_is_rx_idle(SIODriver *siop) {
   syssts_t sts = chSysGetStatusAndLockX();
-  bool idle;
+  bool idle = siop->rx_idle;
 
-  if (siop->rx_idle && (siop->uart->RFC != siop->rxcount)) {
-    rx_activity(siop);
+  if (idle && (siop->uart->RFC != siop->rxcount)) {
+    idle = false;
+    pficSetPending(siop->irq);
   }
-  idle = siop->rx_idle;
   chSysRestoreStatusX(sts);
   return idle;
 }
@@ -875,15 +876,22 @@ void sio_lld_serve_interrupt(SIODriver *siop) {
   siop->wakeups = 0U;
   events = siop->latched;
   if ((lsr & CH5_UART_LSR_DATA) != 0U) {
-    if (!siop->rx_seen) {
-      siop->rx_seen = true;
-      /* Frames left by a partial read are not new activity.*/
-      if (siop->uart->RFC != siop->rxcount) {
-        rx_activity(siop);
-      }
+    bool grew = siop->uart->RFC != siop->rxcount;
+
+    /* The first RX interrupt starts idle detection unless the receiver
+       is idle and the frames were left by a partial read. Later ones,
+       pended by an idle query, only end an idle state with new frames.*/
+    if ((!siop->rx_seen && (!siop->rx_idle || grew)) ||
+        (siop->rx_seen && siop->rx_idle && grew)) {
+      rx_activity(siop);
+      wakeups &= ~SIO_EV_RX_IDLE;
     }
+    siop->rx_seen = true;
     events = siop->latched | SIO_EV_RX_NOTEMPTY;
   }
+  /* Waiters are notified of their latched events even if callbacks for
+     them are masked.*/
+  wakeups |= siop->latched & waited_events(siop);
   if ((lsr & CH5_UART_LSR_THRE) != 0U) {
     events |= SIO_EV_TX_NOTFULL;
     if (siop->tx_pending && ((siop->enabled & SIO_EV_TX_END) != 0U) &&
@@ -895,7 +903,10 @@ void sio_lld_serve_interrupt(SIODriver *siop) {
      or the events have already been cleared by polling.*/
   rx_errors = ((events | wakeups) & RX_ERRORS) != 0U;
   events &= siop->enabled & ~siop->delivered;
-  siop->delivered |= events;
+  /* Without a callback, RX data stays undelivered: the RX interrupt is
+     masked until a read, a later enable update replays it.*/
+  siop->delivered |= siop->cb != NULL ? events
+                                      : events & ~SIO_EV_RX_NOTEMPTY;
   wakeups |= events;
   set_irqs(siop);
   chSysUnlockFromISR();
