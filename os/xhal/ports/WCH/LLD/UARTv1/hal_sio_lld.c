@@ -189,13 +189,14 @@ static uint8_t sample_status(SIODriver *siop, bool notify) {
  * @brief   Updates the UART interrupt enables.
  * @details Data interrupts are one-shot. A read or write arms the
  *          corresponding source again. THRE also starts the final
- *          shift-register check.
+ *          shift-register check, for the TX_END event or its waiter.
  *
  * @param[in] siop      pointer to the @p SIODriver object
  */
 UART_RAM
 static void set_irqs(SIODriver *siop) {
-  sioevents_t armed = siop->enabled & ~siop->delivered;
+  sioevents_t armed = (siop->enabled | waited_events(siop)) &
+                      ~siop->delivered;
   uint8_t ier = CH5_UART_IER_TXD_EN;
 
   if ((siop->enabled & RX_ERRORS) != 0U) {
@@ -227,10 +228,26 @@ static void tx_check(virtual_timer_t *vtp, void *arg) {
 }
 
 /**
+ * @brief   Ends the receiver idle state.
+ *
+ * @param[in] siop      pointer to the @p SIODriver object
+ */
+UART_RAM
+static void rx_end_idle(SIODriver *siop) {
+
+  siop->rx_idle = false;
+  siop->latched &= ~SIO_EV_RX_IDLE;
+  siop->delivered &= ~SIO_EV_RX_IDLE;
+  siop->wakeups &= ~SIO_EV_RX_IDLE;
+}
+
+/**
  * @brief   Receive idle check timer callback.
  * @details The timer is restarted while the RX FIFO level changes, the
  *          receiver enters the idle state and the idle event is latched
- *          after a quiet interval.
+ *          after a quiet interval. While unread frames keep the RX
+ *          interrupt masked the timer keeps watching the FIFO level, so
+ *          that a new burst ends the idle state.
  *
  * @param[in] vtp       pointer to the @p virtual_timer_t object
  * @param[in] arg       pointer to the @p SIODriver object
@@ -243,16 +260,22 @@ static void rx_check(virtual_timer_t *vtp, void *arg) {
   count = siop->uart->RFC;
   if (count != siop->rxcount) {
     siop->rxcount = count;
+    rx_end_idle(siop);
     chVTSetI(vtp, siop->idle_delay, rx_check, arg);
   }
   else {
-    siop->rx_idle = true;
-    siop->latched |= SIO_EV_RX_IDLE;
-    /* The waiter is notified even if the event is cleared before the
-       UART interrupt is served.*/
-    siop->wakeups |= waited_events(siop) & SIO_EV_RX_IDLE;
-    if (((siop->enabled | siop->wakeups) & SIO_EV_RX_IDLE) != 0U) {
-      pficSetPending(siop->irq);
+    if (!siop->rx_idle) {
+      siop->rx_idle = true;
+      siop->latched |= SIO_EV_RX_IDLE;
+      /* The waiter is notified even if the event is cleared before the
+         UART interrupt is served.*/
+      siop->wakeups |= waited_events(siop) & SIO_EV_RX_IDLE;
+      if (((siop->enabled | siop->wakeups) & SIO_EV_RX_IDLE) != 0U) {
+        pficSetPending(siop->irq);
+      }
+    }
+    if (count != 0U) {
+      chVTSetI(vtp, siop->idle_delay, rx_check, arg);
     }
   }
   chSysUnlockFromISR();
@@ -267,12 +290,31 @@ static void rx_check(virtual_timer_t *vtp, void *arg) {
 UART_RAM
 static void rx_activity(SIODriver *siop) {
 
-  siop->rx_idle = false;
-  siop->latched &= ~SIO_EV_RX_IDLE;
-  siop->delivered &= ~SIO_EV_RX_IDLE;
-  siop->wakeups &= ~SIO_EV_RX_IDLE;
+  rx_end_idle(siop);
   siop->rxcount = siop->uart->RFC;
   if ((siop->enabled & SIO_EV_RX_IDLE) != 0U) {
+    chVTSetI(&siop->rxvt, siop->idle_delay, rx_check, siop);
+  }
+}
+
+/**
+ * @brief   Tracks receiver activity after a FIFO observation.
+ * @details FIFO growth since the last sample restarts idle detection.
+ *          Otherwise a receiver that is not idle gets an idle timer if
+ *          none is running, an existing deadline is kept.
+ * @note    Only called after frames have been received.
+ *
+ * @param[in] siop      pointer to the @p SIODriver object
+ * @param[in] grew      the FIFO grew since the last sample
+ */
+UART_RAM
+static void rx_track(SIODriver *siop, bool grew) {
+
+  if (grew) {
+    rx_activity(siop);
+  }
+  else if (!siop->rx_idle && ((siop->enabled & SIO_EV_RX_IDLE) != 0U) &&
+           !chVTIsArmedI(&siop->rxvt)) {
     chVTSetI(&siop->rxvt, siop->idle_delay, rx_check, siop);
   }
 }
@@ -574,11 +616,10 @@ void sio_lld_update_enable_flags(SIODriver *siop) {
   if ((siop->enabled & SIO_EV_RX_IDLE) == 0U) {
     chVTResetI(&siop->rxvt);
   }
-  else if (siop->rx_seen && !chVTIsArmedI(&siop->rxvt) &&
-           !sio_lld_is_rx_idle(siop)) {
-    rx_activity(siop);
+  else if (siop->rx_seen || !sio_lld_is_rx_empty(siop)) {
+    rx_track(siop, siop->uart->RFC != siop->rxcount);
   }
-  if ((siop->enabled & SIO_EV_TX_END) == 0U) {
+  if (((siop->enabled | waited_events(siop)) & SIO_EV_TX_END) == 0U) {
     chVTResetI(&siop->txvt);
   }
   set_irqs(siop);
@@ -614,33 +655,6 @@ bool sio_lld_has_rx_errors(SIODriver *siop) {
 }
 
 /**
- * @brief   Determines the activity state of the receiver.
- * @details Frames received after the last FIFO sample end the idle state.
- *          The UART interrupt is pended to record the activity, it restarts
- *          idle detection if @p SIO_EV_RX_IDLE is enabled. A full FIFO
- *          cannot show further growth.
- * @note    Can be called from any context, no I-class function is used.
- *
- * @param[in] siop      pointer to the @p SIODriver object
- * @return              The RX activity state.
- * @retval false        if RX is in active state.
- * @retval true         if RX is in idle state.
- *
- * @notapi
- */
-bool sio_lld_is_rx_idle(SIODriver *siop) {
-  syssts_t sts = chSysGetStatusAndLockX();
-  bool idle = siop->rx_idle;
-
-  if (idle && (siop->uart->RFC != siop->rxcount)) {
-    idle = false;
-    pficSetPending(siop->irq);
-  }
-  chSysRestoreStatusX(sts);
-  return idle;
-}
-
-/**
  * @brief   Determines the transmission state.
  * @note    Can be called from any context.
  *
@@ -656,6 +670,11 @@ bool sio_lld_is_tx_ongoing(SIODriver *siop) {
   bool ongoing;
 
   ongoing = (sample_status(siop, true) & CH5_UART_LSR_TEMT) == 0U;
+  /* With TX_END masked, completion detection follows the TX end waiter.
+     The interrupt arms it once a waiter has suspended after this check.*/
+  if (ongoing && ((siop->enabled & SIO_EV_TX_END) == 0U)) {
+    pficSetPending(siop->irq);
+  }
   chSysRestoreStatusX(sts);
   return ongoing;
 }
@@ -736,18 +755,16 @@ size_t sio_lld_read(SIODriver *siop, uint8_t *buffer, size_t n) {
   }
   if (rd != 0U) {
     uint8_t left = siop->uart->RFC;
+    bool grew;
 
     siop->rx_seen = false;
     siop->delivered &= ~SIO_EV_RX_NOTEMPTY;
     /* Only FIFO growth since the last sample is receiver activity, before
        or during the read. Draining an already idle FIFO keeps the idle
        state.*/
-    if ((count != siop->rxcount) || ((rd + left) != (size_t)count)) {
-      rx_activity(siop);
-    }
-    else {
-      siop->rxcount = left;
-    }
+    grew = (count != siop->rxcount) || ((rd + left) != (size_t)count);
+    siop->rxcount = left;
+    rx_track(siop, grew);
     set_irqs(siop);
   }
   chSysRestoreStatusX(sts);
@@ -878,12 +895,9 @@ void sio_lld_serve_interrupt(SIODriver *siop) {
   if ((lsr & CH5_UART_LSR_DATA) != 0U) {
     bool grew = siop->uart->RFC != siop->rxcount;
 
-    /* The first RX interrupt starts idle detection unless the receiver
-       is idle and the frames were left by a partial read. Later ones,
-       pended by an idle query, only end an idle state with new frames.*/
-    if ((!siop->rx_seen && (!siop->rx_idle || grew)) ||
-        (siop->rx_seen && siop->rx_idle && grew)) {
-      rx_activity(siop);
+    /* Frames left by a partial read are not new activity.*/
+    rx_track(siop, grew);
+    if (grew) {
       wakeups &= ~SIO_EV_RX_IDLE;
     }
     siop->rx_seen = true;
@@ -894,7 +908,8 @@ void sio_lld_serve_interrupt(SIODriver *siop) {
   wakeups |= siop->latched & waited_events(siop);
   if ((lsr & CH5_UART_LSR_THRE) != 0U) {
     events |= SIO_EV_TX_NOTFULL;
-    if (siop->tx_pending && ((siop->enabled & SIO_EV_TX_END) != 0U) &&
+    if (siop->tx_pending &&
+        (((siop->enabled | waited_events(siop)) & SIO_EV_TX_END) != 0U) &&
         !chVTIsArmedI(&siop->txvt)) {
       chVTSetI(&siop->txvt, 1U, tx_check, siop);
     }

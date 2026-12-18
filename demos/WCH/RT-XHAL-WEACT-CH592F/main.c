@@ -221,10 +221,9 @@ int main(void) {
   chThdSleepMilliseconds(1000);
   (void)print_line(ok ? "CH592F PASS\r\n" : "CH592F FAIL\r\n");
 
-  /* The drvStart() call enabled all the events, a byte received before the
-     callback is set may already have been delivered, with no callback, by
-     the one-shot RX interrupt. Clearing the enables forgets the delivery,
-     enabling RX_NOTEMPTY again then serves any pending data.*/
+  /* The drvStart() call enabled all the events. Clear them while the
+     callback is installed, enabling RX_NOTEMPTY again then serves any data
+     received since the start, whatever the SIO driver did with it.*/
   sioWriteEnableFlags(&SIOD0, 0U);
   drvSetCallbackX(&SIOD0, echo_cb);
   sioWriteEnableFlags(&SIOD0, SIO_EV_RX_NOTEMPTY | SIO_EV_ALL_ERRORS |
