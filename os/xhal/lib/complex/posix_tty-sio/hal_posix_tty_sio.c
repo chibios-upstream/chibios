@@ -1396,6 +1396,11 @@ void __ptty_stop_impl(void *ip, driver_state_t prevstate) {
 const void *__ptty_setcfg_impl(void *ip, const void *config) {
   hal_posix_tty_sio_c *self = (hal_posix_tty_sio_c *)ip;
 
+  /* A UART reset can discard the TX completion needed by the drain.*/
+  if (self->drain_waiting) {
+    return NULL;
+  }
+
   if (drvSetCfgX(self->siop, config) != HAL_RET_SUCCESS) {
     return NULL;
   }
@@ -1412,6 +1417,11 @@ const void *__ptty_setcfg_impl(void *ip, const void *config) {
  */
 const void *__ptty_selcfg_impl(void *ip, unsigned cfgnum) {
   hal_posix_tty_sio_c *self = (hal_posix_tty_sio_c *)ip;
+
+  /* A UART reset can discard the TX completion needed by the drain.*/
+  if (self->drain_waiting) {
+    return NULL;
+  }
 
   return drvSelectCfgX(self->siop, cfgnum);
 }

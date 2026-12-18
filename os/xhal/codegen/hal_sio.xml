@@ -1004,6 +1004,9 @@ return (const void *)sio_lld_selcfg(self, cfgnum);]]></implementation>
         descr="buffered SIO wrapper" ancestorname="hal_base_driver"
         check="SIO_USE_BUFFERING == TRUE">
         <brief>This class implements a buffered channel interface on top of SIO.</brief>
+        <note>Serialize live configuration changes with output and
+          @p CHN_CTL_TX_WAIT. The wrapper rejects a configuration change
+          while a drain is waiting for transmission to finish.</note>
         <implements>
           <if name="asynchronous_channel">
             <method shortname="write">
@@ -1257,10 +1260,16 @@ drvStop(self->siop);
 /* A thread waiting for the transmission end would never be woken.*/
 chSysLock();
 chThdResumeI(&self->sync_txend, MSG_RESET);
+chSchRescheduleS();
 chSysUnlock();]]></implementation>
             </method>
             <method shortname="setcfg">
               <implementation><![CDATA[
+
+/* A UART reset can discard the TX completion needed by the drain.*/
+if (self->sync_txend != NULL) {
+  return NULL;
+}
 
 /* Configuring the underlying SIO driver through its interface, its
    current configuration is updated as well.*/
@@ -1272,6 +1281,11 @@ return self->siop->config;]]></implementation>
             </method>
             <method shortname="selcfg">
               <implementation><![CDATA[
+
+/* A UART reset can discard the TX completion needed by the drain.*/
+if (self->sync_txend != NULL) {
+  return NULL;
+}
 
 /* Selecting the configuration of the underlying SIO driver through its
    interface, its current configuration is updated as well.*/

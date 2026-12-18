@@ -689,6 +689,9 @@ struct hal_sio_driver {
  *
  * @brief       This class implements a buffered channel interface on top of
  *              SIO.
+ * @note        Serialize live configuration changes with output and @p
+ *              CHN_CTL_TX_WAIT. The wrapper rejects a configuration change
+ *              while a drain is waiting for transmission to finish.
  *
  * @name        Class @p hal_buffered_sio_c structures
  * @{

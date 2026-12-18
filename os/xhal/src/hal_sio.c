@@ -1330,6 +1330,7 @@ void __bsio_stop_impl(void *ip, driver_state_t prevstate) {
   /* A thread waiting for the transmission end would never be woken.*/
   chSysLock();
   chThdResumeI(&self->sync_txend, MSG_RESET);
+  chSchRescheduleS();
   chSysUnlock();
 }
 
@@ -1342,6 +1343,11 @@ void __bsio_stop_impl(void *ip, driver_state_t prevstate) {
  */
 const void *__bsio_setcfg_impl(void *ip, const void *config) {
   hal_buffered_sio_c *self = (hal_buffered_sio_c *)ip;
+
+  /* A UART reset can discard the TX completion needed by the drain.*/
+  if (self->sync_txend != NULL) {
+    return NULL;
+  }
 
   /* Configuring the underlying SIO driver through its interface, its
      current configuration is updated as well.*/
@@ -1361,6 +1367,11 @@ const void *__bsio_setcfg_impl(void *ip, const void *config) {
  */
 const void *__bsio_selcfg_impl(void *ip, unsigned cfgnum) {
   hal_buffered_sio_c *self = (hal_buffered_sio_c *)ip;
+
+  /* A UART reset can discard the TX completion needed by the drain.*/
+  if (self->sync_txend != NULL) {
+    return NULL;
+  }
 
   /* Selecting the configuration of the underlying SIO driver through its
      interface, its current configuration is updated as well.*/
