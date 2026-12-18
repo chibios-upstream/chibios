@@ -87,36 +87,27 @@ static const SIOConfig default_config = SIO_DEFAULT_CONFIGURATION;
 /*===========================================================================*/
 
 /**
- * @brief   Returns the TX_END event if a thread is waiting for it.
- */
-static inline sioevents_t waited_tx_end(SIODriver *siop) {
-
-#if SIO_USE_SYNCHRONIZATION == TRUE
-  return siop->sync_txend != NULL ? SIO_EV_TX_END : 0U;
-#else
-  (void)siop;
-  return 0U;
-#endif
-}
-
-/**
  * @brief   Returns the events awaited by synchronization threads.
  *
  * @param[in] siop      pointer to the @p SIODriver object
  * @return              The awaited events.
  */
 static inline sioevents_t waited_events(SIODriver *siop) {
-  sioevents_t waited = waited_tx_end(siop);
 
 #if SIO_USE_SYNCHRONIZATION == TRUE
+  sioevents_t waited = siop->sync_txend != NULL ? SIO_EV_TX_END : 0U;
+
   if ((siop->sync_rx != NULL) || (siop->sync_rxidle != NULL)) {
     waited |= RX_ERRORS;
   }
   if (siop->sync_rxidle != NULL) {
     waited |= SIO_EV_RX_IDLE;
   }
-#endif
   return waited;
+#else
+  (void)siop;
+  return 0U;
+#endif
 }
 
 /**
@@ -199,6 +190,21 @@ static uint8_t sample_status(SIODriver *siop, bool notify) {
 }
 
 /**
+ * @brief   Returns whether THRE must start a transmission end check.
+ * @details With synchronization enabled a thread can wait for completion
+ *          even when TX_END notifications are masked. Track the transfer
+ *          from the write so that a waiter can join while the last frame
+ *          is still shifting out.
+ */
+static inline bool needs_tx_check(SIODriver *siop) {
+
+  return siop->tx_pending &&
+         ((SIO_USE_SYNCHRONIZATION == TRUE) ||
+          ((siop->enabled & SIO_EV_TX_END) != 0U)) &&
+         !chVTIsArmedI(&siop->txvt);
+}
+
+/**
  * @brief   Updates the UART interrupt enables.
  * @details Data interrupts are one-shot. A read or write arms the
  *          corresponding source again. THRE also starts the final
@@ -208,8 +214,7 @@ static uint8_t sample_status(SIODriver *siop, bool notify) {
  */
 UART_RAM
 static void set_irqs(SIODriver *siop) {
-  sioevents_t armed = (siop->enabled | waited_tx_end(siop)) &
-                      ~siop->delivered;
+  sioevents_t armed = siop->enabled & ~siop->delivered;
   uint8_t ier = CH5_UART_IER_TXD_EN;
 
   if ((siop->enabled & RX_ERRORS) != 0U) {
@@ -218,9 +223,7 @@ static void set_irqs(SIODriver *siop) {
   if (((siop->enabled & RX_EVENTS) != 0U) && !siop->rx_seen) {
     ier |= CH5_UART_IER_RX;
   }
-  if (((armed & SIO_EV_TX_NOTFULL) != 0U) ||
-      (((armed & SIO_EV_TX_END) != 0U) && siop->tx_pending &&
-       !chVTIsArmedI(&siop->txvt))) {
+  if (((armed & SIO_EV_TX_NOTFULL) != 0U) || needs_tx_check(siop)) {
     ier |= CH5_UART_IER_TX;
   }
   siop->uart->IER = ier;
@@ -640,9 +643,11 @@ void sio_lld_update_enable_flags(SIODriver *siop) {
   else {
     rx_track(siop, siop->uart->RFC != siop->rxcount);
   }
-  if (((siop->enabled | waited_tx_end(siop)) & SIO_EV_TX_END) == 0U) {
+#if SIO_USE_SYNCHRONIZATION == FALSE
+  if ((siop->enabled & SIO_EV_TX_END) == 0U) {
     chVTResetI(&siop->txvt);
   }
+#endif
   set_irqs(siop);
   if (((siop->enabled & siop->latched & ~siop->delivered) != 0U) ||
       (siop->rx_seen && ((siop->enabled & ~siop->delivered &
@@ -717,13 +722,6 @@ bool sio_lld_is_tx_ongoing(SIODriver *siop) {
   bool ongoing;
 
   ongoing = (sample_status(siop, true) & CH5_UART_LSR_TEMT) == 0U;
-#if SIO_USE_SYNCHRONIZATION == TRUE
-  /* With TX_END masked, completion detection follows the TX end waiter.
-     The interrupt arms it once a waiter has suspended after this check.*/
-  if (ongoing && ((siop->enabled & SIO_EV_TX_END) == 0U)) {
-    pficSetPending(siop->irq);
-  }
-#endif
   chSysRestoreStatusX(sts);
   return ongoing;
 }
@@ -956,9 +954,7 @@ void sio_lld_serve_interrupt(SIODriver *siop) {
   wakeups |= siop->latched & waited_events(siop);
   if ((lsr & CH5_UART_LSR_THRE) != 0U) {
     events |= SIO_EV_TX_NOTFULL;
-    if (siop->tx_pending &&
-        (((siop->enabled | waited_tx_end(siop)) & SIO_EV_TX_END) != 0U) &&
-        !chVTIsArmedI(&siop->txvt)) {
+    if (needs_tx_check(siop)) {
       chVTSetI(&siop->txvt, 1U, tx_check, siop);
     }
   }
