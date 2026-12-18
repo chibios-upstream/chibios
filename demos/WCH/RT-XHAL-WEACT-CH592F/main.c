@@ -221,9 +221,9 @@ int main(void) {
   chThdSleepMilliseconds(1000);
   (void)print_line(ok ? "CH592F PASS\r\n" : "CH592F FAIL\r\n");
 
-  /* drvStart() enabled all the events, a byte received before the callback
-     is set is already delivered. Clearing the enables forgets the delivery,
-     enabling RX_NOTEMPTY again then serves the pending data.*/
+  /* The drvStart() call enabled all the events, a byte received before the
+     callback is set is already delivered. Clearing the enables forgets the
+     delivery, enabling RX_NOTEMPTY again then serves the pending data.*/
   sioWriteEnableFlags(&SIOD0, 0U);
   drvSetCallbackX(&SIOD0, echo_cb);
   sioWriteEnableFlags(&SIOD0, SIO_EV_RX_NOTEMPTY | SIO_EV_ALL_ERRORS |
