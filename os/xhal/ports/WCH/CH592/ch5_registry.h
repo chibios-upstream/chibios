@@ -17,6 +17,9 @@
 /**
  * @file    CH592/ch5_registry.h
  * @brief   CH592F package capabilities.
+ *
+ * @addtogroup HAL
+ * @{
  */
 
 #ifndef CH5_REGISTRY_H
@@ -26,11 +29,25 @@
 #error "Select the CH592F package in board.h"
 #endif
 
+/*===========================================================================*/
+/* Platform capabilities.                                                    */
+/*===========================================================================*/
+
+/**
+ * @name    CH592F capabilities
+ * @{
+ */
+/* GPIO attributes. Masks of the pads bonded out in the package.*/
 #define CH5_GPIOA_MASK              0x00FF30U
 #define CH5_GPIOB_MASK              0xC0FC90U
+
+/* UART attributes.*/
 #define CH5_HAS_UART0               TRUE
 #define CH5_HAS_UART1               TRUE
 #define CH5_HAS_UART2               TRUE
 #define CH5_HAS_UART3               TRUE
+/** @} */
 
 #endif /* CH5_REGISTRY_H */
+
+/** @} */

@@ -21,12 +21,46 @@
 
 #include "hal.h"
 
-/* Clock switching runs from RAM after the startup copy and fence.i.*/
+/*===========================================================================*/
+/* Driver local definitions.                                                 */
+/*===========================================================================*/
+
+/*===========================================================================*/
+/* Driver exported variables.                                                */
+/*===========================================================================*/
+
+/*===========================================================================*/
+/* Driver local variables and types.                                         */
+/*===========================================================================*/
+
+/*===========================================================================*/
+/* Driver local functions.                                                   */
+/*===========================================================================*/
+
+/*===========================================================================*/
+/* Driver interrupt handlers.                                                */
+/*===========================================================================*/
+
+/*===========================================================================*/
+/* Driver exported functions.                                                */
+/*===========================================================================*/
+
+/**
+ * @brief   Late initialization code.
+ * @details The system clock is switched to the configured frequency.
+ * @note    Clock switching runs from RAM after the startup copy and
+ *          fence.i.
+ */
 void __late_init(void) {
 
   ch5_clock_init();
 }
 
+/**
+ * @brief   Board-specific initialization code.
+ * @details Keeps the power-on USB and debug pin functions and sets up the
+ *          default UART0 mapping.
+ */
 void boardInit(void) {
 
   /* Keep the power-on USB and debug pin functions. Select the default

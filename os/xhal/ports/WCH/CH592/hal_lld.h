@@ -38,12 +38,45 @@
  * @{
  */
 #define PLATFORM_NAME           "CH592F"
+/** @} */
+
+/**
+ * @name    Clock points
+ * @{
+ */
 #define CLK_HSE                 0U
 #define CLK_HCLK                1U
 #define CLK_SYSCLK              2U
 #define CLK_PLL                 3U
 /** @} */
 
+/*===========================================================================*/
+/* Driver pre-compile time settings.                                         */
+/*===========================================================================*/
+
+/**
+ * @name    Configuration options
+ * @{
+ */
+/**
+ * @brief   System clock frequency.
+ * @details Supported values are 6400000U (HSE / 5, the reset clock),
+ *          16000000U (HSE / 2), 48000000U (PLL / 10) and 60000000U
+ *          (PLL / 8).
+ * @note    The default is 6400000U.
+ */
+#if !defined(CH5_SYSCLK) || defined(__DOXYGEN__)
+#define CH5_SYSCLK              6400000U
+#endif
+/** @} */
+
+/*===========================================================================*/
+/* Derived constants and error checks.                                       */
+/*===========================================================================*/
+
+/*
+ * Configuration-related checks.
+ */
 #if !defined(__CH592_XMCUCONF__)
 #error "CH592 requires its own xmcuconf.h"
 #endif
@@ -54,11 +87,17 @@
 
 /* CH592DS1 section 6.2. Both sources are powered at reset. Only expose
    profiles with a known flash access timing and an exact system tick.*/
+
+/**
+ * @brief   PLL output clock frequency.
+ */
 #define CH5_PLLCLK              (CH5_HSECLK * 15U)
-#if !defined(CH5_SYSCLK)
-#define CH5_SYSCLK              6400000U
-#endif
-#if CH5_SYSCLK == 6400000U
+
+/**
+ * @name    Clock selection and flash timing
+ * @{
+ */
+#if (CH5_SYSCLK == 6400000U) || defined(__DOXYGEN__)
 #define CH5_CLK_SELECT          5U
 #define CH5_FLASH_TIMING        0x51U
 #elif CH5_SYSCLK == 16000000U
@@ -70,6 +109,11 @@
 #else
 #error "unsupported CH5_SYSCLK"
 #endif
+/** @} */
+
+/**
+ * @brief   HB clock frequency.
+ */
 #define CH5_HCLK                CH5_SYSCLK
 
 /*===========================================================================*/

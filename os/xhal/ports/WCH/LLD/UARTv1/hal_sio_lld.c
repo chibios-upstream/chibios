@@ -24,63 +24,80 @@
 
 #include "hal.h"
 
-#if HAL_USE_SIO == TRUE
+#if (HAL_USE_SIO == TRUE) || defined(__DOXYGEN__)
+
+/*===========================================================================*/
+/* Driver local definitions.                                                 */
+/*===========================================================================*/
 
 /* Keep the interrupt and FIFO paths in SRAM. At 6.4 MHz a 115200 baud
    character leaves only about 560 cycles for full duplex service.*/
 #define UART_RAM                __attribute__((section(".ramtext")))
 
+/* Receive error events, also reported to the RX waiters.*/
 #define RX_ERRORS               (SIO_EV_ALL_ERRORS | SIO_EV_RX_BREAK)
+
+/* Receive data events, served through the one-shot RX interrupt.*/
 #define RX_EVENTS               (SIO_EV_RX_NOTEMPTY | SIO_EV_RX_IDLE)
 
+/*===========================================================================*/
+/* Driver exported variables.                                                */
+/*===========================================================================*/
+
+/**
+ * @brief   UART0 SIO driver identifier.
+ */
+#if CH5_SIO_USE_UART0 || defined(__DOXYGEN__)
+SIODriver SIOD0;
+#endif
+
+/**
+ * @brief   UART1 SIO driver identifier.
+ */
+#if CH5_SIO_USE_UART1 || defined(__DOXYGEN__)
+SIODriver SIOD1;
+#endif
+
+/**
+ * @brief   UART2 SIO driver identifier.
+ */
+#if CH5_SIO_USE_UART2 || defined(__DOXYGEN__)
+SIODriver SIOD2;
+#endif
+
+/**
+ * @brief   UART3 SIO driver identifier.
+ */
+#if CH5_SIO_USE_UART3 || defined(__DOXYGEN__)
+SIODriver SIOD3;
+#endif
+
+/*===========================================================================*/
+/* Driver local variables and types.                                         */
+/*===========================================================================*/
+
+/**
+ * @brief   Driver default configuration.
+ * @note    In this implementation it is: SIO_DEFAULT_BITRATE-8-N-1.
+ */
 static const SIOConfig default_config = SIO_DEFAULT_CONFIGURATION;
 
-#if CH5_SIO_USE_UART0
-SIODriver SIOD0;
+/*===========================================================================*/
+/* Driver local functions.                                                   */
+/*===========================================================================*/
 
-CH_IRQ_HANDLER(CH5_UART0_HANDLER) {
-
-  CH_IRQ_PROLOGUE();
-  sio_lld_serve_interrupt(&SIOD0);
-  CH_IRQ_EPILOGUE();
-}
-#endif
-
-#if CH5_SIO_USE_UART1
-SIODriver SIOD1;
-
-CH_IRQ_HANDLER(CH5_UART1_HANDLER) {
-
-  CH_IRQ_PROLOGUE();
-  sio_lld_serve_interrupt(&SIOD1);
-  CH_IRQ_EPILOGUE();
-}
-#endif
-
-#if CH5_SIO_USE_UART2
-SIODriver SIOD2;
-
-CH_IRQ_HANDLER(CH5_UART2_HANDLER) {
-
-  CH_IRQ_PROLOGUE();
-  sio_lld_serve_interrupt(&SIOD2);
-  CH_IRQ_EPILOGUE();
-}
-#endif
-
-#if CH5_SIO_USE_UART3
-SIODriver SIOD3;
-
-CH_IRQ_HANDLER(CH5_UART3_HANDLER) {
-
-  CH_IRQ_PROLOGUE();
-  sio_lld_serve_interrupt(&SIOD3);
-  CH_IRQ_EPILOGUE();
-}
-#endif
-
-/* Keep event decoding off the per-byte path. Return the original status
-   so that sample_status() can tail-call this function.*/
+/**
+ * @brief   Latches the line status events.
+ * @details Keeps event decoding off the per-byte path. The original status
+ *          is returned so that @p sample_status() can tail-call this
+ *          function.
+ *
+ * @param[in] siop      pointer to the @p SIODriver object
+ * @param[in] lsr       sampled LSR register value
+ * @param[in] notify    pend the UART interrupt for newly latched events
+ *                      that are enabled or awaited
+ * @return              The @p lsr value.
+ */
 UART_RAM CC_NO_INLINE
 static uint8_t latch_status(SIODriver *siop, uint8_t lsr, bool notify) {
   sioevents_t flags = 0U;
@@ -121,8 +138,16 @@ static uint8_t latch_status(SIODriver *siop, uint8_t lsr, bool notify) {
   return lsr;
 }
 
-/* Read the destructive LSR under the system lock. Polling for TX
-   completion must preserve RX errors even if the hardware drops the IRQ.*/
+/**
+ * @brief   Samples the line status register.
+ * @details Reads the destructive LSR under the system lock. Polling for TX
+ *          completion must preserve RX errors even if the hardware drops
+ *          the IRQ.
+ *
+ * @param[in] siop      pointer to the @p SIODriver object
+ * @param[in] notify    pend the UART interrupt for newly latched events
+ * @return              The sampled LSR register value.
+ */
 UART_RAM
 static uint8_t sample_status(SIODriver *siop, bool notify) {
   uint8_t lsr = siop->uart->LSR;
@@ -135,8 +160,14 @@ static uint8_t sample_status(SIODriver *siop, bool notify) {
   return lsr;
 }
 
-/* Data interrupts are one-shot. A read or write arms the corresponding
-   source again. THRE also starts the final shift-register check.*/
+/**
+ * @brief   Updates the UART interrupt enables.
+ * @details Data interrupts are one-shot. A read or write arms the
+ *          corresponding source again. THRE also starts the final
+ *          shift-register check.
+ *
+ * @param[in] siop      pointer to the @p SIODriver object
+ */
 UART_RAM
 static void set_irqs(SIODriver *siop) {
   sioevents_t armed = siop->enabled & ~siop->delivered;
@@ -156,7 +187,13 @@ static void set_irqs(SIODriver *siop) {
   siop->uart->IER = ier;
 }
 
-/* Both timer paths defer notification to the peripheral's own ISR.*/
+/**
+ * @brief   Transmission end check timer callback.
+ * @note    Both timer paths defer notification to the peripheral's own ISR.
+ *
+ * @param[in] vtp       pointer to the @p virtual_timer_t object
+ * @param[in] arg       pointer to the @p SIODriver object
+ */
 static void tx_check(virtual_timer_t *vtp, void *arg) {
   SIODriver *siop = arg;
 
@@ -164,6 +201,14 @@ static void tx_check(virtual_timer_t *vtp, void *arg) {
   pficSetPending(siop->irq);
 }
 
+/**
+ * @brief   Receive idle check timer callback.
+ * @details The timer is restarted while the RX FIFO level changes, the
+ *          idle event is latched after a quiet interval.
+ *
+ * @param[in] vtp       pointer to the @p virtual_timer_t object
+ * @param[in] arg       pointer to the @p SIODriver object
+ */
 static void rx_check(virtual_timer_t *vtp, void *arg) {
   SIODriver *siop = arg;
   uint8_t count;
@@ -183,6 +228,12 @@ static void rx_check(virtual_timer_t *vtp, void *arg) {
   chSysUnlockFromISR();
 }
 
+/**
+ * @brief   Records receiver activity.
+ * @details Ends the idle state and restarts the idle detection timer.
+ *
+ * @param[in] siop      pointer to the @p SIODriver object
+ */
 UART_RAM
 static void rx_activity(SIODriver *siop) {
 
@@ -194,6 +245,13 @@ static void rx_activity(SIODriver *siop) {
   }
 }
 
+/**
+ * @brief   Initializes a driver instance.
+ *
+ * @param[out] siop     pointer to the @p SIODriver object
+ * @param[in] uart      pointer to the UART registers block
+ * @param[in] irq       UART interrupt number
+ */
 static void init_uart(SIODriver *siop, CH5_UART_TypeDef *uart, uint32_t irq) {
 
   sioObjectInit(siop);
@@ -203,6 +261,115 @@ static void init_uart(SIODriver *siop, CH5_UART_TypeDef *uart, uint32_t irq) {
   chVTObjectInit(&siop->txvt);
 }
 
+/**
+ * @brief   Resets the UART interrupt state and the driver event state.
+ * @note    Must be called with the system locked.
+ *
+ * @param[in] siop      pointer to the @p SIODriver object
+ */
+static void reset_uart(SIODriver *siop) {
+
+  siop->uart->MCR = 0U;
+  siop->uart->IER = CH5_UART_IER_RESET;
+  chVTResetI(&siop->rxvt);
+  chVTResetI(&siop->txvt);
+  pficClearPending(siop->irq);
+  siop->latched = 0U;
+  siop->delivered = 0U;
+  siop->rx_seen = false;
+  siop->tx_pending = false;
+}
+
+/**
+ * @brief   Returns all the pending events.
+ * @note    Must be called with the system locked.
+ *
+ * @param[in] siop      pointer to the @p SIODriver object
+ * @return              The pending event flags.
+ */
+static sioevents_t get_events(SIODriver *siop) {
+  sioevents_t events;
+
+  (void)sample_status(siop, true);
+  events = siop->latched;
+  if (!sio_lld_is_rx_empty(siop)) {
+    events |= SIO_EV_RX_NOTEMPTY;
+  }
+  if (!sio_lld_is_tx_full(siop)) {
+    events |= SIO_EV_TX_NOTFULL;
+  }
+  return events;
+}
+
+/*===========================================================================*/
+/* Driver interrupt handlers.                                                */
+/*===========================================================================*/
+
+#if CH5_SIO_USE_UART0 || defined(__DOXYGEN__)
+/**
+ * @brief   UART0 interrupt handler.
+ *
+ * @isr
+ */
+CH_IRQ_HANDLER(CH5_UART0_HANDLER) {
+
+  CH_IRQ_PROLOGUE();
+  sio_lld_serve_interrupt(&SIOD0);
+  CH_IRQ_EPILOGUE();
+}
+#endif
+
+#if CH5_SIO_USE_UART1 || defined(__DOXYGEN__)
+/**
+ * @brief   UART1 interrupt handler.
+ *
+ * @isr
+ */
+CH_IRQ_HANDLER(CH5_UART1_HANDLER) {
+
+  CH_IRQ_PROLOGUE();
+  sio_lld_serve_interrupt(&SIOD1);
+  CH_IRQ_EPILOGUE();
+}
+#endif
+
+#if CH5_SIO_USE_UART2 || defined(__DOXYGEN__)
+/**
+ * @brief   UART2 interrupt handler.
+ *
+ * @isr
+ */
+CH_IRQ_HANDLER(CH5_UART2_HANDLER) {
+
+  CH_IRQ_PROLOGUE();
+  sio_lld_serve_interrupt(&SIOD2);
+  CH_IRQ_EPILOGUE();
+}
+#endif
+
+#if CH5_SIO_USE_UART3 || defined(__DOXYGEN__)
+/**
+ * @brief   UART3 interrupt handler.
+ *
+ * @isr
+ */
+CH_IRQ_HANDLER(CH5_UART3_HANDLER) {
+
+  CH_IRQ_PROLOGUE();
+  sio_lld_serve_interrupt(&SIOD3);
+  CH_IRQ_EPILOGUE();
+}
+#endif
+
+/*===========================================================================*/
+/* Driver exported functions.                                                */
+/*===========================================================================*/
+
+/**
+ * @brief   Low level SIO driver initialization.
+ *
+ * @notapi
+ */
 void sio_lld_init(void) {
 
 #if CH5_SIO_USE_UART0
@@ -219,6 +386,16 @@ void sio_lld_init(void) {
 #endif
 }
 
+/**
+ * @brief   Configures and activates the SIO peripheral.
+ *
+ * @param[in] siop      pointer to the @p SIODriver object
+ * @return              The operation status.
+ * @retval HAL_RET_SUCCESS      if the peripheral has been started.
+ * @retval HAL_RET_CONFIG_ERROR if the configuration cannot be applied.
+ *
+ * @notapi
+ */
 msg_t sio_lld_start(SIODriver *siop) {
 
   siop->config = sio_lld_setcfg(siop, siop->config);
@@ -229,19 +406,13 @@ msg_t sio_lld_start(SIODriver *siop) {
   return HAL_RET_SUCCESS;
 }
 
-static void reset_uart(SIODriver *siop) {
-
-  siop->uart->MCR = 0U;
-  siop->uart->IER = CH5_UART_IER_RESET;
-  chVTResetI(&siop->rxvt);
-  chVTResetI(&siop->txvt);
-  pficClearPending(siop->irq);
-  siop->latched = 0U;
-  siop->delivered = 0U;
-  siop->rx_seen = false;
-  siop->tx_pending = false;
-}
-
+/**
+ * @brief   Deactivates the SIO peripheral.
+ *
+ * @param[in] siop      pointer to the @p SIODriver object
+ *
+ * @notapi
+ */
 void sio_lld_stop(SIODriver *siop) {
   syssts_t sts = chSysGetStatusAndLockX();
 
@@ -250,6 +421,19 @@ void sio_lld_stop(SIODriver *siop) {
   chSysRestoreStatusX(sts);
 }
 
+/**
+ * @brief   SIO configuration.
+ * @details The baud rate divisors are validated before the UART is
+ *          touched, a baud rate error over 2.5% is rejected.
+ *
+ * @param[in] siop      pointer to the @p SIODriver object
+ * @param[in] config    pointer to the @p SIOConfig structure, @p NULL
+ *                      selects the default configuration
+ * @return              A pointer to the current configuration structure.
+ * @retval NULL         if the configuration cannot be applied.
+ *
+ * @notapi
+ */
 const SIOConfig *sio_lld_setcfg(SIODriver *siop, const SIOConfig *config) {
   CH5_UART_TypeDef *u = siop->uart;
   const uint32_t clock = CH5_HCLK / 8U;
@@ -298,6 +482,17 @@ const SIOConfig *sio_lld_setcfg(SIODriver *siop, const SIOConfig *config) {
   return config;
 }
 
+/**
+ * @brief   Selects one of the pre-defined SIO configurations.
+ *
+ * @param[in] siop      pointer to the @p SIODriver object
+ * @param[in] cfgnum    driver configuration number
+ * @return              The configuration pointer.
+ * @retval NULL         if the configuration does not exist or cannot be
+ *                      applied.
+ *
+ * @notapi
+ */
 const hal_sio_config_t *sio_lld_selcfg(SIODriver *siop,
                                        unsigned cfgnum) {
 
@@ -319,6 +514,15 @@ const hal_sio_config_t *sio_lld_selcfg(SIODriver *siop,
 #endif
 }
 
+/**
+ * @brief   Enable flags change notification.
+ * @details The interrupt sources are updated and the UART interrupt is
+ *          pended if a newly enabled event is already pending.
+ *
+ * @param[in] siop      pointer to the @p SIODriver object
+ *
+ * @notapi
+ */
 void sio_lld_update_enable_flags(SIODriver *siop) {
   syssts_t sts = chSysGetStatusAndLockX();
 
@@ -342,6 +546,19 @@ void sio_lld_update_enable_flags(SIODriver *siop) {
   chSysRestoreStatusX(sts);
 }
 
+/**
+ * @brief   Determines if RX has pending error events to be read and cleared.
+ * @note    Only error and protocol errors are handled, data events are not
+ *          considered.
+ * @note    Can be called from any context.
+ *
+ * @param[in] siop      pointer to the @p SIODriver object
+ * @return              The RX error events.
+ * @retval false        if RX has no pending events
+ * @retval true         if RX has pending events
+ *
+ * @notapi
+ */
 bool sio_lld_has_rx_errors(SIODriver *siop) {
   syssts_t sts = chSysGetStatusAndLockX();
   bool errors;
@@ -352,6 +569,17 @@ bool sio_lld_has_rx_errors(SIODriver *siop) {
   return errors;
 }
 
+/**
+ * @brief   Determines the transmission state.
+ * @note    Can be called from any context.
+ *
+ * @param[in] siop      pointer to the @p SIODriver object
+ * @return              The TX state.
+ * @retval false        if transmission is idle
+ * @retval true         if transmission is ongoing
+ *
+ * @notapi
+ */
 bool sio_lld_is_tx_ongoing(SIODriver *siop) {
   syssts_t sts = chSysGetStatusAndLockX();
   bool ongoing;
@@ -361,20 +589,14 @@ bool sio_lld_is_tx_ongoing(SIODriver *siop) {
   return ongoing;
 }
 
-static sioevents_t get_events(SIODriver *siop) {
-  sioevents_t events;
-
-  (void)sample_status(siop, true);
-  events = siop->latched;
-  if (!sio_lld_is_rx_empty(siop)) {
-    events |= SIO_EV_RX_NOTEMPTY;
-  }
-  if (!sio_lld_is_tx_full(siop)) {
-    events |= SIO_EV_TX_NOTFULL;
-  }
-  return events;
-}
-
+/**
+ * @brief   Returns the pending SIO event flags.
+ *
+ * @param[in] siop      pointer to the @p SIODriver object
+ * @return              The pending event flags.
+ *
+ * @notapi
+ */
 sioevents_t sio_lld_get_events(SIODriver *siop) {
   syssts_t sts = chSysGetStatusAndLockX();
   sioevents_t events = get_events(siop);
@@ -383,6 +605,15 @@ sioevents_t sio_lld_get_events(SIODriver *siop) {
   return events;
 }
 
+/**
+ * @brief   Get and clears SIO event flags.
+ *
+ * @param[in] siop      pointer to the @p SIODriver object
+ * @param[in] events    events to be returned and cleared
+ * @return              The pending event flags.
+ *
+ * @notapi
+ */
 sioevents_t sio_lld_get_and_clear_events(SIODriver *siop, sioevents_t events) {
   syssts_t sts = chSysGetStatusAndLockX();
   sioevents_t pending = get_events(siop) & events;
@@ -394,11 +625,32 @@ sioevents_t sio_lld_get_and_clear_events(SIODriver *siop, sioevents_t events) {
   return pending;
 }
 
+/**
+ * @brief   Get and clears SIO error event flags.
+ *
+ * @param[in] siop      pointer to the @p SIODriver object
+ * @return              The pending event flags.
+ *
+ * @notapi
+ */
 sioevents_t sio_lld_get_and_clear_errors(SIODriver *siop) {
 
   return sio_lld_get_and_clear_events(siop, RX_ERRORS);
 }
 
+/**
+ * @brief   Reads data from the RX FIFO.
+ * @details The function is not blocking, it reads frames until the RX
+ *          FIFO is empty without waiting.
+ *
+ * @param[in] siop      pointer to the @p SIODriver object
+ * @param[out] buffer   pointer to the buffer for read frames
+ * @param[in] n         maximum number of frames to be read
+ * @return              The number of frames copied into the buffer.
+ * @retval 0            if the RX FIFO is empty.
+ *
+ * @notapi
+ */
 UART_RAM
 size_t sio_lld_read(SIODriver *siop, uint8_t *buffer, size_t n) {
   syssts_t sts = chSysGetStatusAndLockX();
@@ -419,6 +671,19 @@ size_t sio_lld_read(SIODriver *siop, uint8_t *buffer, size_t n) {
   return rd;
 }
 
+/**
+ * @brief   Writes data into the TX FIFO.
+ * @details The function is not blocking, it writes frames until there
+ *          is space available without waiting.
+ *
+ * @param[in] siop      pointer to the @p SIODriver object
+ * @param[in] buffer    pointer to the buffer of frames to be written
+ * @param[in] n         maximum number of frames to be written
+ * @return              The number of frames copied from the buffer.
+ * @retval 0            if the TX FIFO is full.
+ *
+ * @notapi
+ */
 UART_RAM
 size_t sio_lld_write(SIODriver *siop, const uint8_t *buffer, size_t n) {
   syssts_t sts = chSysGetStatusAndLockX();
@@ -438,6 +703,15 @@ size_t sio_lld_write(SIODriver *siop, const uint8_t *buffer, size_t n) {
   return wr;
 }
 
+/**
+ * @brief   Returns one frame from the RX FIFO.
+ *
+ * @param[in] siop      pointer to the @p SIODriver object
+ * @return              The frame from RX FIFO.
+ * @retval MSG_TIMEOUT  if the RX FIFO is empty.
+ *
+ * @notapi
+ */
 msg_t sio_lld_get(SIODriver *siop) {
   uint8_t data;
 
@@ -447,12 +721,33 @@ msg_t sio_lld_get(SIODriver *siop) {
   return (msg_t)data;
 }
 
+/**
+ * @brief   Pushes one frame into the TX FIFO.
+ * @note    If the FIFO is full then the frame is discarded.
+ *
+ * @param[in] siop      pointer to the @p SIODriver object
+ * @param[in] data      frame to be written
+ *
+ * @notapi
+ */
 void sio_lld_put(SIODriver *siop, uint_fast16_t data) {
   uint8_t byte = (uint8_t)data;
 
   (void)sio_lld_write(siop, &byte, 1U);
 }
 
+/**
+ * @brief   Control operation on a serial port.
+ * @note    No control operations are implemented.
+ *
+ * @param[in] siop      pointer to the @p SIODriver object
+ * @param[in] operation control operation code
+ * @param[in,out] arg   operation argument
+ * @return              The control operation status.
+ * @retval MSG_OK       in case of success.
+ *
+ * @notapi
+ */
 msg_t sio_lld_control(SIODriver *siop, unsigned int operation, void *arg) {
 
   (void)siop;
@@ -461,6 +756,13 @@ msg_t sio_lld_control(SIODriver *siop, unsigned int operation, void *arg) {
   return MSG_OK;
 }
 
+/**
+ * @brief   Serves an UART interrupt.
+ *
+ * @param[in] siop      pointer to the @p SIODriver object
+ *
+ * @notapi
+ */
 UART_RAM
 void sio_lld_serve_interrupt(SIODriver *siop) {
   sioevents_t events;

@@ -26,18 +26,58 @@
 
 #if HAL_USE_PAL || defined(__DOXYGEN__)
 
-#if PAL_USE_CALLBACKS || PAL_USE_WAIT
-palevent_t _pal_events[PAL_CH5_EVENT_COUNT];
-static uint16_t both_edges[PAL_CH5_EVENT_COUNT / 16U];
+/*===========================================================================*/
+/* Driver local definitions.                                                 */
+/*===========================================================================*/
 
+/*===========================================================================*/
+/* Driver exported variables.                                                */
+/*===========================================================================*/
+
+#if PAL_USE_CALLBACKS || PAL_USE_WAIT || defined(__DOXYGEN__)
+/**
+ * @brief   Event records for the 32 interrupt lines.
+ */
+palevent_t _pal_events[PAL_CH5_EVENT_COUNT];
+#endif
+
+/*===========================================================================*/
+/* Driver local variables and types.                                         */
+/*===========================================================================*/
+
+#if PAL_USE_CALLBACKS || PAL_USE_WAIT || defined(__DOXYGEN__)
+/**
+ * @brief   Lines configured for both edges, one word per port.
+ */
+static uint16_t both_edges[PAL_CH5_EVENT_COUNT / 16U];
+#endif
+
+/*===========================================================================*/
+/* Driver local functions.                                                   */
+/*===========================================================================*/
+
+#if PAL_USE_CALLBACKS || PAL_USE_WAIT || defined(__DOXYGEN__)
+/**
+ * @brief   Returns the interrupt registers block of a port.
+ *
+ * @param[in] port      port identifier
+ * @return              Pointer to the interrupt registers block.
+ */
 static CH5_GPIOIRQ_TypeDef *gpio_irq(ioportid_t port) {
 
   return port == GPIOA ? GPIOA_IRQ : GPIOB_IRQ;
 }
 
-/* The CH592F can read EDGE_TYPE back as zero after a write. For those
-   lines select the polarity opposite to the sampled level. Transitions
-   faster than the interrupt can be serviced may coalesce. */
+/**
+ * @brief   Arms both-edges lines for the level opposite to the sampled one.
+ * @details The CH592F can read EDGE_TYPE back as zero after a write. For
+ *          those lines select the polarity opposite to the sampled level.
+ * @note    Transitions faster than the interrupt can be serviced may
+ *          coalesce.
+ *
+ * @param[in] port      port identifier
+ * @param[in] flags     interrupt line bits to be armed
+ */
 static void arm_opposite(ioportid_t port, uint32_t flags) {
   uint32_t pads = flags;
 
@@ -49,8 +89,20 @@ static void arm_opposite(ioportid_t port, uint32_t flags) {
 }
 #endif
 
+/*===========================================================================*/
+/* Driver interrupt handlers.                                                */
+/*===========================================================================*/
+
+/*===========================================================================*/
+/* Driver exported functions.                                                */
+/*===========================================================================*/
+
 /**
- * @brief   Initializes the I/O events.
+ * @brief   PAL driver initialization.
+ * @details Disables all the GPIO interrupt lines and initializes the event
+ *          records.
+ *
+ * @notapi
  */
 void _pal_lld_init(void) {
 
@@ -68,8 +120,16 @@ void _pal_lld_init(void) {
 }
 
 /**
- * @brief   Configures a group of pads without changing the output latch.
+ * @brief   Pads mode setup.
+ * @details This function programs a pads group belonging to the same port
+ *          with the specified mode, without changing the output latch.
  * @note    The pull-down bit selects drive strength in output mode.
+ *
+ * @param[in] port      port identifier
+ * @param[in] mask      group mask
+ * @param[in] mode      group mode
+ *
+ * @notapi
  */
 void _pal_lld_setgroupmode(ioportid_t port, ioportmask_t mask,
                            iomode_t mode) {
@@ -103,11 +163,18 @@ void _pal_lld_setgroupmode(ioportid_t port, ioportmask_t mask,
   chSysRestoreStatusX(sts);
 }
 
-#if PAL_USE_CALLBACKS || PAL_USE_WAIT
+#if PAL_USE_CALLBACKS || PAL_USE_WAIT || defined(__DOXYGEN__)
 
 /**
- * @brief   Configures GPIO polarity and edge detection for an input.
+ * @brief   Pad event enable.
+ * @details Configures GPIO polarity and edge detection for an input.
  * @note    Interrupt polarity shares the pad output latch.
+ *
+ * @param[in] port      port identifier
+ * @param[in] pad       pad number within the port
+ * @param[in] mode      pad event mode
+ *
+ * @notapi
  */
 void _pal_lld_enablepadevent(ioportid_t port, iopadid_t pad,
                             ioeventmode_t mode) {
@@ -151,6 +218,15 @@ void _pal_lld_enablepadevent(ioportid_t port, iopadid_t pad,
   irq->EN |= bit;
 }
 
+/**
+ * @brief   Pad event disable.
+ * @details This function disables previously programmed event callbacks.
+ *
+ * @param[in] port      port identifier
+ * @param[in] pad       pad number within the port
+ *
+ * @notapi
+ */
 void _pal_lld_disablepadevent(ioportid_t port, iopadid_t pad) {
   CH5_GPIOIRQ_TypeDef *irq = gpio_irq(port);
   uint32_t index = __pal_lld_event(port, pad);
@@ -162,6 +238,17 @@ void _pal_lld_disablepadevent(ioportid_t port, iopadid_t pad) {
   _pal_clear_event(index);
 }
 
+/**
+ * @brief   Returns the enable state of a pad event.
+ *
+ * @param[in] port      port identifier
+ * @param[in] pad       pad number within the port
+ * @return              The pad event enable state.
+ * @retval false        if the pad event is disabled.
+ * @retval true         if the pad event is enabled.
+ *
+ * @notapi
+ */
 bool _pal_lld_ispadeventenabled(ioportid_t port, iopadid_t pad) {
   uint32_t bit = 1U << (__pal_lld_event(port, pad) & 15U);
 
@@ -169,7 +256,12 @@ bool _pal_lld_ispadeventenabled(ioportid_t port, iopadid_t pad) {
 }
 
 /**
- * @brief   Dispatches active lines, masking level sources until rearmed.
+ * @brief   Serves a GPIO port interrupt.
+ * @details Dispatches active lines, masking level sources until rearmed.
+ *
+ * @param[in] port      port identifier
+ *
+ * @notapi
  */
 void _pal_lld_serve_interrupt(ioportid_t port) {
   CH5_GPIOIRQ_TypeDef *irq = gpio_irq(port);

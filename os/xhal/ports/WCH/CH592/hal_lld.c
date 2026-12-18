@@ -25,6 +25,10 @@
 #include "hal.h"
 
 /*===========================================================================*/
+/* Driver local definitions.                                                 */
+/*===========================================================================*/
+
+/*===========================================================================*/
 /* Driver exported variables.                                                */
 /*===========================================================================*/
 
@@ -36,35 +40,12 @@
 /* Driver local functions.                                                   */
 /*===========================================================================*/
 
-/*===========================================================================*/
-/* Driver interrupt handlers.                                                */
-/*===========================================================================*/
-
-/*===========================================================================*/
-/* Driver exported functions.                                                */
-/*===========================================================================*/
-
 /**
- * @brief   Low level HAL driver initialization.
- *
- * @notapi
+ * @brief   Opens the safe access window.
+ * @details Uses a separate, short unlock window for each protected write.
+ *          The instruction fence also prevents any fetch across a timing
+ *          change.
  */
-void hal_lld_init(void) {
-
-  /* The interrupt controller is not initialized here: the start-up code
-     of the port (crt0_qingke.S) disables every source, clears what is
-     pending and sets the lowest priority, no threshold and no VTF channel.
-     The start-up code cannot retire an interrupt that is being served,
-     and a peripheral left requesting pends again: code that enters this
-     image without a reset does it from thread mode with its interrupt
-     sources quiet.*/
-
-  /* IRQ subsystem initialization.*/
-  irqInit();
-}
-
-/* Use a separate, short unlock window for each protected write. The
-   instruction fence also prevents any fetch across a timing change.*/
 static inline __attribute__((always_inline)) void unlock_clock(void) {
 
   CH5_SAFE_ACCESS = 0x57U;
@@ -72,8 +53,17 @@ static inline __attribute__((always_inline)) void unlock_clock(void) {
   asm volatile ("fence.i" : : : "memory");
 }
 
-/* Run entirely from SRAM. Both oscillators must already be powered, as
-   they are after reset. Never try to start an absent source here.*/
+/**
+ * @brief   Switches the system clock and the flash timing.
+ * @details Runs entirely from SRAM. Both oscillators must already be
+ *          powered, as they are after reset. Never try to start an absent
+ *          source here.
+ *
+ * @return              The switch result.
+ * @retval false        if the oscillators are not powered or the new
+ *                      settings did not read back.
+ * @retval true         if the clock has been switched.
+ */
 static __attribute__((noinline, section(".ramtext"))) bool switch_clock(void) {
   const uint32_t power = CH5_CLK_HSE_PWR | CH5_CLK_PLL_PWR;
   uint32_t cfg = CH5_CLK_SYS_CFG;
@@ -103,6 +93,33 @@ static __attribute__((noinline, section(".ramtext"))) bool switch_clock(void) {
 
   return ((CH5_CLK_SYS_CFG & CH5_CLK_SYS_MASK) == CH5_CLK_SELECT) &&
          ((CH5_FLASH_CFG & 7U) == (CH5_FLASH_TIMING & 7U));
+}
+
+/*===========================================================================*/
+/* Driver interrupt handlers.                                                */
+/*===========================================================================*/
+
+/*===========================================================================*/
+/* Driver exported functions.                                                */
+/*===========================================================================*/
+
+/**
+ * @brief   Low level HAL driver initialization.
+ *
+ * @notapi
+ */
+void hal_lld_init(void) {
+
+  /* The interrupt controller is not initialized here: the start-up code
+     of the port (crt0_qingke.S) disables every source, clears what is
+     pending and sets the lowest priority, no threshold and no VTF channel.
+     The start-up code cannot retire an interrupt that is being served,
+     and a peripheral left requesting pends again: code that enters this
+     image without a reset does it from thread mode with its interrupt
+     sources quiet.*/
+
+  /* IRQ subsystem initialization.*/
+  irqInit();
 }
 
 /**

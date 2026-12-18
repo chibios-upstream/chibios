@@ -22,13 +22,35 @@
 #ifndef BOARD_H
 #define BOARD_H
 
+/*===========================================================================*/
+/* Driver constants.                                                         */
+/*===========================================================================*/
+
+/*
+ * Board identifier.
+ */
 #define BOARD_WEACT_CH592F
 #define BOARD_NAME                  "WeAct CH592F"
+
+/*
+ * MCU type, as defined in the hal_lld.h file.
+ */
 #define CH592F
+
+/*
+ * Board oscillators-related settings.
+ */
 #define CH5_HSECLK                  32000000U
 
+/*
+ * IO lines assignments.
+ */
 #define LINE_UART0_RX               PAL_LINE(GPIOB, 4U)
 #define LINE_UART0_TX               PAL_LINE(GPIOB, 7U)
+
+/*===========================================================================*/
+/* External declarations.                                                    */
+/*===========================================================================*/
 
 #if !defined(_FROM_ASM_)
 #ifdef __cplusplus
@@ -38,6 +60,6 @@ extern "C" {
 #ifdef __cplusplus
 }
 #endif
-#endif
+#endif /* _FROM_ASM_ */
 
 #endif /* BOARD_H */

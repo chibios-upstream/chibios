@@ -17,15 +17,50 @@
 /**
  * @file    CH592/ch5_isr.c
  * @brief   CH592 interrupt dispatch.
+ *
+ * @addtogroup CH592_ISR
+ * @{
  */
 
 #include "hal.h"
+
+/*===========================================================================*/
+/* Driver local definitions.                                                 */
+/*===========================================================================*/
+
+/*===========================================================================*/
+/* Derived constants and error checks.                                       */
+/*===========================================================================*/
 
 #if HAL_USE_PAL && (PAL_USE_WAIT || PAL_USE_CALLBACKS)
 #if !CH_IRQ_IS_VALID_KERNEL_PRIORITY(CH5_IRQ_GPIO_PRIORITY)
 #error "invalid CH5_IRQ_GPIO_PRIORITY"
 #endif
+#endif
 
+/*===========================================================================*/
+/* Driver exported variables.                                                */
+/*===========================================================================*/
+
+/*===========================================================================*/
+/* Driver local variables.                                                   */
+/*===========================================================================*/
+
+/*===========================================================================*/
+/* Driver local functions.                                                   */
+/*===========================================================================*/
+
+/*===========================================================================*/
+/* Driver interrupt handlers.                                                */
+/*===========================================================================*/
+
+#if (HAL_USE_PAL && (PAL_USE_WAIT || PAL_USE_CALLBACKS)) ||                \
+    defined(__DOXYGEN__)
+/**
+ * @brief   GPIOA interrupt handler.
+ *
+ * @isr
+ */
 CH_IRQ_HANDLER(CH5_GPIOA_HANDLER) {
 
   CH_IRQ_PROLOGUE();
@@ -33,6 +68,11 @@ CH_IRQ_HANDLER(CH5_GPIOA_HANDLER) {
   CH_IRQ_EPILOGUE();
 }
 
+/**
+ * @brief   GPIOB interrupt handler.
+ *
+ * @isr
+ */
 CH_IRQ_HANDLER(CH5_GPIOB_HANDLER) {
 
   CH_IRQ_PROLOGUE();
@@ -41,6 +81,16 @@ CH_IRQ_HANDLER(CH5_GPIOB_HANDLER) {
 }
 #endif
 
+/*===========================================================================*/
+/* Driver exported functions.                                                */
+/*===========================================================================*/
+
+/**
+ * @brief   Enables IRQ sources.
+ * @note    The UART vectors are enabled by the SIO driver on start.
+ *
+ * @notapi
+ */
 void irqInit(void) {
 
 #if HAL_USE_PAL && (PAL_USE_WAIT || PAL_USE_CALLBACKS)
@@ -49,6 +99,11 @@ void irqInit(void) {
 #endif
 }
 
+/**
+ * @brief   Disables IRQ sources.
+ *
+ * @notapi
+ */
 void irqDeinit(void) {
 
 #if HAL_USE_PAL && (PAL_USE_WAIT || PAL_USE_CALLBACKS)
@@ -56,3 +111,5 @@ void irqDeinit(void) {
   pficDisableVector(CH5_GPIOB_NUMBER);
 #endif
 }
+
+/** @} */
