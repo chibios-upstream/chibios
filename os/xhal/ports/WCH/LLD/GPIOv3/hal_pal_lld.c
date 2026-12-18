@@ -124,7 +124,8 @@ void _pal_lld_init(void) {
  * @details This function programs a pads group belonging to the same port
  *          with the specified mode, without changing the output latch.
  * @note    The pull-down bit selects drive strength in output mode.
- * @note    Unsupported modes are ignored, the pads are left unchanged.
+ * @note    Unsupported modes fail the parameter check, with checks
+ *          disabled they are ignored and the pads are left unchanged.
  *
  * @param[in] port      port identifier
  * @param[in] mask      group mask
@@ -174,7 +175,8 @@ void _pal_lld_setgroupmode(ioportid_t port, ioportmask_t mask,
  * @brief   Pad event enable.
  * @details Configures GPIO polarity and edge detection for an input.
  * @note    Interrupt polarity shares the pad output latch.
- * @note    Unsupported modes are ignored, the pad event is left unchanged.
+ * @note    Unsupported modes fail the parameter check, with checks
+ *          disabled they are ignored and the pad event is left unchanged.
  *
  * @param[in] port      port identifier
  * @param[in] pad       pad number within the port

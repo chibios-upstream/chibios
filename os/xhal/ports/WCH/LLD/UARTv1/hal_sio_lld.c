@@ -229,6 +229,8 @@ static void tx_check(virtual_timer_t *vtp, void *arg) {
 
 /**
  * @brief   Ends the receiver idle state, a receive burst is in progress.
+ * @details An idle event not yet delivered is kept, it marks the end of
+ *          the previous burst.
  *
  * @param[in] siop      pointer to the @p SIODriver object
  */
@@ -237,8 +239,10 @@ static void rx_end_idle(SIODriver *siop) {
 
   siop->rx_burst = true;
   siop->rx_idle = false;
-  siop->latched &= ~SIO_EV_RX_IDLE;
-  siop->delivered &= ~SIO_EV_RX_IDLE;
+  if ((siop->delivered & SIO_EV_RX_IDLE) != 0U) {
+    siop->latched &= ~SIO_EV_RX_IDLE;
+    siop->delivered &= ~SIO_EV_RX_IDLE;
+  }
   siop->wakeups &= ~SIO_EV_RX_IDLE;
 }
 
@@ -662,8 +666,9 @@ bool sio_lld_has_rx_errors(SIODriver *siop) {
  * @brief   Determines the activity state of the receiver.
  * @details The receiver is idle while the FIFO did not grow since the
  *          last sample. Clearing the @p SIO_EV_RX_IDLE event does not
- *          change this state. Lock free: the sample is read before the
- *          state, so an update in between can only report activity.
+ *          change this state. Lock free: the sample and the state are read
+ *          again after the FIFO level, an update in between ends the idle
+ *          state for at least the idle delay, so it reports activity.
  * @note    Can be called from any context.
  *
  * @param[in] siop      pointer to the @p SIODriver object
@@ -674,10 +679,13 @@ bool sio_lld_has_rx_errors(SIODriver *siop) {
  * @notapi
  */
 bool sio_lld_is_rx_idle(SIODriver *siop) {
-  uint8_t count = *(volatile uint8_t *)&siop->rxcount;
-  bool idle = *(volatile bool *)&siop->rx_idle;
+  volatile uint8_t *countp = &siop->rxcount;
+  volatile bool *idlep = &siop->rx_idle;
+  uint8_t count = *countp;
+  bool idle = *idlep;
+  uint8_t level = siop->uart->RFC;
 
-  return idle && (siop->uart->RFC == count);
+  return idle && (level == count) && *idlep && (*countp == count);
 }
 
 /**
