@@ -198,20 +198,6 @@
  */
 #define sio_lld_is_tx_full(siop)        ((siop)->uart->TFC >= 8U)
 
-/**
- * @brief   Determines the activity state of the receiver.
- * @note    This is the receiver state, clearing the @p SIO_EV_RX_IDLE
- *          event does not change it.
- *
- * @param[in] siop      pointer to the @p SIODriver object
- * @return              The RX activity state.
- * @retval false        if RX is in active state.
- * @retval true         if RX is in idle state.
- *
- * @notapi
- */
-#define sio_lld_is_rx_idle(siop)        ((siop)->rx_idle)
-
 /*===========================================================================*/
 /* External declarations.                                                    */
 /*===========================================================================*/
@@ -236,6 +222,7 @@ extern SIODriver SIOD3;
 extern "C" {
 #endif
   bool sio_lld_has_rx_errors(SIODriver *siop);
+  bool sio_lld_is_rx_idle(SIODriver *siop);
   bool sio_lld_is_tx_ongoing(SIODriver *siop);
   void sio_lld_init(void);
   msg_t sio_lld_start(SIODriver *siop);

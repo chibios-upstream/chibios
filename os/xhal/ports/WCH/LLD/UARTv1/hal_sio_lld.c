@@ -87,6 +87,31 @@ static const SIOConfig default_config = SIO_DEFAULT_CONFIGURATION;
 /*===========================================================================*/
 
 /**
+ * @brief   Returns the events awaited by synchronization threads.
+ *
+ * @param[in] siop      pointer to the @p SIODriver object
+ * @return              The awaited events.
+ */
+static inline sioevents_t waited_events(SIODriver *siop) {
+  sioevents_t waited = 0U;
+
+#if SIO_USE_SYNCHRONIZATION == TRUE
+  if ((siop->sync_rx != NULL) || (siop->sync_rxidle != NULL)) {
+    waited |= RX_ERRORS;
+  }
+  if (siop->sync_rxidle != NULL) {
+    waited |= SIO_EV_RX_IDLE;
+  }
+  if (siop->sync_txend != NULL) {
+    waited |= SIO_EV_TX_END;
+  }
+#else
+  (void)siop;
+#endif
+  return waited;
+}
+
+/**
  * @brief   Latches the line status events.
  * @details Keeps event decoding off the per-byte path. The original status
  *          is returned so that @p sample_status() can tail-call this
@@ -125,22 +150,13 @@ static uint8_t latch_status(SIODriver *siop, uint8_t lsr, bool notify) {
   flags &= ~siop->latched;
   siop->latched |= flags;
   if (notify && (flags != 0U)) {
-    sioevents_t wanted = siop->enabled;
+    sioevents_t waited = waited_events(siop);
 
-#if SIO_USE_SYNCHRONIZATION == TRUE
-    if ((siop->sync_rx != NULL) || (siop->sync_rxidle != NULL)) {
-      wanted |= RX_ERRORS;
-    }
-    if (siop->sync_txend != NULL) {
-      wanted |= SIO_EV_TX_END;
-    }
-#endif
-    flags &= wanted;
-    if (flags != 0U) {
+    if ((flags & (siop->enabled | waited)) != 0U) {
       /* A get-and-clear in the same critical zone can consume the latch
-         before the ISR runs. The waiters are notified from this separate
-         record, the application-visible latch stays clearable.*/
-      siop->wakeups |= flags;
+         before the ISR runs. The present waiters are notified from this
+         separate record, the application-visible latch stays clearable.*/
+      siop->wakeups |= flags & waited;
       pficSetPending(siop->irq);
     }
   }
@@ -232,7 +248,10 @@ static void rx_check(virtual_timer_t *vtp, void *arg) {
   else {
     siop->rx_idle = true;
     siop->latched |= SIO_EV_RX_IDLE;
-    if ((siop->enabled & SIO_EV_RX_IDLE) != 0U) {
+    /* The waiter is notified even if the event is cleared before the
+       UART interrupt is served.*/
+    siop->wakeups |= waited_events(siop) & SIO_EV_RX_IDLE;
+    if (((siop->enabled | siop->wakeups) & SIO_EV_RX_IDLE) != 0U) {
       pficSetPending(siop->irq);
     }
   }
@@ -251,6 +270,7 @@ static void rx_activity(SIODriver *siop) {
   siop->rx_idle = false;
   siop->latched &= ~SIO_EV_RX_IDLE;
   siop->delivered &= ~SIO_EV_RX_IDLE;
+  siop->wakeups &= ~SIO_EV_RX_IDLE;
   siop->rxcount = siop->uart->RFC;
   if ((siop->enabled & SIO_EV_RX_IDLE) != 0U) {
     chVTSetI(&siop->rxvt, siop->idle_delay, rx_check, siop);
@@ -289,6 +309,7 @@ static void reset_uart(SIODriver *siop) {
   siop->latched = 0U;
   siop->delivered = 0U;
   siop->wakeups = 0U;
+  siop->rxcount = 0U;
   siop->rx_seen = false;
   siop->rx_idle = false;
   siop->tx_pending = false;
@@ -451,7 +472,7 @@ void sio_lld_stop(SIODriver *siop) {
 const SIOConfig *sio_lld_setcfg(SIODriver *siop, const SIOConfig *config) {
   CH5_UART_TypeDef *u = siop->uart;
   const uint32_t clock = CH5_HCLK / 8U;
-  uint32_t baud, div, step, dl, actual, error, ticks;
+  uint32_t baud, div, step, dl, actual, error, ticks, extra;
   syssts_t sts;
 
   if (config == NULL) {
@@ -480,13 +501,14 @@ const SIOConfig *sio_lld_setcfg(SIODriver *siop, const SIOConfig *config) {
   }
   /* Four maximum-length frames plus one tick for rounding, rounded up.
      Split the division so that the products cannot overflow, then reject
-     delays that do not fit a system interval.*/
+     delays that do not fit a system interval. The remainder term is at
+     most 49 ticks, the baud rate is below 2^25.*/
   ticks = CH_CFG_ST_FREQUENCY / baud;
-  if (ticks > ((uint32_t)TIME_MAX_INTERVAL - 49U) / 48U) {
+  extra = ((48U * (CH_CFG_ST_FREQUENCY % baud)) + baud - 1U) / baud + 1U;
+  if (ticks > ((uint32_t)TIME_MAX_INTERVAL - extra) / 48U) {
     return NULL;
   }
-  ticks = (48U * ticks) +
-          ((48U * (CH_CFG_ST_FREQUENCY % baud)) + baud - 1U) / baud + 1U;
+  ticks = (48U * ticks) + extra;
 
   sts = chSysGetStatusAndLockX();
   reset_uart(siop);
@@ -592,6 +614,32 @@ bool sio_lld_has_rx_errors(SIODriver *siop) {
 }
 
 /**
+ * @brief   Determines the activity state of the receiver.
+ * @details Frames received after the last FIFO sample end the idle state
+ *          and restart idle detection. A full FIFO cannot show further
+ *          growth.
+ * @note    Can be called from any context.
+ *
+ * @param[in] siop      pointer to the @p SIODriver object
+ * @return              The RX activity state.
+ * @retval false        if RX is in active state.
+ * @retval true         if RX is in idle state.
+ *
+ * @notapi
+ */
+bool sio_lld_is_rx_idle(SIODriver *siop) {
+  syssts_t sts = chSysGetStatusAndLockX();
+  bool idle;
+
+  if (siop->rx_idle && (siop->uart->RFC != siop->rxcount)) {
+    rx_activity(siop);
+  }
+  idle = siop->rx_idle;
+  chSysRestoreStatusX(sts);
+  return idle;
+}
+
+/**
  * @brief   Determines the transmission state.
  * @note    Can be called from any context.
  *
@@ -686,15 +734,18 @@ size_t sio_lld_read(SIODriver *siop, uint8_t *buffer, size_t n) {
     buffer[rd++] = siop->uart->DATA;
   }
   if (rd != 0U) {
+    uint8_t left = siop->uart->RFC;
+
     siop->rx_seen = false;
     siop->delivered &= ~SIO_EV_RX_NOTEMPTY;
-    /* Only FIFO growth since the last sample is receiver activity.
-       Draining an already idle FIFO keeps the idle state.*/
-    if (count != siop->rxcount) {
+    /* Only FIFO growth since the last sample is receiver activity, before
+       or during the read. Draining an already idle FIFO keeps the idle
+       state.*/
+    if ((count != siop->rxcount) || ((rd + left) != (size_t)count)) {
       rx_activity(siop);
     }
     else {
-      siop->rxcount = siop->uart->RFC;
+      siop->rxcount = left;
     }
     set_irqs(siop);
   }
@@ -727,6 +778,7 @@ size_t sio_lld_write(SIODriver *siop, const uint8_t *buffer, size_t n) {
     chVTResetI(&siop->txvt);
     siop->tx_pending = true;
     siop->latched &= ~SIO_EV_TX_END;
+    siop->wakeups &= ~SIO_EV_TX_END;
     siop->delivered &= ~(SIO_EV_TX_NOTFULL | SIO_EV_TX_END);
     set_irqs(siop);
   }
@@ -825,7 +877,10 @@ void sio_lld_serve_interrupt(SIODriver *siop) {
   if ((lsr & CH5_UART_LSR_DATA) != 0U) {
     if (!siop->rx_seen) {
       siop->rx_seen = true;
-      rx_activity(siop);
+      /* Frames left by a partial read are not new activity.*/
+      if (siop->uart->RFC != siop->rxcount) {
+        rx_activity(siop);
+      }
     }
     events = siop->latched | SIO_EV_RX_NOTEMPTY;
   }
@@ -852,7 +907,7 @@ void sio_lld_serve_interrupt(SIODriver *siop) {
     if ((events & SIO_EV_RX_NOTEMPTY) != 0U) {
       __sio_wakeup_rx(siop);
     }
-    if ((events & SIO_EV_RX_IDLE) != 0U) {
+    if ((wakeups & SIO_EV_RX_IDLE) != 0U) {
       __sio_wakeup_rxidle(siop);
     }
   }
