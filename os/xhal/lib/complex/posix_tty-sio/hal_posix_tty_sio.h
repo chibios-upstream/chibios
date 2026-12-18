@@ -365,6 +365,10 @@ struct hal_posix_tty_sio {
    */
   threads_queue_t           drainsync;
   /**
+   * @brief       Identifies the lifetime of an application write.
+   */
+  uint32_t                  output_session;
+  /**
    * @brief       Pending terminal signal flags.
    */
   volatile pttysignals_t    signals;
