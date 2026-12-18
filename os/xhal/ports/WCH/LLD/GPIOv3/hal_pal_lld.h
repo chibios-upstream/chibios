@@ -51,11 +51,15 @@
 
 /**
  * @brief   Low level event mode.
+ * @note    The event is disabled after it fires, it has to be enabled
+ *          again with @p palEnablePadEvent().
  */
 #define PAL_CH5_EVENT_LEVEL_LOW         4U
 
 /**
  * @brief   High level event mode.
+ * @note    The event is disabled after it fires, it has to be enabled
+ *          again with @p palEnablePadEvent().
  */
 #define PAL_CH5_EVENT_LEVEL_HIGH        8U
 /** @} */
