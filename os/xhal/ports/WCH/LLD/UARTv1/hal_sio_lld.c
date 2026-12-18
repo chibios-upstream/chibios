@@ -87,13 +87,26 @@ static const SIOConfig default_config = SIO_DEFAULT_CONFIGURATION;
 /*===========================================================================*/
 
 /**
+ * @brief   Returns the TX_END event if a thread is waiting for it.
+ */
+static inline sioevents_t waited_tx_end(SIODriver *siop) {
+
+#if SIO_USE_SYNCHRONIZATION == TRUE
+  return siop->sync_txend != NULL ? SIO_EV_TX_END : 0U;
+#else
+  (void)siop;
+  return 0U;
+#endif
+}
+
+/**
  * @brief   Returns the events awaited by synchronization threads.
  *
  * @param[in] siop      pointer to the @p SIODriver object
  * @return              The awaited events.
  */
 static inline sioevents_t waited_events(SIODriver *siop) {
-  sioevents_t waited = 0U;
+  sioevents_t waited = waited_tx_end(siop);
 
 #if SIO_USE_SYNCHRONIZATION == TRUE
   if ((siop->sync_rx != NULL) || (siop->sync_rxidle != NULL)) {
@@ -102,11 +115,6 @@ static inline sioevents_t waited_events(SIODriver *siop) {
   if (siop->sync_rxidle != NULL) {
     waited |= SIO_EV_RX_IDLE;
   }
-  if (siop->sync_txend != NULL) {
-    waited |= SIO_EV_TX_END;
-  }
-#else
-  (void)siop;
 #endif
   return waited;
 }
@@ -195,7 +203,7 @@ static uint8_t sample_status(SIODriver *siop, bool notify) {
  */
 UART_RAM
 static void set_irqs(SIODriver *siop) {
-  sioevents_t armed = (siop->enabled | waited_events(siop)) &
+  sioevents_t armed = (siop->enabled | waited_tx_end(siop)) &
                       ~siop->delivered;
   uint8_t ier = CH5_UART_IER_TXD_EN;
 
@@ -627,7 +635,7 @@ void sio_lld_update_enable_flags(SIODriver *siop) {
   else {
     rx_track(siop, siop->uart->RFC != siop->rxcount);
   }
-  if (((siop->enabled | waited_events(siop)) & SIO_EV_TX_END) == 0U) {
+  if (((siop->enabled | waited_tx_end(siop)) & SIO_EV_TX_END) == 0U) {
     chVTResetI(&siop->txvt);
   }
   set_irqs(siop);
@@ -704,11 +712,13 @@ bool sio_lld_is_tx_ongoing(SIODriver *siop) {
   bool ongoing;
 
   ongoing = (sample_status(siop, true) & CH5_UART_LSR_TEMT) == 0U;
+#if SIO_USE_SYNCHRONIZATION == TRUE
   /* With TX_END masked, completion detection follows the TX end waiter.
      The interrupt arms it once a waiter has suspended after this check.*/
   if (ongoing && ((siop->enabled & SIO_EV_TX_END) == 0U)) {
     pficSetPending(siop->irq);
   }
+#endif
   chSysRestoreStatusX(sts);
   return ongoing;
 }
@@ -943,7 +953,7 @@ void sio_lld_serve_interrupt(SIODriver *siop) {
   if ((lsr & CH5_UART_LSR_THRE) != 0U) {
     events |= SIO_EV_TX_NOTFULL;
     if (siop->tx_pending &&
-        (((siop->enabled | waited_events(siop)) & SIO_EV_TX_END) != 0U) &&
+        (((siop->enabled | waited_tx_end(siop)) & SIO_EV_TX_END) != 0U) &&
         !chVTIsArmedI(&siop->txvt)) {
       chVTSetI(&siop->txvt, 1U, tx_check, siop);
     }
