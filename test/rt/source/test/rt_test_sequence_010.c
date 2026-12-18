@@ -60,22 +60,35 @@ static void h2(eventid_t id) {(void)id;test_emit_token('B');}
 static void h3(eventid_t id) {(void)id;test_emit_token('C');}
 static ROMCONST evhandler_t evhndl[] = {h1, h2, h3};
 
+static CH_MEM_GLOBAL_COHERENT_BSS systime_t evt_thread3_start;
+static CH_MEM_GLOBAL_COHERENT_BSS bool evt_thread3_started;
+
 static THD_FUNCTION(evt_thread3, p) {
 
-  chThdSleepMilliseconds(50);
+  /* The start time and the sleep are taken in the same critical zone.*/
+  chSysLock();
+  evt_thread3_start = chVTGetSystemTimeX();
+  evt_thread3_started = true;
+  chThdSleepS(TIME_MS2I(50));
+  chSysUnlock();
   chEvtSignal((thread_t *)p, 1);
 }
 
 static CH_MEM_GLOBAL_COHERENT_BSS event_listener_t evt_listener1;
 static CH_MEM_GLOBAL_COHERENT_BSS event_listener_t evt_listener2;
 static CH_MEM_GLOBAL_COHERENT_BSS systime_t evt_thread7_start;
+static CH_MEM_GLOBAL_COHERENT_BSS bool evt_thread7_started;
 
 static THD_FUNCTION(evt_thread7, p) {
 
   (void)p;
   chEvtBroadcast(&es1);
+  /* The start time and the sleep are taken in the same critical zone.*/
+  chSysLock();
   evt_thread7_start = chVTGetSystemTimeX();
-  chThdSleepMilliseconds(50);
+  evt_thread7_started = true;
+  chThdSleepS(TIME_MS2I(50));
+  chSysUnlock();
   chEvtBroadcast(&es2);
 }
 
@@ -321,8 +334,8 @@ static const testcase_t rt_test_010_003 = {
  * - [10.4.1] Setting three event flags.
  * - [10.4.2] Calling chEvtWaitOne() three times, each time a single
  *   flag must be returned in order of priority.
- * - [10.4.3] Getting current time and starting a signaler thread, the
- *   thread will set an event flag after 50mS.
+ * - [10.4.3] Starting a signaler thread, the thread will set an event
+ *   flag 50mS after recording its start time.
  * - [10.4.4] Calling chEvtWaitOne() then verifying that the event has
  *   been received after 50mS and that the event flags mask has been
  *   emptied.
@@ -333,9 +346,16 @@ static void rt_test_010_004_setup(void) {
   chEvtGetAndClearEvents(ALL_EVENTS);
 }
 
+static void rt_test_010_004_teardown(void) {
+  /* A failed assertion can leave the signaler running.*/
+  test_wait_threads();
+  chEvtGetAndClearEvents(ALL_EVENTS);
+}
+
 static void rt_test_010_004_execute(void) {
   eventmask_t m;
   systime_t target_time;
+  systime_t now;
 
   /* [10.4.1] Setting three event flags.*/
   test_set_step(1);
@@ -359,11 +379,11 @@ static void rt_test_010_004_execute(void) {
   }
   test_end_step(2);
 
-  /* [10.4.3] Getting current time and starting a signaler thread, the
-     thread will set an event flag after 50mS.*/
+  /* [10.4.3] Starting a signaler thread, the thread will set an event
+     flag 50mS after recording its start time.*/
   test_set_step(3);
   {
-    target_time = chTimeAddX(test_wait_tick(), TIME_MS2I(50));
+    evt_thread3_started = false;
     threads[0] = chThdCreateStatic(wa[0], WA_SIZE, chThdGetPriorityX() - 1,
                                    evt_thread3, chThdGetSelfX());
   }
@@ -375,9 +395,12 @@ static void rt_test_010_004_execute(void) {
   test_set_step(4);
   {
     m = chEvtWaitOne(ALL_EVENTS);
-    test_assert_time_window(target_time,
-                            chTimeAddX(target_time, ALLOWED_DELAY),
-                            "out of time window");
+    now = chVTGetSystemTime();
+    test_assert(evt_thread3_started, "signaler not started");
+    target_time = chTimeAddX(evt_thread3_start, TIME_MS2I(50));
+    test_assert(chTimeIsInRangeX(now, target_time,
+                                 chTimeAddX(target_time, ALLOWED_DELAY)),
+                "out of time window");
     test_assert(m == 1, "event flag error");
     m = chEvtGetAndClearEvents(ALL_EVENTS);
     test_assert(m == 0, "stuck event");
@@ -389,7 +412,7 @@ static void rt_test_010_004_execute(void) {
 static const testcase_t rt_test_010_004 = {
   "Events Flags wait using chEvtWaitOne()",
   rt_test_010_004_setup,
-  NULL,
+  rt_test_010_004_teardown,
   rt_test_010_004_execute
 };
 
@@ -403,8 +426,8 @@ static const testcase_t rt_test_010_004 = {
  * - [10.5.1] Setting two, non contiguous, event flags.
  * - [10.5.2] Calling chEvtWaitAny() one time, the two flags must be
  *   returned.
- * - [10.5.3] Getting current time and starting a signaler thread, the
- *   thread will set an event flag after 50mS.
+ * - [10.5.3] Starting a signaler thread, the thread will set an event
+ *   flag 50mS after recording its start time.
  * - [10.5.4] Calling chEvtWaitAny() then verifying that the event has
  *   been received after 50mS and that the event flags mask has been
  *   emptied.
@@ -415,9 +438,16 @@ static void rt_test_010_005_setup(void) {
   chEvtGetAndClearEvents(ALL_EVENTS);
 }
 
+static void rt_test_010_005_teardown(void) {
+  /* A failed assertion can leave the signaler running.*/
+  test_wait_threads();
+  chEvtGetAndClearEvents(ALL_EVENTS);
+}
+
 static void rt_test_010_005_execute(void) {
   eventmask_t m;
   systime_t target_time;
+  systime_t now;
 
   /* [10.5.1] Setting two, non contiguous, event flags.*/
   test_set_step(1);
@@ -437,11 +467,11 @@ static void rt_test_010_005_execute(void) {
   }
   test_end_step(2);
 
-  /* [10.5.3] Getting current time and starting a signaler thread, the
-     thread will set an event flag after 50mS.*/
+  /* [10.5.3] Starting a signaler thread, the thread will set an event
+     flag 50mS after recording its start time.*/
   test_set_step(3);
   {
-    target_time = chTimeAddX(test_wait_tick(), TIME_MS2I(50));
+    evt_thread3_started = false;
     threads[0] = chThdCreateStatic(wa[0], WA_SIZE, chThdGetPriorityX() - 1,
                                    evt_thread3, chThdGetSelfX());
   }
@@ -453,9 +483,12 @@ static void rt_test_010_005_execute(void) {
   test_set_step(4);
   {
     m = chEvtWaitAny(ALL_EVENTS);
-    test_assert_time_window(target_time,
-                            chTimeAddX(target_time, ALLOWED_DELAY),
-                            "out of time window");
+    now = chVTGetSystemTime();
+    test_assert(evt_thread3_started, "signaler not started");
+    target_time = chTimeAddX(evt_thread3_start, TIME_MS2I(50));
+    test_assert(chTimeIsInRangeX(now, target_time,
+                                 chTimeAddX(target_time, ALLOWED_DELAY)),
+                "out of time window");
     test_assert(m == 1, "event flag error");
     m = chEvtGetAndClearEvents(ALL_EVENTS);
     test_assert(m == 0, "stuck event");
@@ -467,7 +500,7 @@ static void rt_test_010_005_execute(void) {
 static const testcase_t rt_test_010_005 = {
   "Events Flags wait using chEvtWaitAny()",
   rt_test_010_005_setup,
-  NULL,
+  rt_test_010_005_teardown,
   rt_test_010_005_execute
 };
 
@@ -482,8 +515,8 @@ static const testcase_t rt_test_010_005 = {
  * - [10.6.2] Calling chEvtWaitAll() one time, the two flags must be
  *   returned.
  * - [10.6.3] Setting one event flag.
- * - [10.6.4] Getting current time and starting a signaler thread, the
- *   thread will set another event flag after 50mS.
+ * - [10.6.4] Starting a signaler thread, the thread will set another
+ *   event flag 50mS after recording its start time.
  * - [10.6.5] Calling chEvtWaitAll() then verifying that both event
  *   flags have been received after 50mS and that the event flags mask
  *   has been emptied.
@@ -494,9 +527,16 @@ static void rt_test_010_006_setup(void) {
   chEvtGetAndClearEvents(ALL_EVENTS);
 }
 
+static void rt_test_010_006_teardown(void) {
+  /* A failed assertion can leave the signaler running.*/
+  test_wait_threads();
+  chEvtGetAndClearEvents(ALL_EVENTS);
+}
+
 static void rt_test_010_006_execute(void) {
   eventmask_t m;
   systime_t target_time;
+  systime_t now;
 
   /* [10.6.1] Setting two, non contiguous, event flags.*/
   test_set_step(1);
@@ -523,11 +563,11 @@ static void rt_test_010_006_execute(void) {
   }
   test_end_step(3);
 
-  /* [10.6.4] Getting current time and starting a signaler thread, the
-     thread will set another event flag after 50mS.*/
+  /* [10.6.4] Starting a signaler thread, the thread will set another
+     event flag 50mS after recording its start time.*/
   test_set_step(4);
   {
-    target_time = chTimeAddX(test_wait_tick(), TIME_MS2I(50));
+    evt_thread3_started = false;
     threads[0] = chThdCreateStatic(wa[0], WA_SIZE, chThdGetPriorityX() - 1,
                                    evt_thread3, chThdGetSelfX());
   }
@@ -539,9 +579,12 @@ static void rt_test_010_006_execute(void) {
   test_set_step(5);
   {
     m = chEvtWaitAll(5);
-    test_assert_time_window(target_time,
-                            chTimeAddX(target_time, ALLOWED_DELAY),
-                            "out of time window");
+    now = chVTGetSystemTime();
+    test_assert(evt_thread3_started, "signaler not started");
+    target_time = chTimeAddX(evt_thread3_start, TIME_MS2I(50));
+    test_assert(chTimeIsInRangeX(now, target_time,
+                                 chTimeAddX(target_time, ALLOWED_DELAY)),
+                "out of time window");
     test_assert(m == 5, "event flags error");
     m = chEvtGetAndClearEvents(ALL_EVENTS);
     test_assert(m == 0, "stuck event");
@@ -553,7 +596,7 @@ static void rt_test_010_006_execute(void) {
 static const testcase_t rt_test_010_006 = {
   "Events Flags wait using chEvtWaitAll()",
   rt_test_010_006_setup,
-  NULL,
+  rt_test_010_006_teardown,
   rt_test_010_006_execute
 };
 
@@ -676,6 +719,7 @@ static void rt_test_010_008_execute(void) {
      its start time.*/
   test_set_step(2);
   {
+    evt_thread7_started = false;
     threads[0] = chThdCreateStatic(wa[0], WA_SIZE, chThdGetPriorityX() - 1,
                                    evt_thread7, "A");
   }
@@ -687,7 +731,9 @@ static void rt_test_010_008_execute(void) {
   test_set_step(3);
   {
     m = chEvtWaitAll(5);
-    now = chVTGetSystemTimeX();
+    now = chVTGetSystemTime();
+    test_assert(m == 5, "event flags error");
+    test_assert(evt_thread7_started, "broadcaster not started");
     target_time = chTimeAddX(evt_thread7_start, TIME_MS2I(50));
     test_assert(chTimeIsInRangeX(now, target_time,
                                  chTimeAddX(target_time, ALLOWED_DELAY)),
