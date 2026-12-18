@@ -219,6 +219,8 @@ static void rt_test_010_003_setup(void) {
 }
 
 static void rt_test_010_003_teardown(void) {
+  /* A failed assertion can leave the listener registered.*/
+  chEvtUnregister(&es1, &evt_listener1);
   chEvtGetAndClearEvents(ALL_EVENTS);
   chEvtObjectDispose(&es1);
 }
@@ -226,12 +228,11 @@ static void rt_test_010_003_teardown(void) {
 static void rt_test_010_003_execute(void) {
   eventflags_t f;
   eventmask_t m;
-  event_listener_t el;
 
   /* [10.3.1] A listener is registered with a restricted flag mask.*/
   test_set_step(1);
   {
-    chEvtRegisterMaskWithFlags(&es1, &el, 1, (eventflags_t)5);
+    chEvtRegisterMaskWithFlags(&es1, &evt_listener1, 1, (eventflags_t)5);
     test_assert_lock(chEvtIsListeningI(&es1), "no listener");
   }
   test_end_step(1);
@@ -241,13 +242,13 @@ static void rt_test_010_003_execute(void) {
   test_set_step(2);
   {
     chEvtBroadcastFlags(&es1, (eventflags_t)2);
-    f = chEvtGetAndClearFlags(&el);
+    f = chEvtGetAndClearFlags(&evt_listener1);
     test_assert(f == (eventflags_t)0, "unexpected flags");
     m = chEvtGetAndClearEvents(ALL_EVENTS);
     test_assert(m == 0, "spurious event");
 
     chEvtBroadcastFlags(&es1, (eventflags_t)1);
-    f = chEvtGetAndClearFlags(&el);
+    f = chEvtGetAndClearFlags(&evt_listener1);
     test_assert(f == (eventflags_t)1, "wrong flags");
     m = chEvtWaitOne(ALL_EVENTS);
     test_assert(m == 1, "event flag error");
@@ -262,7 +263,7 @@ static void rt_test_010_003_execute(void) {
   {
     chSysLock();
     chEvtBroadcastFlagsI(&es1, (eventflags_t)4);
-    f = chEvtGetAndClearFlagsI(&el);
+    f = chEvtGetAndClearFlagsI(&evt_listener1);
     chSchRescheduleS();
     chSysUnlock();
 
@@ -296,7 +297,7 @@ static void rt_test_010_003_execute(void) {
      have listeners.*/
   test_set_step(5);
   {
-    chEvtUnregister(&es1, &el);
+    chEvtUnregister(&es1, &evt_listener1);
     test_assert_lock(!chEvtIsListeningI(&es1), "stuck listener");
   }
   test_end_step(5);

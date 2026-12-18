@@ -5756,13 +5756,14 @@ test_assert_sequence("ABC", "invalid sequence");]]></value>
 chEvtObjectInit(&es1);]]></value>
             </setup_code>
             <teardown_code>
-              <value><![CDATA[chEvtGetAndClearEvents(ALL_EVENTS);
+              <value><![CDATA[/* A failed assertion can leave the listener registered.*/
+chEvtUnregister(&es1, &evt_listener1);
+chEvtGetAndClearEvents(ALL_EVENTS);
 chEvtObjectDispose(&es1);]]></value>
             </teardown_code>
             <local_variables>
               <value><![CDATA[eventflags_t f;
-eventmask_t m;
-event_listener_t el;]]></value>
+eventmask_t m;]]></value>
             </local_variables>
           </various_code>
           <steps>
@@ -5775,7 +5776,7 @@ event_listener_t el;]]></value>
                 <value />
               </tags>
               <code>
-                <value><![CDATA[chEvtRegisterMaskWithFlags(&es1, &el, 1, (eventflags_t)5);
+                <value><![CDATA[chEvtRegisterMaskWithFlags(&es1, &evt_listener1, 1, (eventflags_t)5);
 test_assert_lock(chEvtIsListeningI(&es1), "no listener");]]></value>
               </code>
             </step>
@@ -5789,13 +5790,13 @@ test_assert_lock(chEvtIsListeningI(&es1), "no listener");]]></value>
               </tags>
               <code>
                 <value><![CDATA[chEvtBroadcastFlags(&es1, (eventflags_t)2);
-f = chEvtGetAndClearFlags(&el);
+f = chEvtGetAndClearFlags(&evt_listener1);
 test_assert(f == (eventflags_t)0, "unexpected flags");
 m = chEvtGetAndClearEvents(ALL_EVENTS);
 test_assert(m == 0, "spurious event");
 
 chEvtBroadcastFlags(&es1, (eventflags_t)1);
-f = chEvtGetAndClearFlags(&el);
+f = chEvtGetAndClearFlags(&evt_listener1);
 test_assert(f == (eventflags_t)1, "wrong flags");
 m = chEvtWaitOne(ALL_EVENTS);
 test_assert(m == 1, "event flag error");
@@ -5814,7 +5815,7 @@ test_assert(m == 0, "stuck event");]]></value>
               <code>
                 <value><![CDATA[chSysLock();
 chEvtBroadcastFlagsI(&es1, (eventflags_t)4);
-f = chEvtGetAndClearFlagsI(&el);
+f = chEvtGetAndClearFlagsI(&evt_listener1);
 chSchRescheduleS();
 chSysUnlock();
 
@@ -5856,7 +5857,7 @@ test_assert(m == 0, "stuck event");]]></value>
                 <value />
               </tags>
               <code>
-                <value><![CDATA[chEvtUnregister(&es1, &el);
+                <value><![CDATA[chEvtUnregister(&es1, &evt_listener1);
 test_assert_lock(!chEvtIsListeningI(&es1), "stuck listener");]]></value>
               </code>
             </step>
