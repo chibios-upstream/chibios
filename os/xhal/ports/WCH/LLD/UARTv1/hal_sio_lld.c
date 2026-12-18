@@ -138,6 +138,11 @@ static uint8_t latch_status(SIODriver *siop, uint8_t lsr, bool notify) {
   sioevents_t flags = 0U;
 
   if ((lsr & CH5_UART_LSR_OE) != 0U) {
+    /* A new frame can overrun a full FIFO without changing its level.
+       Invalidate the sample even if this error is already latched. The
+       idle query then reports activity immediately and the next FIFO
+       observation restarts the timer outside this status poll.*/
+    siop->rxcount = UINT8_MAX;
     flags |= SIO_EV_OVERRUN_ERR;
   }
   if ((lsr & CH5_UART_LSR_PE) != 0U) {
@@ -313,13 +318,13 @@ static void rx_activity(SIODriver *siop) {
 
 /**
  * @brief   Tracks receiver activity after a FIFO observation.
- * @details FIFO growth since the last sample restarts idle detection.
+ * @details FIFO growth or an observed overrun restarts idle detection.
  *          Otherwise the idle timer is started if none is running and a
  *          receive burst is in progress or unread frames keep the RX
  *          interrupt masked, an existing deadline is kept.
  *
  * @param[in] siop      pointer to the @p SIODriver object
- * @param[in] grew      the FIFO grew since the last sample
+ * @param[in] grew      the FIFO grew or its sample was invalidated
  */
 UART_RAM
 static void rx_track(SIODriver *siop, bool grew) {
@@ -672,11 +677,11 @@ bool sio_lld_has_rx_errors(SIODriver *siop) {
 
 /**
  * @brief   Determines the activity state of the receiver.
- * @details The receiver is idle while the FIFO did not grow since the
- *          last sample. Clearing the @p SIO_EV_RX_IDLE event does not
- *          change this state. Lock free: the sample and the state are read
- *          again after the FIFO level, an update in between ends the idle
- *          state for at least the idle delay, so it reports activity.
+ * @details A growing FIFO or an observed overrun ends the idle state.
+ *          Clearing @p SIO_EV_RX_IDLE does not change this state.
+ *          The lock-free query checks the sample and state on both
+ *          sides of the FIFO level read. An intervening update ends the
+ *          idle state for at least the idle delay.
  * @note    Can be called from any context.
  *
  * @param[in] siop      pointer to the @p SIODriver object
@@ -803,9 +808,8 @@ size_t sio_lld_read(SIODriver *siop, uint8_t *buffer, size_t n) {
 
     siop->rx_seen = false;
     siop->delivered &= ~SIO_EV_RX_NOTEMPTY;
-    /* Only FIFO growth since the last sample is receiver activity, before
-       or during the read. Draining an already idle FIFO keeps the idle
-       state.*/
+    /* Detect growth before or during the read, including an overrun
+       that invalidated the sample. Draining idle data keeps it idle.*/
     grew = (count != siop->rxcount) || ((rd + left) != (size_t)count);
     siop->rxcount = left;
     rx_track(siop, grew);
