@@ -75,24 +75,40 @@
 /**
  * @brief   Width, in bits, of an I/O port.
  */
+#if defined(CH5_GPIOB_MASK)
 #define PAL_IOPORTS_WIDTH               24
+#else
+#define PAL_IOPORTS_WIDTH               12
+#endif
 
 /**
  * @brief   Whole port mask.
  * @details This macro specifies all the valid bits into a port.
  */
+#if defined(CH5_GPIOB_MASK)
 #define PAL_WHOLE_PORT                  0xFFFFFFU
+#else
+#define PAL_WHOLE_PORT                  CH5_GPIOA_MASK
+#endif
 
 /**
  * @brief   Number of GPIO interrupt lines, 16 per port.
  */
+#if defined(CH5_GPIOB_MASK)
 #define PAL_CH5_EVENT_COUNT             32U
+#else
+#define PAL_CH5_EVENT_COUNT             16U
+#endif
 
 /**
  * @brief   Mask of the pads bonded out on a port.
  */
+#if defined(CH5_GPIOB_MASK)
 #define PAL_CH5_PAD_MASK(port)                                              \
   ((port) == GPIOA ? CH5_GPIOA_MASK : CH5_GPIOB_MASK)
+#else
+#define PAL_CH5_PAD_MASK(port)          CH5_GPIOA_MASK
+#endif
 /** @} */
 
 /**
@@ -172,7 +188,9 @@ typedef uint32_t iopadid_t;
 /**
  * @brief   GPIO port B identifier.
  */
+#if defined(CH5_GPIOB_MASK)
 #define IOPORT2                         GPIOB
+#endif
 
 /*===========================================================================*/
 /* Implementation.                                                           */
@@ -386,10 +404,16 @@ extern "C" {
  */
 static inline uint32_t __pal_lld_event(ioportid_t port, iopadid_t pad) {
 
+#if defined(CH5_GPIOB_MASK)
   chDbgCheck((pad < PAL_IOPORTS_WIDTH) &&
              (((port == GPIOA) && ((CH5_GPIOA_MASK & (1U << pad)) != 0U)) ||
               ((port == GPIOB) && ((CH5_GPIOB_MASK & (1U << pad)) != 0U))));
   return (port == GPIOA ? 0U : 16U) + ((pad >= 22U ? pad - 14U : pad) & 15U);
+#else
+  chDbgCheck((port == GPIOA) && (pad < PAL_IOPORTS_WIDTH));
+  (void)port;
+  return pad;
+#endif
 }
 #endif
 
