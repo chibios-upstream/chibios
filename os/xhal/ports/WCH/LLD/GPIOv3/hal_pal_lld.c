@@ -65,7 +65,12 @@ static uint16_t both_edges[PAL_CH5_EVENT_COUNT / 16U];
  */
 static CH5_GPIOIRQ_TypeDef *gpio_irq(ioportid_t port) {
 
+#if defined(CH5_GPIOB_MASK)
   return port == GPIOA ? GPIOA_IRQ : GPIOB_IRQ;
+#else
+  (void)port;
+  return GPIOA_IRQ;
+#endif
 }
 
 /**
@@ -81,10 +86,12 @@ static CH5_GPIOIRQ_TypeDef *gpio_irq(ioportid_t port) {
 static void arm_opposite(ioportid_t port, uint32_t flags) {
   uint32_t pads = flags;
 
+#if defined(CH5_GPIOB_MASK)
   if (port == GPIOB) {
     /* Interrupt bits 8 and 9 are PB22 and PB23. */
     pads = (flags & ~0x300U) | ((flags & 0x300U) << 14);
   }
+#endif
   __pal_lld_writegroup(port, pads, ~port->PIN);
 }
 #endif
@@ -111,8 +118,10 @@ void _pal_lld_init(void) {
 
   GPIOA_IRQ->EN = 0U;
   both_edges[0] = 0U;
+#if defined(CH5_GPIOB_MASK)
   GPIOB_IRQ->EN = 0U;
   both_edges[1] = 0U;
+#endif
   for (i = 0U; i < PAL_CH5_EVENT_COUNT; i++) {
     _pal_init_event(i);
   }

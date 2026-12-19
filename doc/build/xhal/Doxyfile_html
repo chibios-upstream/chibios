@@ -1029,6 +1029,12 @@ INPUT                  = ./src \
                          ../../../os/xhal/include \
                          ../../../os/xhal/src \
                          ../../../os/xhal/templates \
+                         ../../../demos/WCH/RT-XHAL-WEACT-CH592F-RADIO/radio.h \
+                         ../../../demos/WCH/RT-XHAL-WEACT-CH592F-RADIO/radio_lld.h \
+                         ../../../demos/WCH/RT-XHAL-WEACT-CH592F-RADIO/security/platform.h \
+                         ../../../demos/WCH/RT-XHAL-WEACT-CH592F-RADIO/security/storage.h \
+                         ../../../os/various/ble \
+                         ../../../os/xhal/lib/complex/ble_bindings \
                          ../../../os/xhal/lib/complex/httpd_posix_bindings \
                          ../../../os/xhal/lib/complex/httpd_vfs_bindings \
                          ../../../os/xhal/lib/complex/lwip_bindings \
