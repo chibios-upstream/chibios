@@ -36,7 +36,7 @@
 
 #if PAL_USE_CALLBACKS || PAL_USE_WAIT || defined(__DOXYGEN__)
 /**
- * @brief   Event records for the 32 interrupt lines.
+ * @brief   Event records for the implemented GPIO interrupt banks.
  */
 palevent_t _pal_events[PAL_CH5_EVENT_COUNT];
 #endif
@@ -65,7 +65,12 @@ static uint16_t both_edges[PAL_CH5_EVENT_COUNT / 16U];
  */
 static CH5_GPIOIRQ_TypeDef *gpio_irq(ioportid_t port) {
 
+#if defined(CH5_GPIOB_MASK)
   return port == GPIOA ? GPIOA_IRQ : GPIOB_IRQ;
+#else
+  (void)port;
+  return GPIOA_IRQ;
+#endif
 }
 
 /**
@@ -79,6 +84,7 @@ static CH5_GPIOIRQ_TypeDef *gpio_irq(ioportid_t port) {
  * @param[in] flags     interrupt line bits to be armed
  */
 static void arm_opposite(ioportid_t port, uint32_t flags) {
+#if defined(CH5_GPIOB_MASK)
   uint32_t pads = flags;
 
   if (port == GPIOB) {
@@ -86,6 +92,9 @@ static void arm_opposite(ioportid_t port, uint32_t flags) {
     pads = (flags & ~0x300U) | ((flags & 0x300U) << 14);
   }
   __pal_lld_writegroup(port, pads, ~port->PIN);
+#else
+  __pal_lld_writegroup(port, flags, ~port->PIN);
+#endif
 }
 #endif
 
@@ -111,8 +120,10 @@ void _pal_lld_init(void) {
 
   GPIOA_IRQ->EN = 0U;
   both_edges[0] = 0U;
+#if defined(CH5_GPIOB_MASK)
   GPIOB_IRQ->EN = 0U;
   both_edges[1] = 0U;
+#endif
   for (i = 0U; i < PAL_CH5_EVENT_COUNT; i++) {
     _pal_init_event(i);
   }
@@ -124,6 +135,8 @@ void _pal_lld_init(void) {
  * @details This function programs a pads group belonging to the same port
  *          with the specified mode, without changing the output latch.
  * @note    The pull-down bit selects drive strength in output mode.
+ * @note    Unsupported modes fail the parameter check, with checks
+ *          disabled they are ignored and the pads are left unchanged.
  *
  * @param[in] port      port identifier
  * @param[in] mask      group mask
@@ -133,16 +146,20 @@ void _pal_lld_init(void) {
  */
 void _pal_lld_setgroupmode(ioportid_t port, ioportmask_t mask,
                            iomode_t mode) {
-  bool output;
+  bool output, valid;
   syssts_t sts;
 
   mask &= PAL_CH5_PAD_MASK(port);
   output = (mode == PAL_MODE_OUTPUT_PUSHPULL) ||
            (mode == PAL_CH5_OUTPUT_HIGH_DRIVE);
-  chDbgCheck(output || (mode == PAL_MODE_RESET) ||
-             (mode == PAL_MODE_UNCONNECTED) || (mode == PAL_MODE_INPUT) ||
-             (mode == PAL_MODE_INPUT_PULLUP) ||
-             (mode == PAL_MODE_INPUT_PULLDOWN));
+  valid = output || (mode == PAL_MODE_RESET) ||
+          (mode == PAL_MODE_UNCONNECTED) || (mode == PAL_MODE_INPUT) ||
+          (mode == PAL_MODE_INPUT_PULLUP) ||
+          (mode == PAL_MODE_INPUT_PULLDOWN);
+  chDbgCheck(valid);
+  if (!valid) {
+    return;
+  }
 
   sts = chSysGetStatusAndLockX();
   if (!output) {
@@ -169,6 +186,8 @@ void _pal_lld_setgroupmode(ioportid_t port, ioportmask_t mask,
  * @brief   Pad event enable.
  * @details Configures GPIO polarity and edge detection for an input.
  * @note    Interrupt polarity shares the pad output latch.
+ * @note    Unsupported modes fail the parameter check, with checks
+ *          disabled they are ignored and the pad event is left unchanged.
  *
  * @param[in] port      port identifier
  * @param[in] pad       pad number within the port
@@ -182,12 +201,17 @@ void _pal_lld_enablepadevent(ioportid_t port, iopadid_t pad,
   uint32_t index = __pal_lld_event(port, pad);
   unsigned bank = index >> 4;
   uint32_t bit = 1U << (index & 15U);
+  bool valid;
 
-  chDbgCheck((mode == PAL_EVENT_MODE_RISING_EDGE) ||
-             (mode == PAL_EVENT_MODE_FALLING_EDGE) ||
-             (mode == PAL_EVENT_MODE_BOTH_EDGES) ||
-             (mode == PAL_CH5_EVENT_LEVEL_LOW) ||
-             (mode == PAL_CH5_EVENT_LEVEL_HIGH));
+  valid = (mode == PAL_EVENT_MODE_RISING_EDGE) ||
+          (mode == PAL_EVENT_MODE_FALLING_EDGE) ||
+          (mode == PAL_EVENT_MODE_BOTH_EDGES) ||
+          (mode == PAL_CH5_EVENT_LEVEL_LOW) ||
+          (mode == PAL_CH5_EVENT_LEVEL_HIGH);
+  chDbgCheck(valid);
+  if (!valid) {
+    return;
+  }
   chDbgAssert((port->DIR & (1U << pad)) == 0U, "not an input");
   irq->EN &= ~bit;
   if ((mode & PAL_EVENT_MODE_EDGES_MASK) != 0U) {
@@ -265,7 +289,11 @@ bool _pal_lld_ispadeventenabled(ioportid_t port, iopadid_t pad) {
  */
 void _pal_lld_serve_interrupt(ioportid_t port) {
   CH5_GPIOIRQ_TypeDef *irq = gpio_irq(port);
+#if defined(CH5_GPIOB_MASK)
   unsigned index = port == GPIOA ? 0U : 16U;
+#else
+  unsigned index = 0U;
+#endif
   uint32_t pending = irq->IF & irq->EN;
   uint32_t rearm = pending & both_edges[index >> 4] & ~irq->EDGE_TYPE;
 

@@ -1,0 +1,70 @@
+ChibiOS BLE peripheral demo for the WeAct CH592F and generic CH572D
+Copyright (c) 2026 Eric Molitor
+
+The original demo is licensed under Apache-2.0 (LICENSE), with two
+dual-licensed files. You may use radio_lld.c and security/flash_ch592.c
+under either Apache-2.0 or MIT (LICENSE-MIT). Under either option,
+retain the original MIT notice below for the incorporated portions.
+
+ChibiOS configuration files retain their original notices. P256-M in
+security/p256/p256-m.[ch] retains its separate license. See
+security/p256/LICENSE.
+
+Hardware behavior references in radio_lld.c, security/aes_ch592.c and
+security/flash_ch592.c refer to WCH CH592 EVT v1.9, openwch/ch592 at
+d839fa17492cc62d29eef2d2b7e44a6725a23e32. The radio and AES references
+are to EVT/EXAM/BLE/LIB/LIBCH59xBLE.a. The flash references are to
+libISP592.a and CH59x_flash.c in EVT/EXAM/SRC/StdPeriphDriver.
+The CH572D build uses the same two adapters. Its UART, clock and flash
+control fields were also checked against WCH CH572SFR.h in the CH57x EVT.
+These comparisons describe device behavior. No WCH archive is linked.
+
+Provenance
+
+This work began with Eric Molitor's investigation of the Bridge75 keyboard
+in December 2024. He later incorporated parts of CH32fun's radio setup,
+calibration and flash access routines because he found they worked better
+than his original implementations. The two files below contain those
+MIT-licensed adaptations.
+Source revision c9f8a73fff88ef03825fe4f1bf888d813c1eb250
+https://github.com/emolitor/ch32fun/tree/c9f8a73fff88ef03825fe4f1bf888d813c1eb250/extralibs
+
+radio_lld.c, from iSLER.h
+  Lars Beemster (9ae6828 and subsequent changes) contributed the RF mode,
+  stop, tuning, baseband setup, channel, link and RSSI routines.
+  cnlohr (9178967) added iSLERCRCOK to ch32fun. Zeron (486c5dd)
+  enabled it for the CH591 and CH592.
+
+security/flash_ch592.c, from ch5xx_flash.h
+  Lars Beemster (3bae576) contributed the flash command, address, status
+  and programming routines. monte-monte (38d258e) added the raw read
+  routine.
+
+The original copyright and license notice follows unchanged.
+
+MIT License
+
+Copyright (c) 2023-2024 CNLohr <lohr85@gmail.com>, et. al.
+Copyright (c) 2021 Nanjing Qinheng Microelectronics Co., Ltd.
+Copyright (c) 2023-2024 E. Brombaugh
+Copyright (c) 2023-2024 A. Mandera
+Copyright (c) 2005-2020 Rich Felker, et al.
+Copyright (c) 2013,2014 Michal Ludvig <michal@logix.cz>
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
