@@ -916,6 +916,9 @@ msg_t sioSynchronizeTX(void *ip, sysinterval_t timeout) {
 
 /**
  * @brief       Synchronizes with TX completion.
+ * @details     Rechecks completion after each wakeup within the original
+ *              timeout. A stop or restart before the waiter resumes returns @p
+ *              MSG_RESET.
  * @note        For portable operation, keep @p SIO_EV_TX_END enabled while
  *              waiting.
  * @note        This function can only be called by a single thread at time.
@@ -939,15 +942,16 @@ msg_t sioSynchronizeTXEnd(void *ip, sysinterval_t timeout) {
 
   chDbgAssert(self->state == HAL_DRV_STATE_READY, "invalid state");
 
+  msg = MSG_OK;
   /*lint -save -e506 -e774 [2.1, 14.3] Silencing this error because
     it is tested with a template implementation of sio_lld_is_tx_ongoing()
     which is constant.*/
-  if (sioIsTXOngoingX(self)) {
+  while (sioIsTXOngoingX(self)) {
   /*lint -restore*/
-    msg = chThdSuspendTimeoutS(&self->sync_txend, timeout);
-  }
-  else {
-    msg = MSG_OK;
+    msg = sio_suspend_s(self, &self->sync_txend, &timeout);
+    if (msg != MSG_OK) {
+      break;
+    }
   }
 
   chSysUnlock();
