@@ -192,16 +192,18 @@ static uint8_t sample_status(SIODriver *siop, bool notify) {
 /**
  * @brief   Returns whether THRE must start a transmission end check.
  * @details With synchronization enabled a thread can wait for completion
- *          even when TX_END notifications are masked. Track the transfer
- *          from the write so that a waiter can join while the last frame
- *          is still shifting out.
+ *          even when TX_END notifications are masked. A late waiter starts
+ *          a timer when sampling the shift register under the system lock.
+ *          Callback-only writes with TX_END disabled need no extra IRQ.
  */
 static inline bool needs_tx_check(SIODriver *siop) {
 
-  return siop->tx_pending &&
-         ((SIO_USE_SYNCHRONIZATION == TRUE) ||
-          ((siop->enabled & SIO_EV_TX_END) != 0U)) &&
-         !chVTIsArmedI(&siop->txvt);
+  bool requested = (siop->enabled & SIO_EV_TX_END) != 0U;
+
+#if SIO_USE_SYNCHRONIZATION == TRUE
+  requested = requested || (siop->sync_txend != NULL);
+#endif
+  return requested && siop->tx_pending && !chVTIsArmedI(&siop->txvt);
 }
 
 /**
@@ -722,6 +724,15 @@ bool sio_lld_is_tx_ongoing(SIODriver *siop) {
   bool ongoing;
 
   ongoing = (sample_status(siop, true) & CH5_UART_LSR_TEMT) == 0U;
+#if SIO_USE_SYNCHRONIZATION == TRUE
+  /* The caller installs sync_txend before releasing its outer lock.
+     A masked THRE may already have come and gone. Check TEMT next tick.*/
+  if (ongoing && siop->tx_pending &&
+      ((siop->enabled & SIO_EV_TX_END) == 0U) &&
+      !chVTIsArmedI(&siop->txvt)) {
+    chVTSetI(&siop->txvt, 1U, tx_check, siop);
+  }
+#endif
   chSysRestoreStatusX(sts);
   return ongoing;
 }
