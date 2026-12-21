@@ -682,10 +682,13 @@ static bool __ptty_input_read_i(ptty_input_queue_t *iqp,
   return *np == 0U;
 }
 
-/* Waits against an existing deadline; bare wakeups never rearm it.*/
+/* Waits against an existing deadline; bare wakeups never rearm it.
+   A wakeup clears the queue entry before the thread runs. A restart in
+   between leaves the state READY, only the session tells it apart.*/
 static msg_t __ptty_read_wait_s(hal_posix_tty_sio_c *self,
                                 systime_t started,
                                 sysinterval_t interval) {
+  uint32_t session = self->output_session;
   sysinterval_t timeout;
   msg_t msg;
 
@@ -700,7 +703,8 @@ static msg_t __ptty_read_wait_s(hal_posix_tty_sio_c *self,
     timeout -= elapsed;
   }
   msg = chThdEnqueueTimeoutS(&self->iqueue.waiting, timeout);
-  if (self->state != HAL_DRV_STATE_READY) {
+  if ((self->state != HAL_DRV_STATE_READY) ||
+      (self->output_session != session)) {
     return MSG_RESET;
   }
 
