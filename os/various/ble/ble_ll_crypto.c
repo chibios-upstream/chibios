@@ -69,9 +69,16 @@ int bleLlCryptoControl(ble_ll_crypto_t *s, ble_ll_connection_t *conn,
   if (p[0] != 3U) {
     return 1;
   }
-  if (s->stage != BLE_LL_CLEAR || n != 23U || assembling || conn->queued ||
-      !ltk || !bleSame(p + 1, (uint8_t[10]) {0}, 10U)) {
+  if (s->stage != BLE_LL_CLEAR || n != 23U || assembling || conn->queued) {
     return -1;
+  }
+  if (!ltk || !bleSame(p + 1, (uint8_t[10]) {0}, 10U)) {
+    /* No key matches, for example after the bond was erased. The link
+       stays clear and the peer can delete its bond and pair again.
+       LL_REJECT_IND, PIN or key missing.*/
+    memcpy(conn->control[0], (uint8_t[]) {3, 2, 0x0D, 0x06}, 4U);
+    conn->queued = 1U;
+    return 0;
   }
   return begin(s, conn, p, ltk) ? 0 : -1;
 }

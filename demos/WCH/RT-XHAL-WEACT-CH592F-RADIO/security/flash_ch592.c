@@ -193,11 +193,13 @@ int store_read(uint32_t addr, void *buf, uint32_t n) {
       }
       memcpy(p, (const void *)(uintptr_t)addr, used);
       /* Never interpret a programmed word decoding as all ones as
-         positive evidence that the seal has not been programmed.*/
+         positive evidence that the seal has not been programmed. An
+         interrupted erase or seal write can leave such a word. Report
+         a damaged seal and let the caller check the record.*/
       if (((addr % SECTOR) == 0U) && (used == sizeof(StoreHeader)) &&
           (p[STORE_SEAL] == 0xFFU) && (p[STORE_SEAL + 1U] == 0xFFU) &&
           (p[STORE_SEAL + 2U] == 0xFFU) && (p[STORE_SEAL + 3U] == 0xFFU)) {
-        return 1;
+        memset(p + STORE_SEAL, 0, sizeof(uint32_t));
       }
       break;
     }

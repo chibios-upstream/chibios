@@ -29,57 +29,71 @@ static uint32_t checksum(const uint32_t *data, uint32_t version) {
   return ~crc;
 }
 
+/* Reads one slot and returns zero on a device error or foreign data. Only
+   the header words and the payload page are ever programmed by us. Bytes
+   anywhere else belong to somebody else and an interrupted update cannot
+   explain them. Do not give the stack write access.*/
+static int slot_read(uint32_t addr, StoreHeader *h, uint32_t *page) {
+
+  if (store_read(addr, h, sizeof *h)) return 0;
+  for (unsigned i = 0;i<SECTOR;i += STORE_BYTES) {
+    if (i == STORE_BYTES) continue;
+    if (store_read(addr+i, page, STORE_BYTES)) return 0;
+    for (unsigned j = i ? 0 : sizeof *h/4;j<STORE_BYTES/4;++j)
+      if (page[j] != UINT32_MAX) return 0;
+  }
+  return !store_read(addr+STORE_BYTES, page, STORE_BYTES);
+}
+
+static int slot_blank(const StoreHeader *h, const uint32_t *page) {
+
+  for (unsigned i = 0;i<STORE_BYTES/4;++i)
+    if (page[i] != UINT32_MAX) return 0;
+  return (h->mark & h->version & h->crc & h->seal) == UINT32_MAX;
+}
+
 static int store_open(BondStore *s) {
-  uint32_t pending = 0U;
-  unsigned pending_count = 0U;
+  StoreHeader h[2];
+  uint32_t page[STORE_BYTES/4], next;
+  unsigned staged = 0U;
 
   memset(s, 0, sizeof *s);
   memset(s->bytes, 0xff, STORE_BYTES);
-  for (unsigned addr = SLOT0;addr <= SLOT1;addr += SECTOR) {
-    StoreHeader h;
-    uint32_t page[STORE_BYTES/4];
-    int ours, staged;
-
-    if (store_read(addr, &h, sizeof h)) return 0;
-    /* Only a physically erased final word can mark an interrupted
-       write. A damaged seal or a sealed record with a bad CRC is fatal.
-       Never roll back the persistent seed after a committed update.*/
-    staged = h.mark == OWNER && h.seal == UINT32_MAX;
-    ours = h.mark == OWNER && (h.seal == ~OWNER || staged);
-    /* Any unrecognized bytes, including in the unused tail, are */
-    /* Somebody else's data. Do not give the stack write access. */
-    for (unsigned i = 0;i<SECTOR;i += STORE_BYTES) {
-      unsigned start = ours && i == 0 ? sizeof h/4 : 0;
-
-      if (store_read(addr+i, page, STORE_BYTES)) return 0;
-      if (ours && i == STORE_BYTES) continue;
-      for (unsigned j = start;j<STORE_BYTES/4;++j)
-        if (page[j] != UINT32_MAX) return 0;
-    }
-    if (!ours) continue;
-    if (staged) {
-      pending = h.version;
-      pending_count++;
-      continue;
-    }
-    if (store_read(addr+STORE_BYTES, page, sizeof page)) return 0;
-    if (!h.version || h.crc != checksum(page, h.version)) {
-      return 0;
-    }
-    if (h.version>s->version) {
+  /* The payload and its generation decide whether a programmed seal
+     publishes a record. A cut while programming the seal leaves a good
+     record behind a damaged seal. Taking it only ever rolls forward.*/
+  for (unsigned i = 0;i<2U;++i) {
+    if (!slot_read(SLOT0+i*SECTOR, &h[i], page)) return 0;
+    if (h[i].mark == OWNER && h[i].seal != UINT32_MAX && h[i].version &&
+        h[i].crc == checksum(page, h[i].version) &&
+        h[i].version>s->version) {
       memcpy(s->bytes, page, sizeof page);
-      s->version = h.version;
-      s->slot = addr;
+      s->version = h[i].version;
+      s->slot = SLOT0+i*SECTOR;
     }
   }
-  /* A verified prefix may only describe the next unused generation.
-     A blank or partial owner, foreign tail or two provisional records
-     are never a reason to erase any storage. A completely blank pair
-     still provisions normally.*/
-  s->ok = (pending_count == 0U) ||
-          ((pending_count == 1U) && (s->version != UINT32_MAX) &&
-           (pending == s->version + 1U));
-  return s->ok;
+  next = s->version+1U;
+  for (unsigned i = 0;i<2U;++i) {
+    if (s->version && s->slot == SLOT0+i*SECTOR) continue;
+    if (store_read(SLOT0+i*SECTOR+STORE_BYTES, page, sizeof page)) return 0;
+    if (!s->version) {
+      /* Nothing proves that the pair is ours yet. Accept blank storage
+         and one verified prefix of the first generation.*/
+      if (slot_blank(&h[i], page)) continue;
+      if (h[i].mark != OWNER || h[i].seal != UINT32_MAX ||
+          h[i].version != next || staged++) return 0;
+      continue;
+    }
+    /* A committed record proves that both slots are ours. The other one
+       is older or was being replaced when power failed. An erased seal
+       was never published, the next save erases that slot again. Any
+       trace of a sealed next generation is a damaged newer record.
+       Never roll back the persistent seed after a committed update.*/
+    if (h[i].seal != UINT32_MAX &&
+        (h[i].version == next || h[i].crc == checksum(page, next))) return 0;
+  }
+  s->ok = 1;
+  return 1;
 }
 
 static int store_save(BondStore *s, unsigned offset, const void *data, unsigned len) {

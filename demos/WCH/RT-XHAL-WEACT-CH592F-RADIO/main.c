@@ -121,14 +121,20 @@ static void fail(const char *s) {
 #if defined(NUS_GENERAL)
 /* A fault after completion has no outstanding ticket. The owner closes
    the active link before returning. Never restart a configuration error
-   or reuse an uncollected transaction. Limit retries on a broken board.*/
+   or reuse an uncollected transaction. Limit retries on a broken board.
+   A minute without a fault shows that the last restart worked, isolated
+   faults must not add up over the whole uptime.*/
 static void serve(ble_controller_t *controller,
                   const ble_peripheral_config_t *cfg, void *app) {
   unsigned attempt;
 
   for (attempt = 0U; attempt < 4U; attempt++) {
+    systime_t started = chVTGetSystemTimeX();
     msg_t msg = blePeripheralRun(&RADIOD1, controller, cfg, app);
 
+    if (chVTTimeElapsedSinceX(started) >= TIME_S2I(60U)) {
+      attempt = 0U;
+    }
     drvStop(&RADIOD1);
     if ((msg != HAL_RET_HW_FAILURE) || (attempt == 3U)) {
       break;
