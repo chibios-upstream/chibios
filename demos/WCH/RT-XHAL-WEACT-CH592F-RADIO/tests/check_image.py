@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (c) 2026 Eric Molitor
-"""Check the ordinary GCC (non-LTO, non-instrumented) CH572D or CH592F release build."""
+"""Check the ordinary GCC (non-LTO, non-instrumented) CH57x or CH592F build."""
 import struct
 import subprocess
 import sys
@@ -49,7 +49,16 @@ def check_ram_references(name, exceptions=()):
         require(target in allowed, name + " unexpected RAM reference: " + line)
 
 
+require(sys.argv[3:] in ([], ["CH572D"], ["CH570D"]), "Unknown target")
+chip = sys.argv[3] if len(sys.argv) > 3 else "CH592F"
+small = chip in ("CH570D", "CH572D")
 mode = build.name.removesuffix("-soft")
+if chip == "CH570D":
+    require(build.name in ("ch570d-secure-soft", "ch570d-secure-battery-soft"),
+            "CH570D requires secure UART and software AES")
+    mode = mode.removeprefix("ch570d-")
+else:
+    require(not mode.startswith("ch570d-"), "Wrong target directory")
 symbols = {}
 for line in output("nm", "-n", elf):
     fields = line.split()
@@ -89,12 +98,16 @@ if mode in ("peripheral", "secure", "secure-soak", "secure-battery", "keyboard")
                 "bleGapBuild", "bleChannelsReceive", "bleLlConnect", "bleLlNext", "bleLlTrack"):
         require(api in symbols, "Missing BLE host or binding symbol " + api)
 image = (build / "radio.bin").read_bytes()
-small = sys.argv[3:] == ["CH572D"]
 sram_end = 0x20003000 if small else 0x20006800
 if mode == "echo":
     require(b"CH592F BASIC echo ch=39 1M FUN1" in image, "Wrong BASIC echo image")
 if small:
     require(symbols["__vectors_end__"] == 36 * 4, "Wrong CH572 vector count")
+    # li t0,0x2d / csrw 0xbc0,t0 in crt0. Check the reset write without
+    # reading the live CSR or changing instruction timing after RF startup.
+    start = symbols["_crt0_entry"]
+    require(struct.pack("<II", 0x02D00293, 0xBC029073) in image[start:start + 64],
+            "CH572 startup must enable ROM_LOOP_ACC and preserve interrupt remapping")
     require("SIOD1" in symbols and "SIOD0" not in symbols, "Wrong CH572 console")
     for func in ("sio_lld_read", "sio_lld_serve_interrupt"):
         require(0x20000000 <= symbols[func] < sram_end, func + " outside SRAM")
@@ -106,7 +119,7 @@ if small:
     require(any((name == "dispatch_events" or name.startswith("dispatch_events."))
                 and 0 < address < len(image) for name, address in symbols.items()),
             "CH572 UART callback dispatch must stay in flash at 60 MHz")
-    require(b"CH572D RT/XHAL RADIO" in image, "Wrong target")
+    require(chip.encode() + b" RT/XHAL RADIO" in image, "Wrong target")
     require((b"ChibiOS 572K" if mode == "keyboard" else b"CH57UART") in image,
             "Wrong profile")
 require(len(image) <= (0x38000 if small else 0x6C000), "Image overlaps the UART or keyboard bond area")
@@ -117,12 +130,25 @@ if mode in ("secure", "secure-soak", "secure-battery", "keyboard"):
     require("scAes128" in symbols and "scBondOpen" in symbols and "scSeed" in symbols,
             "Missing board security adapters")
     soft = build.name.endswith("-soft")
+    if chip == "CH570D":
+        require(soft and b"software AES gate=unconfirmed" in image and
+                b"hardware AES" not in image, "CH570D software AES status")
     if small:
         gate = b"software AES gate=off" if soft else b"hardware AES gate=on"
         require(gate in image, "CH572 clock configuration does not match the AES backend")
-        require(symbols["scAes128"] < len(image), "CH572 AES adapter outside flash")
-    require((soft and not small) == (0x20000000 <= symbols["scAes128"] < sram_end),
-            "Unexpected AES backend or placement")
+    if soft:
+        # The startup copy ends after .ramtext. Check the entire hot path,
+        # including local helpers that the compiler may rename.
+        lo, hi = symbols["__data_base__"], symbols["__data_end__"]
+        require(0x20000000 <= lo < hi <= sram_end and
+                symbols["__textdata_base__"] + hi - lo <= len(image),
+                "Invalid software AES startup copy")
+        for func in ("scAes128", "aes_mul4", "aes_sub_bytes", "aes_transpose"):
+            addrs = [v for s, v in symbols.items() if s == func or s.startswith(func + ".")]
+            require(addrs and all(lo <= v < hi for v in addrs), func + " outside copied SRAM")
+        check_ram_references("aes_soft")
+    else:
+        require(symbols["scAes128"] < len(image), "Hardware AES adapter outside flash")
     backend = "aes_soft.o" if soft else "aes_ch592.o"
     require({p.name for p in (build / "obj").glob("aes_*.o")} == {backend},
             "Expected exactly one AES object, " + backend)

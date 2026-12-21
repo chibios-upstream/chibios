@@ -7,10 +7,20 @@ DEMO := $(CHIBIOS)/demos/WCH/RT-XHAL-WEACT-CH592F-RADIO
 SEC := $(DEMO)/security
 MODE ?= secure
 AES ?= software
+CHIP ?= CH572D
+# The CH570D experiment covers the secure UART with software AES only.
+ifeq ($(CHIP),CH570D)
+  ifneq ($(MODE)-$(AES),secure-software)
+    $(error CHIP=CH570D requires MODE=secure AES=software)
+  endif
+endif
 ifeq ($(AES),software)
   AES_SRC := $(SEC)/aes_soft.c
+  # Reserve space for the SRAM AES code on the 12 KiB device.
+  USE_PROCESS_STACKSIZE := 0xA40
 else ifeq ($(AES),hardware)
   AES_SRC := $(SEC)/aes_ch592.c
+  USE_PROCESS_STACKSIZE := 0xB00
   override USE_COPT += -DDEMO_CH572_HW_AES=1
 else
   $(error AES must be hardware or software)
@@ -40,12 +50,17 @@ endif
 
 OUT ?= .
 VARIANT := $(MODE)$(if $(filter 1,$(BATTERY_TEST)),-battery)$(if $(filter software,$(AES)),-soft)
+ifeq ($(CHIP),CH570D)
+  VARIANT := ch570d-$(VARIANT)
+endif
 override PROJECT := radio
 override BUILDDIR := $(OUT)/build/$(VARIANT)
 override DEPDIR := $(OUT)/.dep/$(VARIANT)
 override LDSCRIPT := CH572D-radio.ld
+# Enable V3C ROM_LOOP_ACC at reset. Keep the CH57x 0x25 settings, including
+# interrupt remapping, unchanged across radio initialization and operation.
+DADEFS += -DCRT0_CORECFGR_INIT=0x2D
 USE_OPT := -Os -ggdb -fomit-frame-pointer
-USE_PROCESS_STACKSIZE := 0xB00
 USE_EXCEPTIONS_STACKSIZE := 0x200
 include $(CHIBIOS)/demos/WCH/RT-XHAL-CH572D/Makefile
 
@@ -54,4 +69,4 @@ $(OBJDIR)/radio_lld.o: CFLAGS += -fno-jump-tables
 
 .PHONY: check-image
 check-image: all
-	python3 $(DEMO)/tests/check_image.py $(BUILDDIR) $(TRGT) CH572D
+	python3 $(DEMO)/tests/check_image.py $(BUILDDIR) $(TRGT) $(CHIP)

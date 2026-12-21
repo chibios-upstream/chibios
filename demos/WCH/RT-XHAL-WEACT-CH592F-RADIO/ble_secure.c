@@ -164,7 +164,10 @@ static struct {
   binary_semaphore_t done;
 } job;
 
-#if defined(DEMO_CH572)
+#if defined(DEMO_CH572) && !defined(DEMO_CH572_HW_AES)
+/* The agreement worker runs P-256. Software AES runs on the owner stack. */
+static THD_WORKING_AREA(waAgreement, 1152);
+#elif defined(DEMO_CH572)
 static THD_WORKING_AREA(waAgreement, 2304);
 #else
 static THD_WORKING_AREA(waAgreement, 3584);

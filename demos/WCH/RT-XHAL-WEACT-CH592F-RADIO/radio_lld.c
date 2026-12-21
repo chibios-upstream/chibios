@@ -34,7 +34,7 @@
 /* A CH592 CRC acknowledge at BB14 would overwrite CH572 timing.
    The START_TX bit and the two-bit BB0 mode field move as well. */
 #if defined(DEMO_CH572)
-#define CHIP_ID          0x72U
+#define CHIP_ID          CH5_EXPECTED_ID
 #define START_TX         (1U << 24)
 #define TX_CONTROL       BB(13)
 #define CRC_STATUS       BB(16)

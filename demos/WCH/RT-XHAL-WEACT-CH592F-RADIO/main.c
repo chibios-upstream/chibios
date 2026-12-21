@@ -1,11 +1,15 @@
 /* SPDX-License-Identifier: Apache-2.0
  * Copyright (c) 2026 Eric Molitor
- * CH572D. UART1 PA3 TX, PA2 RX.
+ * CH572D and experimental CH570D. UART1 PA3 TX, PA2 RX.
  * WeAct CH592F. UART0 PB7 TX, PB4 RX, 115200 8N1. No USB required.
  */
 #include "radio.h"
 #include "advertiser.h"
 #include <string.h>
+
+#if defined(CH570D) && (!defined(DEMO_CH572) || defined(DEMO_CH572_HW_AES))
+#error "CH570D requires the CH57x radio path and software AES"
+#endif
 
 #if defined(DEMO_CH572)
 #define RADIO_UART SIOD1
@@ -572,6 +576,15 @@ int main(void) {
     scFatal("AES clock");
   }
   print_text("CH572D RT/XHAL RADIO 60 MHz hardware AES gate=on\r\n");
+#elif defined(CH570D)
+  /* The CH570D sample reads zero even after a protected disable write.
+     Only the software provider is linked. Report what was observed. */
+  if ((CH5_SLP_CLK_OFF1 & CH5_CLK_OFF_AESCCM) == 0U) {
+    print_text("CH570D RT/XHAL RADIO 60 MHz software AES gate=unconfirmed\r\n");
+  }
+  else {
+    print_text("CH570D RT/XHAL RADIO 60 MHz software AES gate=off\r\n");
+  }
 #else
   if ((CH5_SLP_CLK_OFF1 & CH5_CLK_OFF_AESCCM) == 0U) {
     scFatal("AES clock");

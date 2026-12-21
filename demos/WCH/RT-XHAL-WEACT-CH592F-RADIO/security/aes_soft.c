@@ -8,7 +8,9 @@
 
 typedef uint8_t byte;
 
-#if defined(__riscv) && !defined(DEMO_CH572)
+/* The owner can need fourteen blocks before the next RX alarm. Keep
+   the complete block implementation in the startup SRAM copy. */
+#if defined(__riscv)
 #define AES_RAM __attribute__((section(".ramtext"), noinline))
 #else
 #define AES_RAM
