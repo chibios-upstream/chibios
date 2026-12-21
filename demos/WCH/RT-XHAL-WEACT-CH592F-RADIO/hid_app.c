@@ -7,7 +7,10 @@
 #include "ble_secure.h"
 #include <string.h>
 
-#if defined(DEMO_CH572)
+#if defined(CH570D)
+#define HID_NAME "ChibiOS 570K"
+#define PRODUCT_ID_LO 0x70
+#elif defined(DEMO_CH572)
 #define HID_NAME "ChibiOS 572K"
 #define PRODUCT_ID_LO 0x72
 #else

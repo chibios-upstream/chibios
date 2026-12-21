@@ -54,8 +54,8 @@ chip = sys.argv[3] if len(sys.argv) > 3 else "CH592F"
 small = chip in ("CH570D", "CH572D")
 mode = build.name.removesuffix("-soft")
 if chip == "CH570D":
-    require(build.name in ("ch570d-secure-soft", "ch570d-secure-battery-soft"),
-            "CH570D requires secure UART and software AES")
+    require(build.name in ("ch570d-secure-soft", "ch570d-secure-battery-soft",
+                           "ch570d-keyboard-soft"), "CH570D requires software AES")
     mode = mode.removeprefix("ch570d-")
 else:
     require(not mode.startswith("ch570d-"), "Wrong target directory")
@@ -120,8 +120,12 @@ if small:
                 and 0 < address < len(image) for name, address in symbols.items()),
             "CH572 UART callback dispatch must stay in flash at 60 MHz")
     require(chip.encode() + b" RT/XHAL RADIO" in image, "Wrong target")
-    require((b"ChibiOS 572K" if mode == "keyboard" else b"CH57UART") in image,
-            "Wrong profile")
+    if mode == "keyboard":
+        name, product = (b"ChibiOS 570K", 0x0570) if chip == "CH570D" else (b"ChibiOS 572K", 0x0572)
+        require(name in image and struct.pack("<BHHH", 1, 0xFFFF, product, 1) in image,
+                "Wrong keyboard name or PnP ID")
+    else:
+        require(b"CH57UART" in image, "Wrong UART profile")
 require(len(image) <= (0x38000 if small else 0x6C000), "Image overlaps the UART or keyboard bond area")
 if mode in ("secure", "secure-soak", "secure-battery", "keyboard"):
     for api in ("bleCryptoCcm", "bleLlCryptoControl", "bleLlCryptoProtect", "bleLlCryptoOpen",

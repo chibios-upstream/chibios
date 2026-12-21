@@ -8,10 +8,10 @@ SEC := $(DEMO)/security
 MODE ?= secure
 AES ?= software
 CHIP ?= CH572D
-# The CH570D experiment covers the secure UART with software AES only.
+# Both CH570D profiles use the software block provider exclusively.
 ifeq ($(CHIP),CH570D)
-  ifneq ($(MODE)-$(AES),secure-software)
-    $(error CHIP=CH570D requires MODE=secure AES=software)
+  ifneq ($(AES),software)
+    $(error CHIP=CH570D requires AES=software)
   endif
 endif
 ifeq ($(AES),software)
