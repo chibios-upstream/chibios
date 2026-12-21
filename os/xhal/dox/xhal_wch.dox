@@ -131,7 +131,8 @@
  * in `demos/WCH/common/ch57x/ch57x_clock.c`. It skips the switch on a
  * chip ID mismatch or if `CLK_SYS_CFG` differs from 5 (32 MHz divided
  * by five). A missing PLL source when required or a failed readback
- * stops the hook. After a bootloader handoff verify `HCLK_FREQUENCY`
+ * parks the core in an endless loop before @p main() with nothing on the
+ * console. Halt it with the debugger to see which check failed. After a bootloader handoff verify `HCLK_FREQUENCY`
  * in the test's `portab.h` against the actual clock.
  *
  * The XHAL ST driver and kernel realtime counter share one free-running
@@ -255,31 +256,6 @@
  * make -C testxhal/USB_CDC -f make/ch32x035f8u6.make
  * @endcode
  *
- * @section wch_variants Checking related CH5xx designs
- *
- * The CH572D and CH585M XHAL ports and radio demos are separate
- * extensions. The links below identify the required changes. Both wired
- * demos use 115200 8N1 and need PA8 open for the edge test.
- *
- * - [CH572D wired XHAL](https://github.com/chibios-upstream/chibios/pull/893)
- *   uses UART1 on PA3 (TX) and PA2 (RX). Clear the UART1 remap and
- *   enable PA2's digital input. Preserve PA0 and PA1 for debug.
- *   Set the flash serial clock and timing before raising HCLK from the
- *   600 MHz PLL. Use the demo's 60 MHz under load. At 6.4 or 16 MHz
- *   other interrupts can delay FIFO service long enough to lose bytes.
- * - [CH585M wired XHAL](https://github.com/chibios-upstream/chibios/pull/892)
- *   uses UART0 on PB7 (TX) and PB4 (RX). Set `CH5_HSE_CAP_PF` for
- *   the board crystal. The SRAM routine sets the load while on HSI before
- *   selecting the 312 MHz PLL for 52 or 78 MHz. Only PB0 through PB15
- *   support GPIO interrupts in this mapping.
- * - [CH572D and CH592F BLE](https://github.com/chibios-upstream/chibios/pull/891)
- *   adds radio examples separately from the wired drivers. The link
- *   layer alarms run at 2 MHz. At 60 MHz one radio tick spans 30 core
- *   cycles. In the related CH586/CH587 EVT, `lle_reg.h` places
- *   `LLETMR4` and `LLETMR5` at byte offsets `0x60` and `0x64`, matching
- *   LL words 24 and 25. The driver rounds start delays up to a tick
- *   because writing zero disarms the alarm. Verify timing on each part.
- *
  * @section wch_refs Hardware references
  *
  * Start with chapter 3 of the QingKe V3 or V4 processor manual for
@@ -291,8 +267,4 @@
  * | [CH32V205 reference manual](https://github.com/ch32-riscv-ug/CH32V205) | Clocks 3, PFIC 9, GPIO 10, USART 17, USBHS 22 |
  * | [CH32X035 reference manual](https://github.com/openwch/ch32x035) | Clocks 3, PFIC 7, GPIO 8, USART 14, USBFS 18 |
  * | [CH592](https://github.com/openwch/ch592) and [CH572/CH570](https://github.com/openwch/ch570) datasheets | Interrupts 3, safe access 4.2, GPIO 7, UART 9 |
- *
- * For the extensions see the [CH585 EVT](https://github.com/openwch/ch585)
- * and [CH587 EVT](https://www.wch.cn/downloads/CH587EVT_ZIP.html) file
- * `EVT/EXAM/BLE/LIB/lle_reg.h`.
  */
