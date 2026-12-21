@@ -199,12 +199,27 @@
 #error "Invalid IRQ priority assigned to USBFS"
 #endif
 
+#if defined(WCH_USBFS_CH5)
 #if (WCH_USBFS_BUFFERS_SIZE == 0U) || ((WCH_USBFS_BUFFERS_SIZE % 64U) != 0U)
 #error "USBFS buffer size must be a positive multiple of 64"
+#endif
+#elif (WCH_USBFS_BUFFERS_SIZE % 64U) != 0U
+#error "CH32_USB_USBFS_BUFFERS_SIZE must be a multiple of 64"
 #endif
 
 #if (WCH_USBFS_WAKEUP_DURATION < 1U) || (WCH_USBFS_WAKEUP_DURATION > 15U)
 #error "USBFS wakeup duration must be 1 to 15 milliseconds"
+#endif
+
+#if defined(WCH_USBFS_CH5)
+/* Both edges run on timer expiry. Reserve 1ms for interrupt latency at
+   each end of the USB 1..15ms range, including rounding to whole ticks.*/
+#define WCH_USBFS_WAKE_TICKS                                               \
+  ((WCH_USBFS_WAKEUP_DURATION * CH_CFG_ST_FREQUENCY + 999U) / 1000U)
+#if (WCH_USBFS_WAKE_TICKS * 1000U < 2U * CH_CFG_ST_FREQUENCY) ||           \
+    (WCH_USBFS_WAKE_TICKS * 1000U > 14U * CH_CFG_ST_FREQUENCY)
+#error "CH592 USBFS wakeup must round to 2..14ms at the system tick rate"
+#endif
 #endif
 
 /*===========================================================================*/
