@@ -43,7 +43,7 @@
  * data payloads and an ATT MTU of 23.
  *
  * This guide covers the generic CH572D and WeAct CH592F. An experimental
- * CH570D target runs the secure UART with software AES. The vendor lists
+ * CH570D target runs the secure UART and keyboard with software AES. The vendor lists
  * CH570D as a 2.4 GHz part without BLE support. Interoperability on a
  * bench sample does not establish support on other devices or revisions.
  * Each image requires the selected silicon ID.
@@ -60,12 +60,12 @@
  * serial device on the Mac. The serial device in this guide belongs to
  * the debug probe.
  *
- * | Example | CH572D | CH592F | What to expect |
- * |---------|--------|--------|----------------|
- * | Wired RT/XHAL test | Yes | Yes | GPIO edges, timing and UART echo |
- * | @p secure | CH57UART | CH59UART | Encrypted UART and Battery Level |
- * | @p secure @p BATTERY_TEST=1 | CH57UART | CH59UART | Same bond, scripted battery updates |
- * | @p keyboard | ChibiOS 572K | ChibiOS Keys | Encrypted press and release |
+ * | Example | CH570D | CH572D | CH592F | What to expect |
+ * |---------|--------|--------|--------|----------------|
+ * | Wired RT/XHAL test | Yes | Yes | Yes | GPIO edges, timing and UART echo |
+ * | @p secure | CH57UART | CH57UART | CH59UART | Encrypted UART and Battery Level |
+ * | @p secure @p BATTERY_TEST=1 | CH57UART | CH57UART | CH59UART | Same bond, scripted battery updates |
+ * | @p keyboard | ChibiOS 570K | ChibiOS 572K | ChibiOS Keys | Encrypted press and release |
  *
  * @subsection ble_fixture CH59xx radio and lab modes
  *
@@ -118,22 +118,26 @@
  * make MODE=keyboard AES=hardware check-image
  * @endcode
  *
- * @subsection ble_build570 Experimental CH570D UART
+ * @subsection ble_build570 Experimental CH570D UART and keyboard
  *
  * Use the CH572D debug and UART wiring. Leave PA9 open for the wired
  * self-test. The CH570D uses the same CodeFlash layout as the CH572D.
- * Select the chip explicitly on both commands. Confirm ID 0x70 before
- * programming @p build/ch570d-secure-soft/radio.bin from the radio demo.
- * The device advertises as CH57UART. Keep other CH57UART peripherals
- * off while selecting it. Each board needs its own bond.
+ * Select the chip explicitly on each command. Confirm ID 0x70 before
+ * programming. The UART image is @p build/ch570d-secure-soft/radio.bin.
+ * Keep other CH57UART peripherals off while selecting it.
+ * The keyboard image is @p build/ch570d-keyboard-soft/radio.bin.
+ * Pair ChibiOS 570K separately, using the wired UART to enter the
+ * passkey. Both profiles retain their own bond across firmware changes.
+ * Connect a normally open key between PA9 and ground for the keyboard.
  *
  * @code{.sh}
  * make -C demos/WCH/RT-XHAL-CH572D CHIP=CH570D
  * cd demos/WCH/RT-XHAL-CH572D-RADIO
  * make CHIP=CH570D MODE=secure AES=software check-image
+ * make CHIP=CH570D MODE=keyboard AES=software check-image
  * @endcode
  *
- * The CH570D target rejects hardware AES and keyboard mode. The image
+ * The CH570D target rejects hardware AES in both profiles. The image
  * checker requires the software AES object and checks SRAM placement.
  * The clock readback has a separate status described in @ref ble_57xx.
  *
@@ -384,13 +388,13 @@
  *
  * @section ble_store Persistent identities
  *
- * | Profile | CH572D sector starts | CH592F sector starts |
+ * | Profile | CH570D and CH572D sector starts | CH592F sector starts |
  * |---------|----------------------|----------------------|
  * | UART | 0x38000, 0x39000 | 0x6C000, 0x6D000 |
  * | HID  | 0x3A000, 0x3B000 | 0x6E000, 0x6F000 |
  *
  * The radio linker scripts check the load image, including the SRAM
- * code copied at reset. The limit is 0x38000 on CH572D and 0x6C000 on
+ * code copied at reset. The limit is 0x38000 on CH570D and CH572D and 0x6C000 on
  * CH592F. Run @p check-image as an independent check. Reserve
  * the final 16 KiB for both identities, even when using only one profile.
  * Never copy an identity between chips.
@@ -477,7 +481,7 @@
  *   so finish both writes before disconnecting. A write that leaves the
  *   level unchanged generates no notification. No sensor is used.
  * - Keyboard exposes HID Service 0x1812. Leave the switch released when
- *   connecting. In a focused test window, briefly ground PA9 (CH572D)
+ *   connecting. In a focused test window, briefly ground PA9 (CH570D or CH572D)
  *   or PB22 (CH592F). Expect usage 0x04 followed by a release.
  *   Hold each state for three samples on polls at least 4 ms apart.
  *   Verify that queued and acknowledged each advance by two. A radio
@@ -1017,7 +1021,7 @@
  *
  * @subsection ble_aux_hw GPIO, UART and AES
  *
- * The keyboard uses GPIOA at 0x400010A0, bit 9 on CH572D and GPIOB
+ * The keyboard uses GPIOA at 0x400010A0, bit 9 on CH570D and CH572D, and GPIOB
  * at 0x400010C0, bit 22 on CH592F. GPIOv3 treats the corresponding
  * registers as 32-bit words. Input pull-up mode clears DIR at offset
  * 0 and PD_DRV at offset 0x14 for this pad, then sets PU at offset
