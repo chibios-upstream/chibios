@@ -213,7 +213,7 @@ void _pal_lld_enablepadevent(ioportid_t port, iopadid_t pad,
   }
   if (mode == PAL_EVENT_MODE_BOTH_EDGES) {
     both_edges[bank] |= bit;
-#if defined(CH5_GPIO_SOFT_EDGES)
+#if CH5_GPIO_SOFT_EDGES == TRUE
     /* CH585 has no EDGE_TYPE register. Arm the opposite polarity
        on each service instead of touching the reserved offsets.*/
     arm_opposite(port, bit);
@@ -226,7 +226,7 @@ void _pal_lld_enablepadevent(ioportid_t port, iopadid_t pad,
   }
   else {
     both_edges[bank] &= ~bit;
-#if !defined(CH5_GPIO_SOFT_EDGES)
+#if CH5_GPIO_SOFT_EDGES == FALSE
     irq->EDGE_TYPE &= ~bit;
 #endif
     if ((mode == PAL_EVENT_MODE_RISING_EDGE) ||
@@ -290,7 +290,7 @@ void _pal_lld_serve_interrupt(ioportid_t port) {
   CH5_GPIOIRQ_TypeDef *irq = gpio_irq(port);
   unsigned index = port == GPIOA ? 0U : 16U;
   uint32_t pending = irq->IF & irq->EN;
-#if defined(CH5_GPIO_SOFT_EDGES)
+#if CH5_GPIO_SOFT_EDGES == TRUE
   uint32_t rearm = pending & both_edges[index >> 4];
 #else
   uint32_t rearm = pending & both_edges[index >> 4] & ~irq->EDGE_TYPE;
