@@ -73,7 +73,10 @@ static msg_t sio_suspend_s(hal_sio_driver_c *siop, thread_reference_t *trp,
   }
 
   /* A successful wakeup can race a FIFO read or write. Recheck the
-     condition even at the deadline, but never start a fresh timeout.*/
+     condition even at the deadline, but never start a fresh timeout.
+     The elapsed time is modulo the system time range. If intervals are
+     wider and the wakeup came after more than that range, the remaining
+     timeout is too long by the lost multiple of it.*/
   if ((msg == MSG_OK) && (timeout != TIME_INFINITE)) {
     sysinterval_t elapsed = chVTTimeElapsedSinceX(started);
 
