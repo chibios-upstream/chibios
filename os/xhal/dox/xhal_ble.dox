@@ -423,18 +423,22 @@
  * record with a known owner, a programmed seal and a good CRC. That
  * record also proves that the pair of slots belongs to this profile, so
  * a partial erase, header or payload in the other slot is discarded and
- * erased by the next update. A record whose seal was only partly written
- * is complete and is taken as well.
+ * erased by the next update. The flash programs a range to zero before
+ * it erases it, so a cut can clear any byte that the erase covers. A
+ * record whose seal was only partly written is complete and is taken as
+ * well.
  *
  * Startup stops with @p SC @p error @p reserved @p pages in these cases.
  * Preserve both slots for diagnosis.
  *
  * - The other slot shows a sealed record of the next generation that is
  *   damaged. Falling back could reuse old entropy.
- * - Bytes outside the header and payload are not erased.
+ * - Bytes outside the range that an update erases are not erased, or
+ *   bytes outside the header and payload are not erased in the slot of
+ *   the newest record.
  * - No slot holds a good record and the pair is neither blank nor an
  *   unsealed first generation with a complete header. This includes a
- *   cut while the very first header is written.
+ *   cut while the very first slot is erased or its header is written.
  *
  * @warning Wait for @p SC @p generation after the boot seed update and
  *          @p SC @p bonded after a new pairing. Subscription changes

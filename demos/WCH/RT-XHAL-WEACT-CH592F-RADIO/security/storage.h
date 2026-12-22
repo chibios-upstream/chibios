@@ -36,6 +36,13 @@
 
 enum { STORE_BYTES = 256, SECTOR = 4096, SLOT0 = BOND_STORE_BASE, SLOT1 = SLOT0+SECTOR };
 
+/* Bytes from the slot base that store_erase() erases.*/
+#if defined(DEMO_CH572)
+enum { STORE_ERASE = SECTOR };
+#else
+enum { STORE_ERASE = 2*STORE_BYTES };
+#endif
+
 typedef struct {
   uint32_t mark, version, crc, seal;
 } StoreHeader;

@@ -226,10 +226,12 @@ int store_erase(uint32_t addr) {
     return 1;
   }
 #if defined(DEMO_CH572)
-  /* CH572 uses a 4 KiB sector erase. Never erase the active slot.*/
+  /* CH572 uses a 4 KiB sector erase. Never erase the active slot.
+     Keep STORE_ERASE equal to the erased range.*/
   return transfer(addr, 0x20U, NULL, 0);
 #else
-  /* Only the header and data pages are ever owned or programmed. */
+  /* Only the header and data pages are ever owned or programmed.
+     Keep STORE_ERASE equal to the erased range.*/
   return transfer(addr, 0x81U, NULL, 0) ||
          transfer(addr + STORE_BYTES, 0x81U, NULL, 0);
 #endif

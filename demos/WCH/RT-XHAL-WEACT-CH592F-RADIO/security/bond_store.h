@@ -29,20 +29,26 @@ static uint32_t checksum(const uint32_t *data, uint32_t version) {
   return ~crc;
 }
 
-/* Reads one slot and returns zero on a device error or foreign data. Only
-   the header words and the payload page are ever programmed by us. Bytes
-   anywhere else belong to somebody else and an interrupted update cannot
-   explain them. Do not give the stack write access.*/
+/* Reads one slot. Only the header words and the payload page are ever
+   programmed by a save, but the flash programs a range to zero before it
+   erases it. An interrupted erase therefore leaves residue anywhere in the
+   erased range. Bytes outside that range belong to somebody else. Do not
+   give the stack write access.*/
+enum { SLOT_FOREIGN, SLOT_CLEAN, SLOT_RESIDUE };
 static int slot_read(uint32_t addr, StoreHeader *h, uint32_t *page) {
+  int state = SLOT_CLEAN;
 
-  if (store_read(addr, h, sizeof *h)) return 0;
+  if (store_read(addr, h, sizeof *h)) return SLOT_FOREIGN;
   for (unsigned i = 0;i<SECTOR;i += STORE_BYTES) {
     if (i == STORE_BYTES) continue;
-    if (store_read(addr+i, page, STORE_BYTES)) return 0;
-    for (unsigned j = i ? 0 : sizeof *h/4;j<STORE_BYTES/4;++j)
-      if (page[j] != UINT32_MAX) return 0;
+    if (store_read(addr+i, page, STORE_BYTES)) return SLOT_FOREIGN;
+    for (unsigned j = i ? 0 : sizeof *h/4;j<STORE_BYTES/4;++j) {
+      if (page[j] == UINT32_MAX) continue;
+      if (i >= STORE_ERASE) return SLOT_FOREIGN;
+      state = SLOT_RESIDUE;
+    }
   }
-  return !store_read(addr+STORE_BYTES, page, STORE_BYTES);
+  return store_read(addr+STORE_BYTES, page, STORE_BYTES) ? SLOT_FOREIGN : state;
 }
 
 static int slot_blank(const StoreHeader *h, const uint32_t *page) {
@@ -56,15 +62,20 @@ static int store_open(BondStore *s) {
   StoreHeader h[2];
   uint32_t page[STORE_BYTES/4], next;
   unsigned staged = 0U;
+  int state[2];
 
   memset(s, 0, sizeof *s);
   memset(s->bytes, 0xff, STORE_BYTES);
   /* The payload and its generation decide whether a programmed seal
      publishes a record. A cut while programming the seal leaves a good
-     record behind a damaged seal. Taking it only ever rolls forward.*/
+     record behind a damaged seal. Taking it only ever rolls forward.
+     A save starts from a completely erased slot, so residue rules out a
+     record.*/
   for (unsigned i = 0;i<2U;++i) {
-    if (!slot_read(SLOT0+i*SECTOR, &h[i], page)) return 0;
-    if (h[i].mark == OWNER && h[i].seal != UINT32_MAX && h[i].version &&
+    state[i] = slot_read(SLOT0+i*SECTOR, &h[i], page);
+    if (state[i] == SLOT_FOREIGN) return 0;
+    if (state[i] == SLOT_CLEAN && h[i].mark == OWNER &&
+        h[i].seal != UINT32_MAX && h[i].version &&
         h[i].crc == checksum(page, h[i].version) &&
         h[i].version>s->version) {
       memcpy(s->bytes, page, sizeof page);
@@ -79,6 +90,7 @@ static int store_open(BondStore *s) {
     if (!s->version) {
       /* Nothing proves that the pair is ours yet. Accept blank storage
          and one verified prefix of the first generation.*/
+      if (state[i] != SLOT_CLEAN) return 0;
       if (slot_blank(&h[i], page)) continue;
       if (h[i].mark != OWNER || h[i].seal != UINT32_MAX ||
           h[i].version != next || staged++) return 0;
@@ -86,11 +98,18 @@ static int store_open(BondStore *s) {
     }
     /* A committed record proves that both slots are ours. The other one
        is older or was being replaced when power failed. An erased seal
-       was never published, the next save erases that slot again. Any
-       trace of a sealed next generation is a damaged newer record.
+       was never published, the next save erases that slot again. A sealed
+       next generation with one damaged field is a damaged newer record,
+       and so is a newer one among residue. More damage than that is what
+       is left of an unpublished update after a second cut.
        Never roll back the persistent seed after a committed update.*/
+    if (h[i].mark == OWNER && h[i].version>s->version &&
+        h[i].crc == checksum(page, h[i].version) &&
+        state[i] == SLOT_RESIDUE) return 0;
     if (h[i].seal != UINT32_MAX &&
-        (h[i].version == next || h[i].crc == checksum(page, next))) return 0;
+        ((h[i].version == next &&
+          (h[i].mark == OWNER || h[i].seal == ~OWNER)) ||
+         h[i].crc == checksum(page, next))) return 0;
   }
   s->ok = 1;
   return 1;
