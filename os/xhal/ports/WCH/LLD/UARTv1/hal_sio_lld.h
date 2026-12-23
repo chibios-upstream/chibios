@@ -18,9 +18,11 @@
  * @file    UARTv1/hal_sio_lld.h
  * @brief   WCH CH5xx FIFO UART low level driver.
  * @note    The UART has no shift register empty interrupt. Completion is
- *          checked after FIFO empty, at system tick resolution. Receive
- *          idle is estimated from four quiet frame times after the last
- *          observed FIFO activity. A full FIFO cannot show further growth.
+ *          checked after FIFO empty, at system tick resolution.
+ * @note    With @p SIO_EV_RX_IDLE enabled, observed FIFO activity starts
+ *          a virtual timer for 48 bit times rounded up to ticks plus
+ *          one tick. The driver infers idle from FIFO activity. A full
+ *          FIFO cannot show further growth. Read the pad for line level.
  *
  * @addtogroup SIO
  * @{
@@ -87,6 +89,18 @@
 #if !defined(CH5_IRQ_UART_PRIORITY) || defined(__DOXYGEN__)
 #define CH5_IRQ_UART_PRIORITY               5
 #endif
+
+/**
+ * @brief   HCLK, in Hz, from which the UART fast path is split.
+ * @details At this HCLK and above only the FIFO read and the interrupt
+ *          service run from SRAM, the rest of the fast path runs from
+ *          flash. Below it the whole fast path runs from SRAM. Zero keeps
+ *          the whole fast path in SRAM at every HCLK.
+ * @note    The default is zero unless the platform provides its own.
+ */
+#if !defined(CH5_SIO_COMPACT_FROM) || defined(__DOXYGEN__)
+#define CH5_SIO_COMPACT_FROM                0U
+#endif
 /** @} */
 
 /*===========================================================================*/
@@ -100,6 +114,10 @@
 #if !CH5_SIO_USE_UART0 && !CH5_SIO_USE_UART1 &&                            \
     !CH5_SIO_USE_UART2 && !CH5_SIO_USE_UART3
 #error "SIO enabled without an assigned UART"
+#endif
+
+#if !defined(__CHIBIOS_RT__)
+#error "the CH5xx UART SIO driver requires ChibiOS/RT virtual timers"
 #endif
 
 /* Checks on allocation of UARTx units.*/
@@ -161,11 +179,14 @@
   uint32_t                  irq;                                            \
   sioevents_t               latched;                                        \
   sioevents_t               delivered;                                      \
+  sioevents_t               wakeups;                                        \
   virtual_timer_t           txvt;                                           \
   virtual_timer_t           rxvt;                                           \
   sysinterval_t             idle_delay;                                     \
   uint8_t                   rxcount;                                        \
   bool                      rx_seen;                                        \
+  bool                      rx_burst;                                       \
+  bool                      rx_idle;                                        \
   bool                      tx_pending
 
 /**
@@ -192,19 +213,6 @@
  */
 #define sio_lld_is_tx_full(siop)        ((siop)->uart->TFC >= 8U)
 
-/**
- * @brief   Determines the activity state of the receiver.
- *
- * @param[in] siop      pointer to the @p SIODriver object
- * @return              The RX activity state.
- * @retval false        if RX is in active state.
- * @retval true         if RX is in idle state.
- *
- * @notapi
- */
-#define sio_lld_is_rx_idle(siop)                                            \
-  (((siop)->latched & SIO_EV_RX_IDLE) != 0U)
-
 /*===========================================================================*/
 /* External declarations.                                                    */
 /*===========================================================================*/
@@ -229,6 +237,7 @@ extern SIODriver SIOD3;
 extern "C" {
 #endif
   bool sio_lld_has_rx_errors(SIODriver *siop);
+  bool sio_lld_is_rx_idle(SIODriver *siop);
   bool sio_lld_is_tx_ongoing(SIODriver *siop);
   void sio_lld_init(void);
   msg_t sio_lld_start(SIODriver *siop);

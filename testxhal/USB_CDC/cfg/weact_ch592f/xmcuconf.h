@@ -33,6 +33,10 @@
 #define CH5_SIO_USE_UART2                   FALSE
 #define CH5_SIO_USE_UART3                   FALSE
 
+/* HCLK in Hz from which part of the UART fast path runs from flash,
+   zero keeps all of it in SRAM.*/
+#define CH5_SIO_COMPACT_FROM                0U
+
 /* USBFS device mode. EP0 and EP4 share a dedicated allocation.*/
 #define CH5_USB_USE_USBFS                   TRUE
 #define CH5_USB_USBFS_SOF_NOTIFY            TRUE
