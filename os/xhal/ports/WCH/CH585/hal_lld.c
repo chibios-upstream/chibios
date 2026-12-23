@@ -75,10 +75,12 @@ static __attribute__((noinline, section(".ramtext"))) bool switch_clock(void) {
   }
 
   /* A warm reload can retain the previous program's crystal setting.
-     Apply the board load on HSI before selecting the HSE-driven PLL.
-     As in WCH HSECFG_Capacitance, preserve the bias and reserved bits.
+     Apply the board load and the rated bias current on HSI before
+     selecting the HSE-driven PLL. Reset selects 150% of that current,
+     the WCH startup code lowers it too. Preserve the reserved bits.
      Close this window separately from the clock and flash writes. */
-  tune = (CH5_XT32M_TUNE & ~CH5_XT32M_C_LOAD) | CH5_HSE_CAP_BITS;
+  tune = (CH5_XT32M_TUNE & ~(CH5_XT32M_C_LOAD | CH5_XT32M_I_BIAS)) |
+         CH5_HSE_CAP_BITS | CH5_XT32M_I_RATED;
   unlock_clock();
   CH5_XT32M_TUNE = tune;
   CH5_SAFE_ACCESS = 0U;

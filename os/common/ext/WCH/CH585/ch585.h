@@ -125,6 +125,8 @@ CH585_FIELD(CH5_UART_TypeDef, ADR, 0x0FU, 1U);
 #define CH5_XROM_PLL        (1U << 8)
 #define CH5_OSC_HSE         (1U << 9)
 #define CH5_CLK_SYS_MASK    0x3DFU
+#define CH5_XT32M_I_BIAS    3U
+#define CH5_XT32M_I_RATED   1U
 #define CH5_XT32M_C_LOAD    0xF0U
 #define CH5_FLASH_SCK_SEL   (1U << 4)
 #define CH5_PIN_UART0       (1U << 4)

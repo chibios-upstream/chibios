@@ -133,10 +133,13 @@
  *   `switch_clock()` from `.ramtext` with IRQs masked. The code checks the
  *   chip ID and that HSE and PLL are powered. It never powers them itself.
  *   It then sets the crystal load from `CH5_HSE_CAP_PF` in `board.h`, an
- *   even number of pF from 2 to 24, in its own safe access window. Set the
- *   value for the fitted 32 MHz crystal. In a second window it suspends the
- *   safe mode auto close (`CH5_SAFE_AUTO`), selects the 312 MHz XROM clock,
- *   changes the flash timing and moves HCLK to the 312 MHz PLL output.
+ *   even number of pF from 2 to 24, and the rated crystal bias current in
+ *   their own safe access window. Set the load for the fitted 32 MHz
+ *   crystal. The other registers that the WCH startup code changes,
+ *   `MISC_CTRL` and `PLL_CONFIG`, already hold its values after a power-on
+ *   reset. In a second window the code suspends the safe mode auto close
+ *   (`CH5_SAFE_AUTO`), selects the 312 MHz XROM clock, changes the flash
+ *   timing and moves HCLK to the 312 MHz PLL output.
  *   `CH5_SYSCLK` divides that by four for 78 MHz, the default, or by six for
  *   52 MHz. A wrong chip ID, an unpowered source or a failed readback stops
  *   the core in `chSysHalt()` before @p main() with nothing on the console.
