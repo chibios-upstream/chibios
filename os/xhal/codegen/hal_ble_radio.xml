@@ -84,9 +84,14 @@ do {
                 ((radiop)->state == HAL_DRV_STATE_ACTIVE);
   chDbgAssert(!*(currentp) || (*(nextp) == NULL) ||
               (((*(nextp))->tx != NULL) &&
+               ((*(nextp))->tx_size ==
+                (size_t)(*(nextp))->tx[1] +
+                BLE_RADIO_FRAME_HEADER_SIZE) &&
                ((*(nextp))->tx_size <=
                 BLE_RADIO_FRAME_HEADER_SIZE +
                 BLE_RADIO_MAX_PAYLOAD_SIZE) &&
+               (((*(nextp))->rx == NULL) ||
+                ((*(nextp))->rx_size >= BLE_RADIO_FRAME_HEADER_SIZE)) &&
                ((((uintptr_t)(*(nextp))->tx |
                   (uintptr_t)(*(nextp))->rx) %
                  BLE_RADIO_BUFFERS_ALIGNMENT) == 0U)), "invalid exchange");
@@ -267,7 +272,8 @@ typedef const ble_radio_exchange_t *(*ble_radio_reply_t)(
  * @brief   Largest error of the times in microseconds, for packets sent and
  *          received.
  * @note    A driver that takes a time in an interrupt adds the longest delay
- *          that it has not corrected.
+ *          that it has not corrected. The limit holds as long as interrupts
+ *          are not held off for longer than that.
  */
 #define BLE_RADIO_TIME_ERROR                2U
 
@@ -514,7 +520,8 @@ self->thread    = NULL;
               <retval value="HAL_RET_INV_STATE">If an operation is active or the
                 driver is being stopped.</retval>
               <retval value="HAL_RET_INV_ARG">If the modulation, the size of the
-                frame or the alignment of a buffer is not supported.</retval>
+                frame, the alignment of a buffer or the memory it is in is not
+                supported.</retval>
               <retval value="HAL_RET_HW_FAILURE">If the radio does not
                 respond.</retval>
               <iclass />
@@ -583,7 +590,8 @@ return msg;]]></implementation>
               <retval value="HAL_RET_INV_STATE">If an operation is active or the
                 driver is being stopped.</retval>
               <retval value="HAL_RET_INV_ARG">If the modulation, the size of the
-                frame or the alignment of a buffer is not supported.</retval>
+                frame, the alignment of a buffer or the memory it is in is not
+                supported.</retval>
               <retval value="HAL_RET_HW_FAILURE">If the radio does not
                 respond.</retval>
               <api />
@@ -617,7 +625,8 @@ return msg;]]></implementation>
 
 chDbgCheckClassI();
 chDbgCheck(self != NULL);
-chDbgAssert((self->state == HAL_DRV_STATE_READY) ||
+chDbgAssert((self->state == HAL_DRV_STATE_STOPPING) ||
+              (self->state == HAL_DRV_STATE_READY) ||
               (self->state == HAL_DRV_STATE_ACTIVE) ||
               (self->state == HAL_DRV_STATE_COMPLETE) ||
               (self->state == HAL_DRV_STATE_ERROR),
@@ -660,7 +669,7 @@ chSysUnlock();]]></implementation>
                   time.</retval>
                 <retval value="MSG_RESET">If the operation or the driver has been
                   stopped, or if the operation ended with a hardware
-                  failure.</retval>
+                  failure during the wait.</retval>
                 <sclass />
                 <implementation><![CDATA[
 
@@ -696,7 +705,7 @@ return chThdSuspendTimeoutS(&self->thread, timeout);]]></implementation>
                   time.</retval>
                 <retval value="MSG_RESET">If the operation or the driver has been
                   stopped, or if the operation ended with a hardware
-                  failure.</retval>
+                  failure during the wait.</retval>
                 <api />
                 <implementation><![CDATA[
 msg_t msg;

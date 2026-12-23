@@ -269,8 +269,9 @@ const struct hal_ble_radio_driver_vmt __hal_ble_radio_driver_vmt = {
  * @retval HAL_RET_SUCCESS      If the operation has been accepted.
  * @retval HAL_RET_INV_STATE    If an operation is active or the driver is
  *                              being stopped.
- * @retval HAL_RET_INV_ARG      If the modulation, the size of the frame or the
- *                              alignment of a buffer is not supported.
+ * @retval HAL_RET_INV_ARG      If the modulation, the size of the frame, the
+ *                              alignment of a buffer or the memory it is in is
+ *                              not supported.
  * @retval HAL_RET_HW_FAILURE   If the radio does not respond.
  *
  * @iclass
@@ -341,8 +342,9 @@ msg_t bleradioStartOperationI(void *ip, const ble_radio_operation_t *op) {
  * @retval HAL_RET_SUCCESS      If the operation has been accepted.
  * @retval HAL_RET_INV_STATE    If an operation is active or the driver is
  *                              being stopped.
- * @retval HAL_RET_INV_ARG      If the modulation, the size of the frame or the
- *                              alignment of a buffer is not supported.
+ * @retval HAL_RET_INV_ARG      If the modulation, the size of the frame, the
+ *                              alignment of a buffer or the memory it is in is
+ *                              not supported.
  * @retval HAL_RET_HW_FAILURE   If the radio does not respond.
  *
  * @api
@@ -385,7 +387,8 @@ void bleradioStopOperationI(void *ip) {
 
   chDbgCheckClassI();
   chDbgCheck(self != NULL);
-  chDbgAssert((self->state == HAL_DRV_STATE_READY) ||
+  chDbgAssert((self->state == HAL_DRV_STATE_STOPPING) ||
+                (self->state == HAL_DRV_STATE_READY) ||
                 (self->state == HAL_DRV_STATE_ACTIVE) ||
                 (self->state == HAL_DRV_STATE_COMPLETE) ||
                 (self->state == HAL_DRV_STATE_ERROR),
@@ -437,7 +440,7 @@ void bleradioStopOperation(void *ip) {
  * @retval MSG_TIMEOUT          If the operation has not ended in time.
  * @retval MSG_RESET            If the operation or the driver has been
  *                              stopped, or if the operation ended with a
- *                              hardware failure.
+ *                              hardware failure during the wait.
  *
  * @sclass
  */
@@ -478,7 +481,7 @@ msg_t bleradioSynchronizeS(void *ip, sysinterval_t timeout) {
  * @retval MSG_TIMEOUT          If the operation has not ended in time.
  * @retval MSG_RESET            If the operation or the driver has been
  *                              stopped, or if the operation ended with a
- *                              hardware failure.
+ *                              hardware failure during the wait.
  *
  * @api
  */

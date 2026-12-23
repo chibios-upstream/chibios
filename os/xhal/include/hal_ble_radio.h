@@ -151,9 +151,14 @@
                   ((radiop)->state == HAL_DRV_STATE_ACTIVE);                \
     chDbgAssert(!*(currentp) || (*(nextp) == NULL) ||                       \
                 (((*(nextp))->tx != NULL) &&                                \
+                 ((*(nextp))->tx_size ==                                    \
+                  (size_t)(*(nextp))->tx[1] +                               \
+                  BLE_RADIO_FRAME_HEADER_SIZE) &&                           \
                  ((*(nextp))->tx_size <=                                    \
                   BLE_RADIO_FRAME_HEADER_SIZE +                             \
                   BLE_RADIO_MAX_PAYLOAD_SIZE) &&                            \
+                 (((*(nextp))->rx == NULL) ||                               \
+                  ((*(nextp))->rx_size >= BLE_RADIO_FRAME_HEADER_SIZE)) &&  \
                  ((((uintptr_t)(*(nextp))->tx |                             \
                     (uintptr_t)(*(nextp))->rx) %                            \
                    BLE_RADIO_BUFFERS_ALIGNMENT) == 0U)), "invalid exchange");\
@@ -357,7 +362,8 @@ typedef const ble_radio_exchange_t *(*ble_radio_reply_t)(
  * @brief   Largest error of the times in microseconds, for packets sent and
  *          received.
  * @note    A driver that takes a time in an interrupt adds the longest delay
- *          that it has not corrected.
+ *          that it has not corrected. The limit holds as long as interrupts
+ *          are not held off for longer than that.
  */
 #define BLE_RADIO_TIME_ERROR                2U
 

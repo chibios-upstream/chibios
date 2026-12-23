@@ -304,8 +304,10 @@
  * - Keep critical sections and other handlers short. The driver allows for
  *   80 microseconds without its interrupt on the CH572, 56 on the CH592 and
  *   40 on the CH585, enough for the 1 kHz tick of a release build. The tick
- *   of a kernel with checks can take longer, an operation can then end as
- *   late. A link layer has to accept that, as it accepts a lost packet.
+ *   of a kernel with checks can take longer. An operation can then end as
+ *   late, which a link layer has to accept as it accepts a lost packet. If
+ *   nothing was to be sent then it ends as done, but the reported start of
+ *   the packet is too late by the excess.
  * - Software times the start of a first frame. The interrupt comes early by
  *   the time above and waits for the start, for up to about 90
  *   microseconds with interrupts masked.
@@ -315,7 +317,9 @@
  *   moments, 64 microseconds apart after it opened. No setting of the
  *   transceiver was found that changes this. The driver keeps these moments
  *   away from the answer to a frame. When it listens first, about one packet
- *   in 200 to 500 is lost and has to be repeated by the peer.
+ *   in 200 to 500 is lost and has to be repeated by the peer. A peer that
+ *   sends in step with the start of the window can meet them more often, one
+ *   packet in 40 was lost in a test with a CH592 sending to a CH572.
  *
  * @section wch_usb USB device bring-up
  *

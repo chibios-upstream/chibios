@@ -341,6 +341,8 @@ static const hal_ble_radio_config_t default_config = {
 
 /**
  * @brief   Transmit power levels, from the lowest one.
+ * @note    The CH572 has one more, 7dBm. WCH's code raises the supply of the
+ *          transceiver for it, which is not done here.
  */
 static const struct {
   int8_t                    dbm;
@@ -349,7 +351,7 @@ static const struct {
 #if CH5_RADIO_TYPE == 572U
   {-25, 0x01U}, {-20, 0x02U}, {-15, 0x03U}, {-10, 0x05U}, {-8, 0x07U},
   {-5, 0x09U}, {-3, 0x0CU}, {-1, 0x0FU}, {0, 0x12U}, {1, 0x14U},
-  {2, 0x17U}, {3, 0x1BU}, {4, 0x20U}, {5, 0x28U}, {6, 0x36U}, {7, 0x3FU}
+  {2, 0x17U}, {3, 0x1BU}, {4, 0x20U}, {5, 0x28U}, {6, 0x36U}
 #else
   {-20, 0x01U}, {-15, 0x03U}, {-10, 0x05U}, {-8, 0x07U}, {-5, 0x0BU},
   {-3, 0x0FU}, {-1, 0x13U}, {0, 0x15U}, {1, 0x1BU}, {2, 0x23U},
@@ -1053,15 +1055,10 @@ static bool radio_calibrate(hal_ble_radio_driver_c *radiop) {
   }
   RF(22) &= ~0x10000U;
   RF(2) |= 0x10000U;
-#if CH5_RADIO_TYPE == 585U
   RF(3) &= ~0x100U;
   RF(1) &= ~0x10000U;
   RF(3) |= 0x100U;
   RF(1) |= 0x10000U;
-#else
-  RF(3) |= 0x100U;
-  RF(1) = (RF(1) & ~0x10000U) | 0x100000U;
-#endif
 
   return true;
 }
