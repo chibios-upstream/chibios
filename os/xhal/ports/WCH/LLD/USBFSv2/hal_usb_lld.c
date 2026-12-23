@@ -1067,6 +1067,24 @@ static void usb_withdraw_packets(hal_usb_driver_c *usbp) {
   }
 }
 
+#if (WCH_USBFS_CH5 == TRUE) || defined(__DOXYGEN__)
+/**
+ * @brief   Drops a transaction still pending when the bus became idle.
+ * @pre     The packets have been withdrawn, that needs the token.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ */
+static void usb_drop_pending(hal_usb_driver_c *usbp) {
+  wch_usbfs_t *u = usbp->usbfs;
+
+  /* The withdrawal leaves the OUT direction alone if a SETUP is pending.*/
+  usbp->epd[0].out.armed = false;
+  usb_write_rx(u, 0U, USBFS_EP_R_TOG_PID(usbp->epd[0].out.next_pid) |
+                      usb_idle_rx(&usbp->epd[0].out));
+  usb_discard_transfer(u, 0U);
+}
+#endif
+
 /**
  * @brief   Takes the device off the bus.
  * @details The D+ pull-up is removed and the device is disabled, the
@@ -2027,10 +2045,13 @@ void usb_lld_serve_interrupt(hal_usb_driver_c *usbp) {
       case USBFS_INT_ST_TOKEN_OUT:
 #if WCH_USBFS_CH5 == TRUE
         /* SETUP overwrites EP0 data, but preserves RX_LEN and TOG_OK.
-           A matching zero-length status OUT has no payload to lose.
+           A matching status OUT has no payload to lose, the data of one
+           that is not empty is ignored without a SETUP as well.
            Complete it before the next SETUP can reset the waiter.*/
         if ((ep == 0U) && ((st & USBFS_INT_ST_SETUP_ACT) != 0U) &&
-            (((st & USBFS_INT_ST_TOG_OK) == 0U) || (u->RX_LEN != 0U) ||
+            (((st & USBFS_INT_ST_TOG_OK) == 0U) ||
+             ((u->RX_LEN != 0U) &&
+              (usbp->ep0state != USB_EP0_OUT_WAITING_STS)) ||
              (usbp->ep0state == USB_EP0_OUT_RX))) {
           break;
         }
@@ -2107,6 +2128,15 @@ void usb_lld_serve_interrupt(hal_usb_driver_c *usbp) {
         /* The upper layer cancels the transfers, nothing must be left
            waiting in the controller on their behalf.*/
         usb_withdraw_packets(usbp);
+#if WCH_USBFS_CH5 == TRUE
+        /* The bus has been idle for 3ms. A SETUP exposed by the
+           acknowledgement above is older than that, its request is
+           cancelled too. Left pending it would look like host activity
+           and wake up the device.*/
+        if ((u->INT_FG & USBFS_INT_TRANSFER) != 0U) {
+          usb_drop_pending(usbp);
+        }
+#endif
         _usb_suspend(usbp);
       }
       else {

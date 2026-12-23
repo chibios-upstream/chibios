@@ -868,7 +868,8 @@
  *          the system is halted.
  */
 #define CH_CFG_SYSTEM_HALT_HOOK(reason) do {                                \
-  /* System halt code here.*/                                               \
+  extern void test_halt_hook(const char *r);                                \
+  test_halt_hook(reason);                                                   \
 } while (false)
 
 /**

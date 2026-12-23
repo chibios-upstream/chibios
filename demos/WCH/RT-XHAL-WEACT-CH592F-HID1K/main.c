@@ -378,28 +378,31 @@ static void hid_wakeup(void *ip) {
  * Class requests and the descriptors requested to the interface.
  */
 static msg_t hid_setup(void *ip, bool *handledp) {
-  hal_usb_binder_c *self = (hal_usb_binder_c *)ip;
-  const uint8_t *req = usbEp0GetRequestX(self->usbp);
+  const uint8_t *req = usbEp0GetRequestX(&USBD1);
+
+  /* The binder is detached by a stop in another thread, the driver object
+     stays.*/
+  (void)ip;
 
   *handledp = true;
   if ((req[0] == 0x81U) && (req[1] == USB_REQ_GET_DESCRIPTOR)) {
     if (req[3] == USB_DESCRIPTOR_HID_REPORT) {
-      return usbEp0Reply(self->usbp, report_descriptor.ud_string,
+      return usbEp0Reply(&USBD1, report_descriptor.ud_string,
                          report_descriptor.ud_size);
     }
     if (req[3] == USB_DESCRIPTOR_HID) {
-      return usbEp0Reply(self->usbp, &configuration_descriptor_data[18], 9U);
+      return usbEp0Reply(&USBD1, &configuration_descriptor_data[18], 9U);
     }
   }
   else if (req[0] == 0x21U) {
     /* SET_IDLE: accepted, the reports are sent at every poll anyway.*/
     if (req[1] == 0x0AU) {
-      return usbEp0Acknowledge(self->usbp);
+      return usbEp0Acknowledge(&USBD1);
     }
   }
   else if ((req[0] == 0xA1U) && (req[1] == 0x01U)) {
     /* GET_REPORT.*/
-    return usbEp0Reply(self->usbp, report, sizeof report);
+    return usbEp0Reply(&USBD1, report, sizeof report);
   }
   *handledp = false;
 
