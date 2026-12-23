@@ -33,6 +33,9 @@ static void edge_cb(void *arg) {
 }
 
 #define WAIT_TIME                   TIME_MS2I(100)
+/* Output latch of port A apart from LINE_TEST. All its pads are inputs.*/
+#define LATCH_MASK                  0xFEFFU
+#define LATCH_TEST                  0x5AA5U
 #define STRINGIFY_(x)               #x
 #define STRINGIFY(x)                STRINGIFY_(x)
 
@@ -81,6 +84,13 @@ static bool test_tx_end(void) {
   return ok;
 }
 
+static void end_loopback(virtual_timer_t *vtp, void *arg) {
+
+  (void)vtp;
+  (void)arg;
+  UART0->MCR = CH5_UART_MCR_INT_OE;
+}
+
 /* UART0 has an internal loopback. Exercise the full FIFO, then deliberately
    overrun it and prove the next good frame can still be received. OUT2
    loops back to DCD in this mode. Allow the frames to arrive at 9600
@@ -89,6 +99,7 @@ static unsigned test_fifo(void) {
   static const SIOConfig slow = { .baud = 9600U, .lcr = CH5_UART_LCR_8N1 };
   static const SIOConfig invalid = { .baud = 0U, .lcr = CH5_UART_LCR_8N1 };
   static const uint8_t data[] = {0U, 255U, 1U, 2U, 3U, 4U, 5U, 6U};
+  static virtual_timer_t loopback_vt;
   uint8_t rx[sizeof data];
   size_t i;
 
@@ -142,11 +153,15 @@ static unsigned test_fifo(void) {
       (sioAsyncReadX(&SIOD0, rx, sizeof rx) != sizeof rx)) {
     return 9U;
   }
+
+  /* The receiver is still empty when the wait starts. The timer leaves
+     loopback after the frame and the interrupt has to wake the thread.*/
+  chVTObjectInit(&loopback_vt);
   UART0->MCR |= CH5_UART_MCR_LOOP;
+  chVTSet(&loopback_vt, TIME_MS2I(5), end_loopback, NULL);
   sioPutX(&SIOD0, 0xA5U);
-  chThdSleepMilliseconds(4);
-  UART0->MCR = CH5_UART_MCR_INT_OE;
-  if ((sioSynchronizeRX(&SIOD0, WAIT_TIME) != MSG_OK) ||
+  if (!sioIsRXEmptyX(&SIOD0) ||
+      (sioSynchronizeRX(&SIOD0, WAIT_TIME) != MSG_OK) ||
       (sioGetX(&SIOD0) != 0xA5) ||
       (sioSynchronizeTXEnd(&SIOD0, WAIT_TIME) != MSG_OK)) {
     return 10U;
@@ -196,6 +211,7 @@ static __attribute__((section(".ramtext"))) void echo_cb(void *arg) {
 
 int main(void) {
   halcnt_t start, elapsed;
+  ioportmask_t latch;
   unsigned stage;
   bool ok;
 
@@ -215,6 +231,8 @@ int main(void) {
                   " " STRINGIFY(CH5_SYSCLK) "\r\n");
   ok = ok && (CH5_CHIP_ID == 0x82U) &&
        ((CH5_CLK_SYS_CFG & CH5_CLK_SYS_MASK) == CH5_CLK_SELECT);
+  latch = palReadLatch(GPIOA);
+  palWritePort(GPIOA, LATCH_TEST);
   palSetLineMode(LINE_TEST, PAL_MODE_INPUT_PULLDOWN);
   chThdSleepMilliseconds(2);
   ok = ok && (palReadLine(LINE_TEST) == PAL_LOW);
@@ -230,6 +248,13 @@ int main(void) {
   chThdSleepMilliseconds(2);
   palDisableLineEvent(LINE_TEST);
   ok = ok && (edges == 2U) && (palReadLine(LINE_TEST) == PAL_LOW);
+
+  /* The polarity of an event is in the output latch. The other latches of
+     the port must not have changed.*/
+  palToggleLine(LINE_TEST);
+  palToggleLine(LINE_TEST);
+  ok = ok && ((palReadLatch(GPIOA) & LATCH_MASK) == (LATCH_TEST & LATCH_MASK));
+  palWritePort(GPIOA, latch);
   palSetLineMode(LINE_TEST, PAL_MODE_RESET);
   if (stage != 0U) {
     char failure[] = "FIFO 0\r\n";

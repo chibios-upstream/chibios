@@ -141,10 +141,11 @@
  * - **CH582** uses the CH592 sequence and the same four clocks, but the
  *   registers differ. `CLK_SYS_CFG` is 16 bits wide and the power bits are
  *   in `CH5_HFCK_PWR_CTRL`. The flash timing is `0x51` on HSE and `0x52` on
- *   the PLL. The code also checks the chip ID, and at the end the flash I/O
- *   mode bit in `PLL_CONFIG`. A failed check stops the core in `chSysHalt()`
- *   before @p main() with nothing on the console. `ch0.dbg.panic_msg` then
- *   points to `CH582 clock`. The 80 MHz clock of the WCH library is not
+ *   the PLL. The code also checks the chip ID, and reads back every write.
+ *   If the flash timing is refused it returns to the previous clock first.
+ *   A failed check stops the core in `chSysHalt()` before @p main() with
+ *   nothing on the console. `ch0.dbg.panic_msg` then points to
+ *   `CH582 clock`. The 80 MHz clock of the WCH library is not
  *   offered. At 16 MHz the UART divider gives 117,647 baud for 115,200.
  *   That is 2.1 % off and the datasheet allows a receiver 2 %, so use
  *   another clock or baud rate for a product.
@@ -295,8 +296,10 @@
  *   `cfg/xmcuconf.h`. At this HCLK and above only the FIFO read and the
  *   interrupt service run from SRAM and the rest of the fast path runs
  *   from flash. The CH572 and CH570 default is 60 MHz, so the split applies
- *   to both PLL profiles. Set it to zero to keep the whole path in SRAM,
- *   as the CH582, CH585 and CH592 defaults do.
+ *   to both PLL profiles. Set it to zero to keep the reads, writes, status
+ *   checks and interrupt service of the driver in SRAM, as the CH582, CH585
+ *   and CH592 defaults do. The interrupt entry of the kernel and the error
+ *   and enable functions of the driver still run from flash.
  *
  * @section wch_usb USB device bring-up
  *

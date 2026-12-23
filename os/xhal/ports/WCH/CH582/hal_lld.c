@@ -66,6 +66,7 @@ static inline __attribute__((always_inline)) void unlock_clock(void) {
  */
 static __attribute__((noinline, section(".ramtext"))) bool switch_clock(void) {
   const uint8_t power = CH5_CLK_HSE_PWR | CH5_CLK_PLL_PWR;
+  uint16_t old = CH5_CLK_SYS_CFG & CH5_CLK_SYS_MASK;
   uint8_t pll = CH5_PLL_CONFIG & ~(1U << 5);
 
   if ((CH5_CHIP_ID != 0x82U) || ((CH5_HFCK_PWR_CTRL & power) != power)) {
@@ -74,6 +75,9 @@ static __attribute__((noinline, section(".ramtext"))) bool switch_clock(void) {
   unlock_clock();
   CH5_PLL_CONFIG = pll;
   CH5_SAFE_ACCESS = 0U;
+  if ((CH5_PLL_CONFIG & (1U << 5)) != 0U) {
+    return false;
+  }
 
   unlock_clock();
   CH5_CLK_SYS_CFG = CH5_CLK_SELECT;
@@ -89,13 +93,23 @@ static __attribute__((noinline, section(".ramtext"))) bool switch_clock(void) {
   unlock_clock();
   CH5_FLASH_CFG = CH5_FLASH_TIMING;
   CH5_SAFE_ACCESS = 0U;
+  if (CH5_FLASH_CFG != CH5_FLASH_TIMING) {
+    /* The old timing belongs to the old clock. Go back to that one before
+       anything runs from flash, or stay here if that is refused too.*/
+    unlock_clock();
+    CH5_CLK_SYS_CFG = old;
+    asm volatile ("nop\nnop\nnop\nnop" : : : "memory");
+    CH5_SAFE_ACCESS = 0U;
+    while ((CH5_CLK_SYS_CFG & CH5_CLK_SYS_MASK) != old) {
+    }
+    return false;
+  }
   unlock_clock();
   CH5_PLL_CONFIG = pll | (1U << 7);
   CH5_SAFE_ACCESS = 0U;
   asm volatile ("fence.i" : : : "memory");
 
-  return ((CH5_FLASH_CFG & 7U) == (CH5_FLASH_TIMING & 7U)) &&
-         ((CH5_PLL_CONFIG & (1U << 7)) != 0U);
+  return (CH5_PLL_CONFIG & (1U << 7)) != 0U;
 }
 
 /*===========================================================================*/
