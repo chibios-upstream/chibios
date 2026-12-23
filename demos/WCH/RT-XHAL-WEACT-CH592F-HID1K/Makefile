@@ -113,7 +113,7 @@ LDSCRIPT= $(STARTUPLD)/CH592.ld
 
 # C sources.
 CSRC = $(ALLCSRC) \
-       ../RT-XHAL-CH32X035F8U6-HID1K/main.c
+       main.c
 
 # C++ sources.
 CPPSRC = $(ALLCPPSRC)

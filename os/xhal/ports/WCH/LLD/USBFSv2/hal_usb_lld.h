@@ -18,9 +18,15 @@
  * @file    USBFSv2/hal_usb_lld.h
  * @brief   WCH USBFS (CH32X035 and CH592) USB subsystem low level driver
  *          header.
- * @details Starting USB takes over PC16 (D-) and PC17 (D+) and sets the
- *          transceiver supply and pull-up in AFIO. Stopping leaves both
- *          pads as floating inputs. Reconfigure them before reuse.
+ * @details On CH32X035 starting USB takes over PC16 (D-) and PC17 (D+) and
+ *          sets the transceiver supply and pull-up in AFIO. Stopping
+ *          leaves both pads as floating inputs. Reconfigure them before
+ *          reuse.
+ * @details On CH592 starting USB gives PB10 (D-) and PB11 (D+) to the
+ *          transceiver, bit @p CH5_PIN_USB_IE of @p CH5_PIN_ANALOG_IE,
+ *          and clears @p CH5_UDP_PU_EN in the same register so that the
+ *          controller alone switches the D+ pull-up. Stopping clears both
+ *          bits. The GPIO configuration of the two pads is not touched.
  * @note    Isochronous endpoints are unsupported. Check packet sizes and
  *          the endpoint buffer budget with assertions enabled.
  *
@@ -63,7 +69,7 @@
 /* Driver pre-compile time settings.                                         */
 /*===========================================================================*/
 
-#if defined(WCH_USBFS_CH5)
+#if (WCH_USBFS_CH5 == TRUE) && !defined(__DOXYGEN__)
 /* CH592 USB is clocked from the 480MHz PLL. Limit the EP0 guarded
    stores to the two tested PLL profiles.*/
 #if !CH5_HAS_USBFS || !CH5_USB_USE_USBFS
@@ -204,7 +210,7 @@
 #error "Invalid IRQ priority assigned to USBFS"
 #endif
 
-#if defined(WCH_USBFS_CH5)
+#if WCH_USBFS_CH5 == TRUE
 #if (WCH_USBFS_BUFFERS_SIZE == 0U) || ((WCH_USBFS_BUFFERS_SIZE % 64U) != 0U)
 #error "USBFS buffer size must be a positive multiple of 64"
 #endif
@@ -216,7 +222,7 @@
 #error "USBFS wakeup duration must be 1 to 15 milliseconds"
 #endif
 
-#if defined(WCH_USBFS_CH5)
+#if WCH_USBFS_CH5 == TRUE
 /* Both edges run on timer expiry. Reserve 1ms for interrupt latency at
    each end of the USB 1..15ms range, including rounding to whole ticks.*/
 #define WCH_USBFS_WAKE_TICKS                                               \
@@ -277,6 +283,19 @@ typedef struct {
   wch_usbfs_ep_side_t           out;
 } wch_usbfs_ep_context_t;
 
+#if (WCH_USBFS_CH5 == TRUE) || defined(__DOXYGEN__)
+/**
+ * @brief   Type of the phase of a remote wake-up request, CH5 only.
+ */
+typedef enum {
+  WCH_USBFS_WAKE_IDLE = 0,          /**< No request in progress.            */
+  WCH_USBFS_WAKE_GUARD = 1,         /**< Waiting for the bus idle time.     */
+  WCH_USBFS_WAKE_DRIVE = 2,         /**< Driving the K state.               */
+  WCH_USBFS_WAKE_SETTLE = 3,        /**< K released, bus state not valid.   */
+  WCH_USBFS_WAKE_CHECK = 4          /**< Bus state check due in the handler.*/
+} wch_usbfs_wake_phase_t;
+#endif
+
 /*===========================================================================*/
 /* Driver macros.                                                            */
 /*===========================================================================*/
@@ -285,6 +304,25 @@ typedef struct {
  * @brief   Low level fields of the USB configuration structure.
  */
 #define usb_lld_config_fields
+
+/**
+ * @brief   Low level fields of the USB driver structure, CH5 only.
+ */
+#if (WCH_USBFS_CH5 == TRUE) || defined(__DOXYGEN__)
+#define usb_lld_driver_ch5_fields                                           \
+  /* Remote wake-up timer. The start of frame timer can be in use for a     \
+     deferred endpoint zero packet.*/                                       \
+  virtual_timer_t               wake_vt;                                    \
+  /* Realtime counter at the start of the current wake-up phase.*/          \
+  rtcnt_t                       wake_since;                                 \
+  /* Phase of the remote wake-up request.*/                                 \
+  volatile wch_usbfs_wake_phase_t wake_phase;                               \
+  /* The device was detached while the interrupt handler was serving a      \
+     transaction, a SETUP packet behind it is discarded with it.*/          \
+  bool                          discard_after_token;
+#else
+#define usb_lld_driver_ch5_fields
+#endif
 
 /**
  * @brief   Low level fields of the USB driver structure.
@@ -317,6 +355,7 @@ typedef struct {
   /* A retry of the deferred packet is due, set by the timer after the      \
      immediate retries.*/                                                   \
   volatile bool                 ep0_in_due;                                 \
+  usb_lld_driver_ch5_fields                                                 \
   /* Endpoints hardware contexts, index zero is endpoint zero.*/            \
   wch_usbfs_ep_context_t        epd[USB_MAX_ENDPOINTS + 1U]
 

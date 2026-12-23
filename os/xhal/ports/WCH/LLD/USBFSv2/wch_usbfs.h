@@ -30,8 +30,9 @@
 #ifndef WCH_USBFS_H
 #define WCH_USBFS_H
 
-#if defined(WCH_USBFS_CH592)
-#define WCH_USBFS_CH5                   TRUE
+/* Registry checks for robustness.*/
+#if !defined(WCH_USBFS_CH5)
+#error "WCH_USBFS_CH5 not defined in registry"
 #endif
 
 /**
@@ -47,7 +48,7 @@ typedef struct {
   /**
    * @brief   Size of the packet to be transmitted.
    */
-#if defined(WCH_USBFS_CH5)
+#if WCH_USBFS_CH5 == TRUE
   volatile uint8_t          TX_LEN;
   uint8_t                   RESERVED01;
 #else
@@ -56,7 +57,7 @@ typedef struct {
   /**
    * @brief   Endpoint control, both directions.
    */
-#if defined(WCH_USBFS_CH5)
+#if WCH_USBFS_CH5 == TRUE
   volatile uint8_t          CTRL;
   uint8_t                   RESERVED03;
 #else
@@ -66,7 +67,7 @@ typedef struct {
 
 /* DMA registers have a four-byte stride on both variants. CH5 uses
    a halfword SRAM offset and reserves the high halfword of each slot.*/
-#if defined(WCH_USBFS_CH5)
+#if WCH_USBFS_CH5 == TRUE
 typedef struct {
   volatile uint16_t         ADDR;
   uint16_t                  RESERVED02;
@@ -87,7 +88,7 @@ typedef struct {
   volatile uint8_t          MIS_ST;             /* 0x05 */
   volatile uint8_t          INT_FG;             /* 0x06 */
   volatile uint8_t          INT_ST;             /* 0x07 */
-#if defined(WCH_USBFS_CH5)
+#if WCH_USBFS_CH5 == TRUE
   volatile uint8_t          RX_LEN;             /* 0x08 */
   uint8_t                   RESERVED09;         /* 0x09 */
 #else
@@ -107,7 +108,7 @@ typedef struct {
   volatile uint32_t         UEPX_MOD;           /* 0x70 */
 } wch_usbfs_t;
 
-#if defined(WCH_USBFS_CH5)
+#if WCH_USBFS_CH5 == TRUE
 #if defined(__cplusplus)
 #define WCH_USBFS_ASSERT(c)             static_assert(c, #c)
 #else

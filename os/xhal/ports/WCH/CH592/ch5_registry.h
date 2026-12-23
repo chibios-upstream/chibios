@@ -50,9 +50,11 @@
 #define CH5_HAS_UART2               TRUE
 #define CH5_HAS_UART3               TRUE
 
-/* USB attributes.*/
+/* USB attributes. The full speed controller, device mode, on PB10 (D-)
+   and PB11 (D+), datasheet chapter 17. WCH_USBFS_CH5 selects the CH5 variant
+   of the USBFSv2 driver.*/
 #define CH5_HAS_USBFS               TRUE
-#define WCH_USBFS_CH592             TRUE
+#define WCH_USBFS_CH5               TRUE
 /** @} */
 
 #endif /* CH5_REGISTRY_H */
