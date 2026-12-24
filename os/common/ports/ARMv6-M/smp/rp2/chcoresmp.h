@@ -60,6 +60,20 @@
 /*===========================================================================*/
 
 /**
+ * @brief   Enables the use of the WFI instruction in the idle thread loop.
+ * @note    Overrides the default in chcore.h. The idle loop is normally
+ *          fetched from flash, without WFI an idle core keeps generating
+ *          fetches that can contend with the other core for the XIP bus
+ *          port.
+ * @note    With WFI @p CH_CFG_IDLE_LOOP_HOOK() only runs after the core has
+ *          been woken up. Set this to @p FALSE if the hook must run
+ *          continuously.
+ */
+#if !defined(CORTEX_ENABLE_WFI_IDLE)
+#define CORTEX_ENABLE_WFI_IDLE          TRUE
+#endif
+
+/**
  * @brief   Spinlock to be used by the port layer.
  */
 #if !defined(PORT_SPINLOCK_NUMBER)
