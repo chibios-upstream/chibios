@@ -62,7 +62,7 @@ static inline __attribute__((always_inline)) void unlock_clock(void) {
  *
  * @return              The result of the readback.
  */
-static inline __attribute__((always_inline)) bool set_misc_ctrl(void) {
+static __attribute__((noinline, section(".ramtext"))) bool set_misc_ctrl(void) {
   uint32_t misc = CH5_MISC_CTRL | CH5_MISC_CTRL_RUN;
 
   unlock_clock();

@@ -118,8 +118,9 @@ include $(CHIBIOS)/tools/mk/autobuild.mk
 LDSCRIPT= $(STARTUPLD)/CH57x.ld
 
 # C sources.
+MAIN_SRC ?= main.c
 CSRC = $(ALLCSRC) \
-       main.c
+       $(MAIN_SRC)
 
 # C++ sources.
 CPPSRC = $(ALLCPPSRC)

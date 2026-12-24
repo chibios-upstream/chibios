@@ -95,11 +95,16 @@ for name, (block, address) in addresses.items():
 print('''
 #define CH5_CLK_SYS_CFG     (*(volatile uint8_t *)0x40001008U)
 #define CH5_HFCK_PWR_CTRL   (*(volatile uint8_t *)0x4000100AU)
+#define CH5_SLP_CLK_OFF1    (*(volatile uint8_t *)0x4000100DU)
 #define CH5_PIN_ALTERNATE   (*(volatile uint16_t *)0x40001018U)
 #define CH5_PIN_ALTERNATE_H (*(volatile uint16_t *)0x4000101AU)
 #define CH5_CHIP_ID         (*(volatile const uint8_t *)0x40001041U)
 #define CH5_SAFE_ACCESS     (*(volatile uint8_t *)0x40001040U)
 #define CH5_MISC_CTRL       (*(volatile uint32_t *)0x40001048U)
+#define CH5_FLASH_STATUS    (*(volatile const uint32_t *)0x40001058U)
+#define CH5_ROM_CODE_OFS    (1U << 4)
+#define CH5_RD_PROTECT      (1U << 21)
+#define CH5_FLASH_HALTED    (1U << 23)
 #define CH5_FLASH_SCK       (*(volatile uint8_t *)0x40001805U)
 #define CH5_FLASH_CFG       (*(volatile uint8_t *)0x40001807U)
 #define CH5_CLK_HSE_PWR     (1U << 2)
@@ -108,6 +113,7 @@ print('''
 #define CH5_CLK_SYS_MASK    0xDFU
 #define CH5_FLASH_SCK_50M   (1U << 4)
 #define CH5_MISC_CTRL_RUN   ((5U << 3) | (5U << 6) | (3U << 25))
+#define CH5_CLK_OFF_AESCCM  (1U << 1)
 #define CH5_PIN_UART1       0x003FU
 #define CH5_UART_MCR_INT_OE (1U << 3)
 #define CH5_UART_IER_RX     (1U << 0)

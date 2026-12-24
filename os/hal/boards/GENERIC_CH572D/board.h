@@ -47,6 +47,7 @@
  */
 #define LINE_UART1_RX               PAL_LINE(GPIOA, 2U)
 #define LINE_UART1_TX               PAL_LINE(GPIOA, 3U)
+#define LINE_BUTTON                 PAL_LINE(GPIOA, 9U)
 
 /*===========================================================================*/
 /* External declarations.                                                    */
