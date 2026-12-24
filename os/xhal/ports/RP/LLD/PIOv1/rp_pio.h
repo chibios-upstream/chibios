@@ -1239,7 +1239,10 @@ __STATIC_INLINE void pioSmSetSidesetPinsX(const rp_pio_sm_t *smp,
  * @brief   Encodes a JMP.
  *
  * @param[in] cond      condition, one of the @p PIO_JMP_* macros
- * @param[in] addr      absolute target instruction address (0..31)
+ * @param[in] addr      target instruction address (0..31), relative to the
+ *                      start of the program in the instructions of a
+ *                      @p rp_pio_program_t, they are relocated on load,
+ *                      absolute for @p pioSmExecX()
  * @return              The instruction word.
  */
 __STATIC_INLINE uint16_t pioEncodeJmp(uint32_t cond, uint32_t addr) {
@@ -1255,8 +1258,8 @@ __STATIC_INLINE uint16_t pioEncodeJmp(uint32_t cond, uint32_t addr) {
  *          RP2350, relative to the GPIOBASE window), with @p PIO_WAIT_PIN
  *          it is relative to the IN pin base, with @p PIO_WAIT_IRQ it is
  *          a flag index (0..7, @p PIO_IRQ_INDEX_REL selects
- *          machine-relative addressing). @p PIO_WAIT_JMPPIN exists on the
- *          RP2350 only.
+ *          machine-relative addressing). With @p PIO_WAIT_JMPPIN, RP2350
+ *          only, it is an offset from the JMP pin (0..3).
  *
  * @param[in] polarity  wait for a 1 when true, for a 0 when false
  * @param[in] src       source, one of the @p PIO_WAIT_* macros
@@ -1267,6 +1270,11 @@ __STATIC_INLINE uint16_t pioEncodeWait(bool polarity, uint32_t src,
                                        uint32_t index) {
 
   chDbgCheck((src < 4U) && (index < 32U));
+#if defined(RP2350)
+  chDbgCheck((src != PIO_WAIT_JMPPIN) || (index < 4U));
+#else
+  chDbgCheck(src != 3U);                 /* Reserved on the RP2040.*/
+#endif
 
   return (uint16_t)(0x2000U | (polarity ? 0x80U : 0U) | (src << 5) | index);
 }
@@ -1282,7 +1290,8 @@ __STATIC_INLINE uint16_t pioEncodeWait(bool polarity, uint32_t src,
  */
 __STATIC_INLINE uint16_t pioEncodeIn(uint32_t src, uint32_t count) {
 
-  chDbgCheck((src < 8U) && (count >= 1U) && (count <= 32U));
+  chDbgCheck((src < 8U) && (src != 4U) && (src != PIO_SRC_STATUS) &&
+             (count >= 1U) && (count <= 32U));
 
   return (uint16_t)(0x4000U | (src << 5) | (count & 0x1FU));
 }
@@ -1344,7 +1353,7 @@ __STATIC_INLINE uint16_t pioEncodePull(bool ifempty, bool block) {
 __STATIC_INLINE uint16_t pioEncodeMov(uint32_t dest, uint32_t op,
                                       uint32_t src) {
 
-  chDbgCheck((dest < 8U) && (op < 3U) && (src < 8U));
+  chDbgCheck((dest < 8U) && (op < 3U) && (src < 8U) && (src != 4U));
 #if !defined(RP2350)
   /* Reserved on the RP2040.*/
   chDbgCheck(dest != PIO_DEST_NULL);
@@ -1382,7 +1391,8 @@ __STATIC_INLINE uint16_t pioEncodeIrq(bool clear, bool wait,
  */
 __STATIC_INLINE uint16_t pioEncodeSet(uint32_t dest, uint32_t value) {
 
-  chDbgCheck((dest < 8U) && (value < 32U));
+  chDbgCheck(((dest <= PIO_DEST_Y) || (dest == PIO_DEST_PINDIRS)) &&
+             (value < 32U));
 
   return (uint16_t)(0xE000U | (dest << 5) | value);
 }
@@ -1735,11 +1745,12 @@ __STATIC_INLINE void pioSmDisableInterruptX(const rp_pio_sm_t *smp,
  * @pre     The block is active: at least one state machine allocated or
  *          one program loaded. An idle block is held in reset and the
  *          INTE write is lost.
- * @note    The PIO interrupt vector of a core is enabled while that core
- *          has at least one state machine allocated, see
- *          @p pioSmAllocI(): an enabled source only reaches the CPU
- *          under that condition. Releasing the last one disables all the
- *          interrupts of the block for that core.
+ * @pre     The calling core has at least one state machine of the block
+ *          allocated, see @p pioSmAllocI(). Without one its interrupt
+ *          vector is normally disabled but, after a release performed by
+ *          the other core, it can still be enabled.
+ * @note    Releasing the last state machine of the block allocated by a
+ *          core disables all the interrupts of the block for that core.
  *
  * @param[in] block     pointer to the PIO block descriptor
  * @param[in] mask      interrupt mask (combination of PIO_IRQ_* bits)

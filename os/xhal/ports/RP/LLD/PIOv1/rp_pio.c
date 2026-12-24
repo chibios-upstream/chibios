@@ -159,20 +159,22 @@ static uint32_t pio_imem_mask(uint32_t length, uint32_t offset) {
 
 /**
  * @brief   Disables a PIO vector of the calling core.
- * @note    State machines can be released by the handler of the vector. On
- *          the RP2040 the priority is left unchanged, changing it while the
- *          exception is active is unpredictable, see the ARMv6-M
- *          Architecture Reference Manual section B1.5.4.
+ * @note    State machines can be released by the handler of the vector.
+ *          On the Arm cores @p nvicDisableVector() is not used because it
+ *          also changes the priority and, in secure builds, the target
+ *          state. Changing them while the exception is active is
+ *          unpredictable, see the ARMv6-M Architecture Reference Manual
+ *          section B1.5.4 and the ARMv8-M one section B3.11.
  *
  * @param[in] n         the interrupt number
  */
 static void pio_disable_vector(uint32_t n) {
 
-#if defined(RP2040)
+#if defined(__riscv)
+  nvicDisableVector(n);
+#else
   NVIC_DisableIRQ((IRQn_Type)n);
   NVIC_ClearPendingIRQ((IRQn_Type)n);
-#else
-  nvicDisableVector(n);
 #endif
 }
 
@@ -353,10 +355,13 @@ void pioInit(void) {
  *          datasheet section 3.8.6.1.4. On the RP2040 a change of the
  *          priority of an active exception is unpredictable, see the
  *          ARMv6-M Architecture Reference Manual section B1.5.4.
- *          On both, the first allocation from a core and those raising
- *          the vector priority are not allowed while the handler of the
- *          block is active on that core, that is from its callbacks or
- *          from an ISR that preempted it, debug builds assert against it.
+ *          On both, allocations that can raise the priority of a live
+ *          vector are expected from thread context. The first allocation
+ *          from a core is also not allowed while the handler of the vector
+ *          is active on that core, that is from its callbacks or from an
+ *          ISR that preempted it. Debug builds assert against both, except
+ *          for an ISR preempting the first or the last instructions of the
+ *          handler.
  * @note    The interrupt status passed to the handling function is sampled
  *          on ISR entry. If the state machine is allocated while the
  *          handler of the block is active then the status can predate the
@@ -423,29 +428,31 @@ const rp_pio_sm_t *pioSmAllocI(const rp_pio_block_t *block,
          ARMv6-M leaves a change on an enabled exception unpredictable. No
          interrupt is lost because the PIO IRQ lines are level sensitive, a
          cleared pending state is latched again. A change while the
-         handler is active is not safe on Hazard3 and on ARMv6-M, debug
-         builds assert against it, see the function notes.*/
+         handler is active is not safe on Hazard3 and on ARMv6-M, see the
+         function notes.*/
       if (SIO->CPUID == 0U) {
         /* State machine taken by core 0.*/
         if ((pio.blocks[b].c0_allocated_mask == 0U) ||
             (irq_priority < pio.blocks[b].c0_priority)) {
 #if defined(__riscv) || defined(RP2040)
-          chDbgAssert(!pio.blocks[b].serving[0U],
-                      "vector priority changed while active");
+          chDbgAssert(!pio.blocks[b].serving[0U] &&
+                      ((pio.blocks[b].c0_allocated_mask == 0U) ||
+                       !port_is_isr_context()),
+                      "vector priority changed from ISR");
 #endif
           pio.blocks[b].c0_priority = irq_priority;
           switch (b) {
           case 0U:
-            nvicDisableVector(RP_PIO0_IRQ_0_NUMBER);
+            pio_disable_vector(RP_PIO0_IRQ_0_NUMBER);
             nvicEnableVector(RP_PIO0_IRQ_0_NUMBER, irq_priority);
             break;
           case 1U:
-            nvicDisableVector(RP_PIO1_IRQ_0_NUMBER);
+            pio_disable_vector(RP_PIO1_IRQ_0_NUMBER);
             nvicEnableVector(RP_PIO1_IRQ_0_NUMBER, irq_priority);
             break;
 #if RP_HAS_PIO2 == TRUE
           case 2U:
-            nvicDisableVector(RP_PIO2_IRQ_0_NUMBER);
+            pio_disable_vector(RP_PIO2_IRQ_0_NUMBER);
             nvicEnableVector(RP_PIO2_IRQ_0_NUMBER, irq_priority);
             break;
 #endif
@@ -460,22 +467,24 @@ const rp_pio_sm_t *pioSmAllocI(const rp_pio_block_t *block,
         if ((pio.blocks[b].c1_allocated_mask == 0U) ||
             (irq_priority < pio.blocks[b].c1_priority)) {
 #if defined(__riscv) || defined(RP2040)
-          chDbgAssert(!pio.blocks[b].serving[1U],
-                      "vector priority changed while active");
+          chDbgAssert(!pio.blocks[b].serving[1U] &&
+                      ((pio.blocks[b].c1_allocated_mask == 0U) ||
+                       !port_is_isr_context()),
+                      "vector priority changed from ISR");
 #endif
           pio.blocks[b].c1_priority = irq_priority;
           switch (b) {
           case 0U:
-            nvicDisableVector(RP_PIO0_IRQ_1_NUMBER);
+            pio_disable_vector(RP_PIO0_IRQ_1_NUMBER);
             nvicEnableVector(RP_PIO0_IRQ_1_NUMBER, irq_priority);
             break;
           case 1U:
-            nvicDisableVector(RP_PIO1_IRQ_1_NUMBER);
+            pio_disable_vector(RP_PIO1_IRQ_1_NUMBER);
             nvicEnableVector(RP_PIO1_IRQ_1_NUMBER, irq_priority);
             break;
 #if RP_HAS_PIO2 == TRUE
           case 2U:
-            nvicDisableVector(RP_PIO2_IRQ_1_NUMBER);
+            pio_disable_vector(RP_PIO2_IRQ_1_NUMBER);
             nvicEnableVector(RP_PIO2_IRQ_1_NUMBER, irq_priority);
             break;
 #endif
@@ -517,6 +526,8 @@ const rp_pio_sm_t *pioSmAllocI(const rp_pio_block_t *block,
  *          freed, it is re-initialized by the first allocation after the
  *          last state machine of the block taken by the core has been
  *          released.
+ * @note    The interrupt status passed to the handling function can predate
+ *          the allocation, see @p pioSmAllocI().
  *
  * @param[in] block     pointer to the PIO block descriptor
  * @param[in] smid      numeric identifier of a specific state machine or:
@@ -561,8 +572,8 @@ const rp_pio_sm_t *pioSmAlloc(const rp_pio_block_t *block,
  *          unchanged: the eight flags belong to the block and any state
  *          machine can raise any of them. A flag interrupt used only by
  *          the released state machine must be disabled by the caller
- *          before the release, a flag left enabled without a handling
- *          function to clear it fires continuously.
+ *          before the release, a flag raised with its interrupt enabled
+ *          and no handling function to clear it fires continuously.
  * @note    Releasing the last state machine of the block taken by a core
  *          disables all the interrupts of the block enabled for that core,
  *          those enabled using @p pioEnableInterruptX() included.
@@ -601,7 +612,8 @@ void pioSmFreeI(const rp_pio_sm_t *smp) {
               "not allocated");
 
   /* On a cross-core free the owning core's handler must already be
-     quiesced by the caller, see the API note.*/
+     quiesced by the caller, see the API note. Only the FIFO interrupt
+     enables can be checked.*/
   chDbgAssert(
     (((pio.blocks[b].c0_allocated_mask & smp->smmask) != 0U) ?
      (SIO->CPUID == 0U) : (SIO->CPUID == 1U)) ||
@@ -686,6 +698,10 @@ void pioSmFreeI(const rp_pio_sm_t *smp) {
 
 /**
  * @brief   Releases a PIO state machine.
+ * @note    The interrupts of the IRQ flags are not disabled unless this is
+ *          the last state machine of the block allocated by its core, see
+ *          @p pioSmFreeI() for the details and for the requirements of a
+ *          release from the other core.
  *
  * @param[in] smp       pointer to a rp_pio_sm_t structure
  *
@@ -721,16 +737,10 @@ int32_t pioProgramLoadI(const rp_pio_block_t *block,
   b = block->pioidx;
   length = program->length;
 
-  if (length > RP_PIO_NUM_INSTR_MEM) {
-    return -1;
-  }
-
   if (program->origin >= 0) {
-    /* Check that the requested slots exist and are free.*/
+    /* Check that the requested slots are free.*/
     offset = (uint32_t)program->origin;
-    if ((offset + length) > RP_PIO_NUM_INSTR_MEM) {
-      return -1;
-    }
+    chDbgCheck((offset + length) <= RP_PIO_NUM_INSTR_MEM);
 
     mask = pio_imem_mask(length, offset);
     if ((pio.blocks[b].imem_allocated & mask) != 0U) {
