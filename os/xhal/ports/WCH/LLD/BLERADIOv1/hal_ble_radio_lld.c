@@ -48,6 +48,27 @@
     DEALINGS IN THE SOFTWARE.
 */
 
+/*
+    These parts follow WCH's Bluetooth LE libraries instead, where iSLER does
+    something else or nothing:
+
+    - radio_set_tuning(): RFEND_TXCtune.
+    - Receiver part of radio_calibrate(): RFEND_RXFilter and RFEND_RXAdc.
+    - CH585: the points of the transmitter calibration, the timing of the
+      engine and the first transceiver settings of ble_radio_lld_start():
+      RFEND_TXCtune, LLE_DevInit and RFEND_DevInit.
+    - Bias settings of radio_set_power(): LL_SetTxPowerLevel.
+    - Meaning of the status bits of the engine and of the baseband.
+
+    The routines were disassembled and the code was written from what they do.
+    No code of the libraries is included. The libraries, from the EVT packages
+    of WCH:
+
+    - CH572: libCH572BLE_PERI.a, EVT V1.5.
+    - CH585: libCH58xBLE_PERI.a, EVT V1.9 of the CH585.
+    - CH592: LIBCH59xBLE.a, EVT V1.9.
+*/
+
 /**
  * @file    BLERADIOv1/hal_ble_radio_lld.c
  * @brief   CH5xx Bluetooth LE radio low level driver.
@@ -373,22 +394,40 @@ static const uint8_t engine_timing[8] = ENGINE_TIMING;
  * @details The counter has 32 bits on some devices. The time is a reference
  *          plus the ticks since then, so the reference must move at least once
  *          before the counter has gone around.
+ * @note    A fast interrupt can read the time during the update. The copy
+ *          not in use is written and selected last, that reader still gets
+ *          the complete old one.
  *
  * @param[in] radiop    pointer to the @p hal_ble_radio_driver_c object
  * @return              The time in microseconds. It begins at the counter value
- *                      in @p clock_count.
+ *                      returned by @p radio_clock_count().
  */
 CC_FORCE_INLINE
 static inline ble_radio_time_t radio_update_time(
                                                hal_ble_radio_driver_c *radiop) {
-  halcnt_t count      = radiop->clock_count;
+  uint32_t updates    = radiop->clock_updates;
+  halcnt_t count      = radiop->clock[updates & 1U].count;
   uint32_t us         = (HAL_LLD_GET_CNT_VALUE() - count) / TICKS_PER_US;
-  ble_radio_time_t now = radiop->clock_time + us;
+  ble_radio_time_t now = radiop->clock[updates & 1U].time + us;
 
-  radiop->clock_count = count + TICKS(us);
-  radiop->clock_time  = now;
+  updates++;
+  radiop->clock[updates & 1U].count = count + TICKS(us);
+  radiop->clock[updates & 1U].time  = now;
+  radiop->clock_updates             = updates;
 
   return now;
+}
+
+/**
+ * @brief   Returns the counter value of the time reference, lock held.
+ *
+ * @param[in] radiop    pointer to the @p hal_ble_radio_driver_c object
+ * @return              The counter value.
+ */
+CC_FORCE_INLINE
+static inline halcnt_t radio_clock_count(hal_ble_radio_driver_c *radiop) {
+
+  return radiop->clock[radiop->clock_updates & 1U].count;
 }
 
 /**
@@ -701,7 +740,7 @@ static RADIO_RAM bool radio_serve_alarm(hal_ble_radio_driver_c *radiop,
       if (left < (int32_t)TX_SETTLE_US) {
         return true;
       }
-      radiop->command = radiop->clock_count + TICKS((uint32_t)left);
+      radiop->command = radio_clock_count(radiop) + TICKS((uint32_t)left);
       radiop->step    = BLE_RADIO_LLD_SETTLE;
       radio_set_mode(LL20_TX);
       LL(LL_ALARM) = TIMER_US((uint32_t)left - TX_GUARD_US);
@@ -771,7 +810,7 @@ static RADIO_RAM bool radio_serve_packet(hal_ble_radio_driver_c *radiop,
   size         = (size_t)frame[1] + BLE_RADIO_FRAME_HEADER_SIZE;
   now          = radio_update_time(radiop);
   packet.start = now - radio_air_time(radiop, size) -
-                 ((radiop->clock_count + TICKS(1U) - 1U - entry) /
+                 ((radio_clock_count(radiop) + TICKS(1U) - 1U - entry) /
                   TICKS_PER_US);
 #if CH5_RADIO_TYPE == 572U
   packet.rssi  = (int8_t)frame[size + 2U];
@@ -1121,10 +1160,11 @@ void ble_radio_lld_init(void) {
 
 #if CH5_BLE_RADIO_USE_RADIO1
   bleradioObjectInit(&BLERADIOD1);
-  BLERADIOD1.step        = BLE_RADIO_LLD_IDLE;
-  BLERADIOD1.exchange    = NULL;
-  BLERADIOD1.clock_count = 0U;
-  BLERADIOD1.clock_time  = 0U;
+  BLERADIOD1.step           = BLE_RADIO_LLD_IDLE;
+  BLERADIOD1.exchange       = NULL;
+  BLERADIOD1.clock[0].count = 0U;
+  BLERADIOD1.clock[0].time  = 0U;
+  BLERADIOD1.clock_updates  = 0U;
 #endif
 }
 
@@ -1392,15 +1432,16 @@ RADIO_RAM void ble_radio_lld_stop_operation(hal_ble_radio_driver_c *radiop) {
  */
 RADIO_RAM ble_radio_time_t ble_radio_lld_get_time(
                                        hal_ble_radio_driver_c *radiop) {
-  halcnt_t count, ticks;
+  uint32_t updates;
+  halcnt_t ticks;
   ble_radio_time_t now;
 
   /* An interrupt can move the reference between the two reads.*/
   do {
-    count = radiop->clock_count;
-    now   = radiop->clock_time;
-    ticks = HAL_LLD_GET_CNT_VALUE() - count;
-  } while (count != radiop->clock_count);
+    updates = radiop->clock_updates;
+    now     = radiop->clock[updates & 1U].time;
+    ticks   = HAL_LLD_GET_CNT_VALUE() - radiop->clock[updates & 1U].count;
+  } while (updates != radiop->clock_updates);
 
   return now + (ticks / TICKS_PER_US);
 }

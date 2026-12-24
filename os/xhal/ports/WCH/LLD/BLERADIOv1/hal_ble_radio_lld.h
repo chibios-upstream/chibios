@@ -29,8 +29,9 @@
  *          with @p BLE_RADIO_STATUS_LATE, its reply is then not sent, and a
  *          window closes later by the same time. The start of a packet is
  *          taken in that interrupt too: it is reported too late by the excess
- *          and nothing tells, the operation can end as done. Kernel checks can cause it:
- *          with them the tick of NIL takes 93us on a CH592 at 60MHz.
+ *          and nothing tells, the operation can end as done. Kernel checks
+ *          can cause it: with them the tick of NIL takes 93us on a CH592 at
+ *          60MHz.
  * @note    The engine goes on by itself. If its interrupt is held off for
  *          longer than about 150us then another packet can take the place of
  *          the one received, even with a good CRC.
@@ -170,6 +171,14 @@ typedef enum {
   uint8_t                   reserved
 
 /**
+ * @brief   Reference of the time, a counter value and its time.
+ */
+typedef struct {
+  volatile halcnt_t         count;
+  volatile ble_radio_time_t time;
+} ble_radio_lld_clock_t;
+
+/**
  * @brief   Low level fields of the radio driver structure.
  */
 #define ble_radio_lld_driver_fields                                         \
@@ -193,9 +202,10 @@ typedef enum {
   uint32_t                  window;                                         \
   /* Counter value at which the first frame must be started.*/              \
   halcnt_t                  command;                                        \
-  /* Reference of the time, a counter value and its time.*/                 \
-  volatile halcnt_t         clock_count;                                    \
-  volatile ble_radio_time_t clock_time;                                     \
+  /* Two copies of the reference of the time. The updates are counted, the   \
+     lowest bit of their number selects the valid copy.*/                   \
+  ble_radio_lld_clock_t     clock[2];                                       \
+  volatile uint32_t         clock_updates;                                  \
   /* Receive buffer.*/                                                      \
   uint32_t                  buffer[BLE_RADIO_LLD_BUFFER_WORDS]
 
