@@ -26,6 +26,8 @@
 #define PORTAB_H
 
 /* The Pico board has no user button, no PORTAB_LINE_BUTTON is provided.*/
+/* On the wireless boards GP25 is the chip select of the wireless module, not
+   the LED.*/
 #define PORTAB_LINE_LED1                    25U
 #define PORTAB_LED_OFF                      PAL_LOW
 #define PORTAB_LED_ON                       PAL_HIGH
