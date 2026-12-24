@@ -37,8 +37,10 @@
 #define UART_RX_RAM             __attribute__((section(".ramtext")))
 #if (CH5_SIO_COMPACT_FROM != 0U) && (CH5_HCLK >= CH5_SIO_COMPACT_FROM)
 #define UART_RAM
+#define UART_DISPATCH           static CC_NO_INLINE
 #else
 #define UART_RAM                UART_RX_RAM
+#define UART_DISPATCH           static inline CC_FORCE_INLINE
 #endif
 
 /* Receive error events, also reported to the RX waiters.*/
@@ -945,6 +947,45 @@ msg_t sio_lld_control(SIODriver *siop, unsigned int operation, void *arg) {
 }
 
 /**
+ * @brief   Delivers the wakeups and the callback of an interrupt.
+ * @details Called with the ISR lock released. From
+ *          @p CH5_SIO_COMPACT_FROM it runs from flash, only the FIFO
+ *          service is left in the scarce SRAM.
+ *
+ * @param[in] siop      pointer to the @p SIODriver object
+ * @param[in] events    enabled events not delivered yet
+ * @param[in] wakeups   events for the waiting threads
+ * @param[in] rx_errors receive errors are pending
+ *
+ * @isr
+ */
+UART_DISPATCH
+void dispatch_events(SIODriver *siop, sioevents_t events,
+                     sioevents_t wakeups, bool rx_errors) {
+
+  if (rx_errors) {
+    __sio_wakeup_errors(siop);
+  }
+  else {
+    if ((events & SIO_EV_RX_NOTEMPTY) != 0U) {
+      __sio_wakeup_rx(siop);
+    }
+    if ((wakeups & SIO_EV_RX_IDLE) != 0U) {
+      __sio_wakeup_rxidle(siop);
+    }
+  }
+  if ((events & SIO_EV_TX_NOTFULL) != 0U) {
+    __sio_wakeup_tx(siop);
+  }
+  if ((wakeups & SIO_EV_TX_END) != 0U) {
+    __sio_wakeup_txend(siop);
+  }
+  if (events != 0U) {
+    __sio_callback(siop);
+  }
+}
+
+/**
  * @brief   Serves an UART interrupt.
  *
  * @param[in] siop      pointer to the @p SIODriver object
@@ -1010,26 +1051,7 @@ void sio_lld_serve_interrupt(SIODriver *siop) {
   set_irqs(siop);
   chSysUnlockFromISR();
 
-  if (rx_errors) {
-    __sio_wakeup_errors(siop);
-  }
-  else {
-    if ((events & SIO_EV_RX_NOTEMPTY) != 0U) {
-      __sio_wakeup_rx(siop);
-    }
-    if ((wakeups & SIO_EV_RX_IDLE) != 0U) {
-      __sio_wakeup_rxidle(siop);
-    }
-  }
-  if ((events & SIO_EV_TX_NOTFULL) != 0U) {
-    __sio_wakeup_tx(siop);
-  }
-  if ((wakeups & SIO_EV_TX_END) != 0U) {
-    __sio_wakeup_txend(siop);
-  }
-  if (events != 0U) {
-    __sio_callback(siop);
-  }
+  dispatch_events(siop, events, wakeups, rx_errors);
 }
 
 #endif /* HAL_USE_SIO == TRUE */

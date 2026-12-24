@@ -638,7 +638,7 @@
  *
  * | Resource | CH57xx implementation | CH59xx implementation |
  * |----------|-----------------------|-----------------------|
- * | Board under os/hal/boards | GENERIC_CH572D | WEACT_CH592F |
+ * | Board under os/hal/boards | GENERIC_CH572D, GENERIC_CH570D | WEACT_CH592F |
  * | Port under os/xhal/ports/WCH | CH572 | CH592 |
  * | Expected chip ID | 0x72 on CH572D, 0x70 on CH570D | 0x92 |
  * | HCLK options in MHz | 6.4, 16, 60, 100 | 6.4, 16, 48, 60 |
@@ -646,7 +646,7 @@
  * | SysTick hardware counter | 32 bits | 64 bits, low word used by HAL |
  * | GPIO vectors | A 17 | A 17, B 18 |
  * | Console and interrupt | SIOD1, vector 27 | SIOD0, vector 26 |
- * | Secure UART RX / TX queue | 128 / 256 bytes | 512 / 512 bytes |
+ * | Secure UART RX / TX queue | 128 / 256 bytes, keyboard 36 / 256 | 512 / 512 bytes |
  * | SRAM | 12 KiB | 26 KiB |
  * | Owner process stack | 2624 bytes software AES, 2816 hardware | 6144 bytes |
  * | Agreement worker stack setting | 1152 bytes software AES, 2304 hardware | 3584 bytes |

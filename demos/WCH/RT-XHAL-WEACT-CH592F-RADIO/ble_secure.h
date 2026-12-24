@@ -6,7 +6,11 @@
 #include "ble_peripheral_xhal.h"
 #include "security/platform.h"
 
-#if defined(DEMO_CH572)
+#if defined(DEMO_CH572) && defined(BLE_KEYBOARD)
+/* The keyboard has no UART data path. The longest wired input is the
+   33 byte seed record.*/
+#define SC_QUEUE_SIZE 36U
+#elif defined(DEMO_CH572)
 #define SC_QUEUE_SIZE 128U
 #else
 #define SC_QUEUE_SIZE 512U
