@@ -27,8 +27,8 @@
  *          flag last. A SETUP packet is not answered NAK: it is received
  *          in the endpoint zero buffer while the flag is set and is
  *          reported once the flag has been cleared. On CH32X035 at 24
- *          and 48 MHz
- *          @p INT_ST.SETUP_ACT was seen set before the SIE was free again.
+ *          and 48 MHz @p INT_ST.SETUP_ACT was seen set before the SIE was
+ *          free again.
  *
  * @addtogroup USB
  * @{
@@ -241,8 +241,14 @@ static uint8_t *usb_buffer_alloc(hal_usb_driver_c *usbp, size_t size) {
   return p;
 }
 
-/* CH5 maps a 16-bit DMA offset into the SRAM window at 0x20000000.
-   Only the two aligned staging arrays are passed to the controller.*/
+/**
+ * @brief   Sets the buffer address of an endpoint.
+ * @details CH5 maps a 16-bit DMA offset into the SRAM window at 0x20000000.
+ *          Only the two aligned staging arrays are passed to the controller.
+ *
+ * @param[out] slot     pointer to the DMA address register
+ * @param[in] buffer    pointer to the buffer
+ */
 static inline void usb_set_dma(wch_usbfs_dma_t *slot, const void *buffer) {
 
 #if WCH_USBFS_CH5 == TRUE
@@ -253,6 +259,15 @@ static inline void usb_set_dma(wch_usbfs_dma_t *slot, const void *buffer) {
 }
 
 #if WCH_USBFS_CH5 == TRUE
+/**
+ * @brief   Checks if a buffer can be used by the controller DMA.
+ *
+ * @param[in] buffer    pointer to the buffer
+ * @param[in] size      buffer size in bytes
+ * @return              The check result.
+ * @retval false        if the buffer is misaligned or not entirely in SRAM.
+ * @retval true         if the buffer can be used.
+ */
 static bool usb_dma_valid(const void *buffer, size_t size) {
   uintptr_t start = (uintptr_t)buffer;
 
@@ -337,6 +352,12 @@ static bool usb_is_pending(hal_usb_driver_c *usbp, uint32_t st) {
                                USBFS_INT_ST_ENDP_MASK)) == st));
 }
 
+/**
+ * @brief   Checks if a transaction status is the one of a SETUP packet.
+ *
+ * @param[in] st        value of @p INT_ST
+ * @return              The check result.
+ */
 static inline bool usb_is_setup(uint8_t st) {
 
 #if WCH_USBFS_CH5 == TRUE
@@ -371,6 +392,9 @@ static inline bool usb_setup_is_pending(hal_usb_driver_c *usbp) {
  * @details CH592 section 17.2.1. If SETUP arrived on top of another
  *          token, the first acknowledgement exposes that SETUP with
  *          the idle token. Only discard this particular successor.
+ *
+ * @param[in] u         pointer to the registers block
+ * @param[in] flags     other interrupt flags to clear
  */
 static void usb_discard_transfer(wch_usbfs_t *u, uint8_t flags) {
   bool pair = false;
@@ -390,6 +414,9 @@ static void usb_discard_transfer(wch_usbfs_t *u, uint8_t flags) {
 
 /**
  * @brief   Cancels local resume including any delayed status check.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ *
  * @iclass
  */
 static void usb_cancel_wake_i(hal_usb_driver_c *usbp) {
@@ -403,6 +430,9 @@ static void usb_cancel_wake_i(hal_usb_driver_c *usbp) {
 
 /**
  * @brief   Checks the permission and the live bus immediately before K.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ * @return              The check result.
  */
 static bool usb_can_wake(hal_usb_driver_c *usbp) {
   wch_usbfs_t *u = usbp->usbfs;
@@ -410,8 +440,9 @@ static bool usb_can_wake(hal_usb_driver_c *usbp) {
   return (bool)((usbp->state == USB_SUSPENDED) && usbp->suspended &&
                 ((usbp->status & 2U) != 0U) &&
                 ((u->BASE_CTRL & USBFS_BASE_CTRL_DEV_PU_EN) != 0U) &&
-                ((u->MIS_ST & (USBFS_MIS_ST_SUSPEND |
-                               USBFS_MIS_ST_BUS_RST)) == USBFS_MIS_ST_SUSPEND) &&
+                ((u->MIS_ST &
+                  (USBFS_MIS_ST_SUSPEND | USBFS_MIS_ST_BUS_RST)) ==
+                 USBFS_MIS_ST_SUSPEND) &&
                 ((u->INT_FG & (USBFS_INT_BUS_RST | USBFS_INT_SUSPEND |
                                USBFS_INT_TRANSFER)) == 0U));
 }
@@ -419,6 +450,9 @@ static bool usb_can_wake(hal_usb_driver_c *usbp) {
 /**
  * @brief   Drives and releases K at timer expiry, independently of the
  *          requesting thread. Only the USB IRQ notifies the binder.
+ *
+ * @param[in] vtp       pointer to the virtual timer
+ * @param[in] p         pointer to the @p hal_usb_driver_c object
  */
 static void usb_wake_tick(virtual_timer_t *vtp, void *p) {
   hal_usb_driver_c *usbp = (hal_usb_driver_c *)p;

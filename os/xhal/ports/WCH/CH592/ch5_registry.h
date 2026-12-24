@@ -52,9 +52,11 @@
 
 /* USB attributes. The full speed controller, device mode, on PB10 (D-)
    and PB11 (D+), datasheet chapter 17. WCH_USBFS_CH5 selects the CH5 variant
-   of the USBFSv2 driver.*/
+   of the USBFSv2 driver. Its DMA addresses are offsets into the SRAM, whose
+   size limits them.*/
 #define CH5_HAS_USBFS               TRUE
 #define WCH_USBFS_CH5               TRUE
+#define WCH_USBFS_SRAM_SIZE         (26U * 1024U)
 /** @} */
 
 #endif /* CH5_REGISTRY_H */

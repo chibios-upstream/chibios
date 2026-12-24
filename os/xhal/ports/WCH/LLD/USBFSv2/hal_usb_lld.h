@@ -78,7 +78,9 @@
 #if (CH5_HCLK != 48000000U) && (CH5_HCLK != 60000000U)
 #error "CH592 USBFS requires a 48MHz or 60MHz PLL profile"
 #endif
-#define WCH_USBFS_SRAM_SIZE                 (26U * 1024U)
+#if !defined(WCH_USBFS_SRAM_SIZE)
+#error "WCH_USBFS_SRAM_SIZE not defined in registry"
+#endif
 #if !defined(CH5_IRQ_USBFS_PRIORITY)
 #error "CH5_IRQ_USBFS_PRIORITY not defined"
 #endif

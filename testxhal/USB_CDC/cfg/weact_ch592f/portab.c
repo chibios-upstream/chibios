@@ -28,6 +28,6 @@
 
 void portab_setup(void) {
 
-  /* PB10 and PB11 belong to the USB PHY while the driver is active.*/
+  /* The pad of the blinker is not connected to an LED, it stays an input.*/
   palSetLineMode(PORTAB_BLINK_LED1, PAL_MODE_INPUT);
 }
