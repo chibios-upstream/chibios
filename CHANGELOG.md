@@ -937,6 +937,14 @@ applied to a maintenance branch are marked *(backported to 21.11.6)*.
 
 ### Fixed
 
+- [HAL] USB: the standard requests were decoded without their direction
+  bit, while the data stage of a control transfer follows it. A request
+  sent with the wrong direction was served anyway with its data stage
+  reversed: GET_STATUS, GET_CONFIGURATION or GET_DESCRIPTOR sent as OUT
+  received the host data into the buffer of the reply. Such requests are
+  now stalled, and the endpoint zero thread API leaves them unhandled
+  ([#918](https://github.com/chibios-upstream/chibios/pull/918))
+  *(backported to 21.11.6)*.
 - [STM32] TIMv1 on the C5, H5, U3 and U5: the timer register structure used
   the older layout, while these timers have `CCR5`, `CCR6` and `CCMR3` at
   0x48 to 0x50 and `DCR` and `DMAR` at 0x3DC and 0x3E0, as on the G4. PWM

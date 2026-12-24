@@ -2593,8 +2593,9 @@ bool usbEp0IsCurrentI(void *ip) {
  * @brief       Handles the current standard endpoint-zero request.
  * @details     Interface descriptors, SYNCH_FRAME and the other standard
  *              requests not handled here are left to the binder, which routes
- *              them to the owning service. The owner of an endpoint can keep
- *              its halt on CLEAR_FEATURE(ENDPOINT_HALT).
+ *              them to the owning service. A standard request with the wrong
+ *              direction is not handled either. The owner of an endpoint can
+ *              keep its halt on CLEAR_FEATURE(ENDPOINT_HALT).
  *
  * @param[in,out] ip            Pointer to a @p hal_usb_driver_c instance.
  * @param[out]    handledp      Standard-request handled flag.
@@ -2631,7 +2632,10 @@ msg_t usbEp0HandleStandardRequest(void *ip, bool *handledp) {
   *handledp = true;
   recipient = req[0] & USB_RTYPE_RECIPIENT_MASK;
   request = req[1];
-  type = recipient | (uint16_t)(request << 8U);
+  /* The direction is part of the key, a standard request with the wrong
+     direction matches no case and is not handled here.*/
+  type = (uint16_t)(req[0] & USB_RTYPE_DIR_MASK) | recipient |
+         (uint16_t)(request << 8U);
   ep = req[4] & 0x0FU;
   in = (req[4] & 0x80U) != 0U;
 
@@ -2652,11 +2656,13 @@ msg_t usbEp0HandleStandardRequest(void *ip, bool *handledp) {
   }
 
   switch (type) {
-  case (uint32_t)USB_RTYPE_RECIPIENT_DEVICE |
+  case (uint32_t)USB_RTYPE_DIR_DEV2HOST |
+       (uint32_t)USB_RTYPE_RECIPIENT_DEVICE |
        ((uint32_t)USB_REQ_GET_STATUS << 8):
     msg = usbEp0Reply(self, (const uint8_t *)&self->status, 2U);
     break;
-  case (uint32_t)USB_RTYPE_RECIPIENT_DEVICE |
+  case (uint32_t)USB_RTYPE_DIR_HOST2DEV |
+       (uint32_t)USB_RTYPE_RECIPIENT_DEVICE |
        ((uint32_t)USB_REQ_CLEAR_FEATURE << 8):
     if (req[2] == USB_FEATURE_DEVICE_REMOTE_WAKEUP) {
       chSysLock();
@@ -2672,7 +2678,8 @@ msg_t usbEp0HandleStandardRequest(void *ip, bool *handledp) {
       usbEp0Stall(self);
     }
     break;
-  case (uint32_t)USB_RTYPE_RECIPIENT_DEVICE |
+  case (uint32_t)USB_RTYPE_DIR_HOST2DEV |
+       (uint32_t)USB_RTYPE_RECIPIENT_DEVICE |
        ((uint32_t)USB_REQ_SET_FEATURE << 8):
     if (req[2] == USB_FEATURE_DEVICE_REMOTE_WAKEUP) {
       chSysLock();
@@ -2709,7 +2716,8 @@ msg_t usbEp0HandleStandardRequest(void *ip, bool *handledp) {
       usbEp0Stall(self);
     }
     break;
-  case (uint32_t)USB_RTYPE_RECIPIENT_DEVICE |
+  case (uint32_t)USB_RTYPE_DIR_HOST2DEV |
+       (uint32_t)USB_RTYPE_RECIPIENT_DEVICE |
        ((uint32_t)USB_REQ_SET_ADDRESS << 8):
     chSysLock();
     if (!ep0_accept_no_data_i(self)) {
@@ -2735,7 +2743,8 @@ msg_t usbEp0HandleStandardRequest(void *ip, bool *handledp) {
     chSysUnlock();
     msg = usbEp0Acknowledge(self);
     break;
-  case (uint32_t)USB_RTYPE_RECIPIENT_DEVICE |
+  case (uint32_t)USB_RTYPE_DIR_DEV2HOST |
+       (uint32_t)USB_RTYPE_RECIPIENT_DEVICE |
        ((uint32_t)USB_REQ_GET_DESCRIPTOR << 8):
     if (self->binder == NULL) {
       usbEp0Stall(self);
@@ -2751,11 +2760,13 @@ msg_t usbEp0HandleStandardRequest(void *ip, bool *handledp) {
       usbEp0Stall(self);
     }
     break;
-  case (uint32_t)USB_RTYPE_RECIPIENT_DEVICE |
+  case (uint32_t)USB_RTYPE_DIR_DEV2HOST |
+       (uint32_t)USB_RTYPE_RECIPIENT_DEVICE |
        ((uint32_t)USB_REQ_GET_CONFIGURATION << 8):
     msg = usbEp0Reply(self, &self->configuration, 1U);
     break;
-  case (uint32_t)USB_RTYPE_RECIPIENT_DEVICE |
+  case (uint32_t)USB_RTYPE_DIR_HOST2DEV |
+       (uint32_t)USB_RTYPE_RECIPIENT_DEVICE |
        ((uint32_t)USB_REQ_SET_CONFIGURATION << 8):
     chSysLock();
     if (self->state == USB_ERROR) {
@@ -2796,11 +2807,13 @@ msg_t usbEp0HandleStandardRequest(void *ip, bool *handledp) {
     chSysUnlock();
     msg = usbEp0Acknowledge(self);
     break;
-  case (uint32_t)USB_RTYPE_RECIPIENT_INTERFACE |
+  case (uint32_t)USB_RTYPE_DIR_DEV2HOST |
+       (uint32_t)USB_RTYPE_RECIPIENT_INTERFACE |
        ((uint32_t)USB_REQ_GET_STATUS << 8):
     msg = usbEp0Reply(self, zero_status, 2U);
     break;
-  case (uint32_t)USB_RTYPE_RECIPIENT_ENDPOINT |
+  case (uint32_t)USB_RTYPE_DIR_DEV2HOST |
+       (uint32_t)USB_RTYPE_RECIPIENT_ENDPOINT |
        ((uint32_t)USB_REQ_GET_STATUS << 8):
     if (in) {
       switch (usb_lld_get_status_in(self, ep)) {
@@ -2831,7 +2844,8 @@ msg_t usbEp0HandleStandardRequest(void *ip, bool *handledp) {
       }
     }
     break;
-  case (uint32_t)USB_RTYPE_RECIPIENT_ENDPOINT |
+  case (uint32_t)USB_RTYPE_DIR_HOST2DEV |
+       (uint32_t)USB_RTYPE_RECIPIENT_ENDPOINT |
        ((uint32_t)USB_REQ_CLEAR_FEATURE << 8):
     if (req[2] == USB_FEATURE_ENDPOINT_HALT) {
       chSysLock();
@@ -2863,7 +2877,8 @@ msg_t usbEp0HandleStandardRequest(void *ip, bool *handledp) {
       usbEp0Stall(self);
     }
     break;
-  case (uint32_t)USB_RTYPE_RECIPIENT_ENDPOINT |
+  case (uint32_t)USB_RTYPE_DIR_HOST2DEV |
+       (uint32_t)USB_RTYPE_RECIPIENT_ENDPOINT |
        ((uint32_t)USB_REQ_SET_FEATURE << 8):
     if (req[2] == USB_FEATURE_ENDPOINT_HALT) {
       chSysLock();

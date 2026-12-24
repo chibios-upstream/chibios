@@ -132,15 +132,22 @@ static bool default_handler(USBDriver *usbp) {
     }
   }
 
-  /* Decoding the request.*/
-  switch ((((uint32_t)usbp->setup[0] & (USB_RTYPE_RECIPIENT_MASK |
+  /* Decoding the request. The direction is part of the key, a standard
+     request with the wrong direction matches no case and is stalled,
+     because the data stage follows the direction bit.*/
+  switch ((((uint32_t)usbp->setup[0] & (USB_RTYPE_DIR_MASK |
+                                        USB_RTYPE_RECIPIENT_MASK |
                                         USB_RTYPE_TYPE_MASK)) |
            ((uint32_t)usbp->setup[1] << 8U))) {
-  case (uint32_t)USB_RTYPE_RECIPIENT_DEVICE | ((uint32_t)USB_REQ_GET_STATUS << 8):
+  case (uint32_t)USB_RTYPE_DIR_DEV2HOST |
+       (uint32_t)USB_RTYPE_RECIPIENT_DEVICE |
+       ((uint32_t)USB_REQ_GET_STATUS << 8):
     /* Just returns the current status word.*/
     usbSetupTransfer(usbp, (uint8_t *)&usbp->status, 2, NULL);
     return true;
-  case (uint32_t)USB_RTYPE_RECIPIENT_DEVICE | ((uint32_t)USB_REQ_CLEAR_FEATURE << 8):
+  case (uint32_t)USB_RTYPE_DIR_HOST2DEV |
+       (uint32_t)USB_RTYPE_RECIPIENT_DEVICE |
+       ((uint32_t)USB_REQ_CLEAR_FEATURE << 8):
     /* Only the DEVICE_REMOTE_WAKEUP is handled here, any other feature
        number is handled as an error.*/
     if (usbp->setup[2] == USB_FEATURE_DEVICE_REMOTE_WAKEUP) {
@@ -149,7 +156,9 @@ static bool default_handler(USBDriver *usbp) {
       return true;
     }
     return false;
-  case (uint32_t)USB_RTYPE_RECIPIENT_DEVICE | ((uint32_t)USB_REQ_SET_FEATURE << 8):
+  case (uint32_t)USB_RTYPE_DIR_HOST2DEV |
+       (uint32_t)USB_RTYPE_RECIPIENT_DEVICE |
+       ((uint32_t)USB_REQ_SET_FEATURE << 8):
     /* Only the DEVICE_REMOTE_WAKEUP is handled here, any other feature
        number is handled as an error.*/
     if (usbp->setup[2] == USB_FEATURE_DEVICE_REMOTE_WAKEUP) {
@@ -158,7 +167,9 @@ static bool default_handler(USBDriver *usbp) {
       return true;
     }
     return false;
-  case (uint32_t)USB_RTYPE_RECIPIENT_DEVICE | ((uint32_t)USB_REQ_SET_ADDRESS << 8):
+  case (uint32_t)USB_RTYPE_DIR_HOST2DEV |
+       (uint32_t)USB_RTYPE_RECIPIENT_DEVICE |
+       ((uint32_t)USB_REQ_SET_ADDRESS << 8):
     /* The SET_ADDRESS handling can be performed here or postponed after
        the status packed depending on the USB_SET_ADDRESS_MODE low
        driver setting.*/
@@ -172,8 +183,12 @@ static bool default_handler(USBDriver *usbp) {
     usbSetupTransfer(usbp, NULL, 0, set_address);
 #endif
     return true;
-  case (uint32_t)USB_RTYPE_RECIPIENT_DEVICE | ((uint32_t)USB_REQ_GET_DESCRIPTOR << 8):
-  case (uint32_t)USB_RTYPE_RECIPIENT_INTERFACE | ((uint32_t)USB_REQ_GET_DESCRIPTOR << 8):
+  case (uint32_t)USB_RTYPE_DIR_DEV2HOST |
+       (uint32_t)USB_RTYPE_RECIPIENT_DEVICE |
+       ((uint32_t)USB_REQ_GET_DESCRIPTOR << 8):
+  case (uint32_t)USB_RTYPE_DIR_DEV2HOST |
+       (uint32_t)USB_RTYPE_RECIPIENT_INTERFACE |
+       ((uint32_t)USB_REQ_GET_DESCRIPTOR << 8):
     /* Handling descriptor requests from the host.*/
     dp = usbp->config->get_descriptor_cb(usbp, usbp->setup[3],
                                          usbp->setup[2],
@@ -185,11 +200,15 @@ static bool default_handler(USBDriver *usbp) {
     usbSetupTransfer(usbp, (uint8_t *)dp->ud_string, dp->ud_size, NULL);
     /*lint -restore*/
     return true;
-  case (uint32_t)USB_RTYPE_RECIPIENT_DEVICE | ((uint32_t)USB_REQ_GET_CONFIGURATION << 8):
+  case (uint32_t)USB_RTYPE_DIR_DEV2HOST |
+       (uint32_t)USB_RTYPE_RECIPIENT_DEVICE |
+       ((uint32_t)USB_REQ_GET_CONFIGURATION << 8):
     /* Returning the last selected configuration.*/
     usbSetupTransfer(usbp, &usbp->configuration, 1, NULL);
     return true;
-  case (uint32_t)USB_RTYPE_RECIPIENT_DEVICE | ((uint32_t)USB_REQ_SET_CONFIGURATION << 8):
+  case (uint32_t)USB_RTYPE_DIR_HOST2DEV |
+       (uint32_t)USB_RTYPE_RECIPIENT_DEVICE |
+       ((uint32_t)USB_REQ_SET_CONFIGURATION << 8):
 #if defined(USB_SET_CONFIGURATION_OLD_BEHAVIOR)
     /* Handling configuration selection from the host only if it is different
        from the current configuration.*/
@@ -216,15 +235,21 @@ static bool default_handler(USBDriver *usbp) {
     }
     usbSetupTransfer(usbp, NULL, 0, NULL);
     return true;
-  case (uint32_t)USB_RTYPE_RECIPIENT_INTERFACE | ((uint32_t)USB_REQ_GET_STATUS << 8):
-  case (uint32_t)USB_RTYPE_RECIPIENT_ENDPOINT | ((uint32_t)USB_REQ_SYNCH_FRAME << 8):
+  case (uint32_t)USB_RTYPE_DIR_DEV2HOST |
+       (uint32_t)USB_RTYPE_RECIPIENT_INTERFACE |
+       ((uint32_t)USB_REQ_GET_STATUS << 8):
+  case (uint32_t)USB_RTYPE_DIR_DEV2HOST |
+       (uint32_t)USB_RTYPE_RECIPIENT_ENDPOINT |
+       ((uint32_t)USB_REQ_SYNCH_FRAME << 8):
     /* Just sending two zero bytes, the application can change the behavior
        using a hook.*/
     /*lint -save -e9005 [11.8] Removing const is fine.*/
     usbSetupTransfer(usbp, (uint8_t *)zero_status, 2, NULL);
     /*lint -restore*/
     return true;
-  case (uint32_t)USB_RTYPE_RECIPIENT_ENDPOINT | ((uint32_t)USB_REQ_GET_STATUS << 8):
+  case (uint32_t)USB_RTYPE_DIR_DEV2HOST |
+       (uint32_t)USB_RTYPE_RECIPIENT_ENDPOINT |
+       ((uint32_t)USB_REQ_GET_STATUS << 8):
     /* Sending the EP status.*/
     if ((usbp->setup[4] & 0x80U) != 0U) {
       switch (usb_lld_get_status_in(usbp, usbp->setup[4] & 0x0FU)) {
@@ -260,7 +285,9 @@ static bool default_handler(USBDriver *usbp) {
         return false;
       }
     }
-  case (uint32_t)USB_RTYPE_RECIPIENT_ENDPOINT | ((uint32_t)USB_REQ_CLEAR_FEATURE << 8):
+  case (uint32_t)USB_RTYPE_DIR_HOST2DEV |
+       (uint32_t)USB_RTYPE_RECIPIENT_ENDPOINT |
+       ((uint32_t)USB_REQ_CLEAR_FEATURE << 8):
     /* Only ENDPOINT_HALT is handled as feature.*/
     if (usbp->setup[2] != USB_FEATURE_ENDPOINT_HALT) {
       return false;
@@ -276,7 +303,9 @@ static bool default_handler(USBDriver *usbp) {
     }
     usbSetupTransfer(usbp, NULL, 0, NULL);
     return true;
-  case (uint32_t)USB_RTYPE_RECIPIENT_ENDPOINT | ((uint32_t)USB_REQ_SET_FEATURE << 8):
+  case (uint32_t)USB_RTYPE_DIR_HOST2DEV |
+       (uint32_t)USB_RTYPE_RECIPIENT_ENDPOINT |
+       ((uint32_t)USB_REQ_SET_FEATURE << 8):
     /* Only ENDPOINT_HALT is handled as feature.*/
     if (usbp->setup[2] != USB_FEATURE_ENDPOINT_HALT) {
       return false;
@@ -292,11 +321,21 @@ static bool default_handler(USBDriver *usbp) {
     }
     usbSetupTransfer(usbp, NULL, 0, NULL);
     return true;
-  case (uint32_t)USB_RTYPE_RECIPIENT_DEVICE | ((uint32_t)USB_REQ_SET_DESCRIPTOR << 8):
-  case (uint32_t)USB_RTYPE_RECIPIENT_INTERFACE | ((uint32_t)USB_REQ_CLEAR_FEATURE << 8):
-  case (uint32_t)USB_RTYPE_RECIPIENT_INTERFACE | ((uint32_t)USB_REQ_SET_FEATURE << 8):
-  case (uint32_t)USB_RTYPE_RECIPIENT_INTERFACE | ((uint32_t)USB_REQ_GET_INTERFACE << 8):
-  case (uint32_t)USB_RTYPE_RECIPIENT_INTERFACE | ((uint32_t)USB_REQ_SET_INTERFACE << 8):
+  case (uint32_t)USB_RTYPE_DIR_HOST2DEV |
+       (uint32_t)USB_RTYPE_RECIPIENT_DEVICE |
+       ((uint32_t)USB_REQ_SET_DESCRIPTOR << 8):
+  case (uint32_t)USB_RTYPE_DIR_HOST2DEV |
+       (uint32_t)USB_RTYPE_RECIPIENT_INTERFACE |
+       ((uint32_t)USB_REQ_CLEAR_FEATURE << 8):
+  case (uint32_t)USB_RTYPE_DIR_HOST2DEV |
+       (uint32_t)USB_RTYPE_RECIPIENT_INTERFACE |
+       ((uint32_t)USB_REQ_SET_FEATURE << 8):
+  case (uint32_t)USB_RTYPE_DIR_DEV2HOST |
+       (uint32_t)USB_RTYPE_RECIPIENT_INTERFACE |
+       ((uint32_t)USB_REQ_GET_INTERFACE << 8):
+  case (uint32_t)USB_RTYPE_DIR_HOST2DEV |
+       (uint32_t)USB_RTYPE_RECIPIENT_INTERFACE |
+       ((uint32_t)USB_REQ_SET_INTERFACE << 8):
     /* All the above requests are not handled here, if you need them then
        use the hook mechanism and provide handling.*/
   default:
@@ -1004,7 +1043,10 @@ msg_t usbEp0HandleStandardRequest(USBDriver *usbp, bool *handledp) {
   *handledp = true;
   recipient = usbp->setup[0] & USB_RTYPE_RECIPIENT_MASK;
   request = usbp->setup[1];
-  type = recipient | (uint16_t)(request << 8U);
+  /* The direction is part of the key, a standard request with the wrong
+     direction matches no case and is not handled here.*/
+  type = (uint16_t)(usbp->setup[0] & USB_RTYPE_DIR_MASK) | recipient |
+         (uint16_t)(request << 8U);
   ep = usbp->setup[4] & 0x0FU;
   in = (usbp->setup[4] & 0x80U) != 0U;
 
@@ -1022,11 +1064,13 @@ msg_t usbEp0HandleStandardRequest(USBDriver *usbp, bool *handledp) {
   }
 
   switch (type) {
-  case (uint32_t)USB_RTYPE_RECIPIENT_DEVICE |
+  case (uint32_t)USB_RTYPE_DIR_DEV2HOST |
+       (uint32_t)USB_RTYPE_RECIPIENT_DEVICE |
        ((uint32_t)USB_REQ_GET_STATUS << 8):
     msg = usbEp0Reply(usbp, (const uint8_t *)&usbp->status, 2);
     break;
-  case (uint32_t)USB_RTYPE_RECIPIENT_DEVICE |
+  case (uint32_t)USB_RTYPE_DIR_HOST2DEV |
+       (uint32_t)USB_RTYPE_RECIPIENT_DEVICE |
        ((uint32_t)USB_REQ_CLEAR_FEATURE << 8):
     if (usbp->setup[2] == USB_FEATURE_DEVICE_REMOTE_WAKEUP) {
       usbp->status &= ~2U;
@@ -1036,7 +1080,8 @@ msg_t usbEp0HandleStandardRequest(USBDriver *usbp, bool *handledp) {
       usbEp0Stall(usbp);
     }
     break;
-  case (uint32_t)USB_RTYPE_RECIPIENT_DEVICE |
+  case (uint32_t)USB_RTYPE_DIR_HOST2DEV |
+       (uint32_t)USB_RTYPE_RECIPIENT_DEVICE |
        ((uint32_t)USB_REQ_SET_FEATURE << 8):
     if (usbp->setup[2] == USB_FEATURE_DEVICE_REMOTE_WAKEUP) {
       usbp->status |= 2U;
@@ -1046,7 +1091,8 @@ msg_t usbEp0HandleStandardRequest(USBDriver *usbp, bool *handledp) {
       usbEp0Stall(usbp);
     }
     break;
-  case (uint32_t)USB_RTYPE_RECIPIENT_DEVICE |
+  case (uint32_t)USB_RTYPE_DIR_HOST2DEV |
+       (uint32_t)USB_RTYPE_RECIPIENT_DEVICE |
        ((uint32_t)USB_REQ_SET_ADDRESS << 8):
     osalSysLock();
     if ((usbGetDriverStateI(usbp) == USB_STOP) ||
@@ -1064,9 +1110,11 @@ msg_t usbEp0HandleStandardRequest(USBDriver *usbp, bool *handledp) {
     osalSysUnlock();
     msg = usbEp0Acknowledge(usbp);
     break;
-  case (uint32_t)USB_RTYPE_RECIPIENT_DEVICE |
+  case (uint32_t)USB_RTYPE_DIR_DEV2HOST |
+       (uint32_t)USB_RTYPE_RECIPIENT_DEVICE |
        ((uint32_t)USB_REQ_GET_DESCRIPTOR << 8):
-  case (uint32_t)USB_RTYPE_RECIPIENT_INTERFACE |
+  case (uint32_t)USB_RTYPE_DIR_DEV2HOST |
+       (uint32_t)USB_RTYPE_RECIPIENT_INTERFACE |
        ((uint32_t)USB_REQ_GET_DESCRIPTOR << 8):
     dp = usbp->config->get_descriptor_cb(usbp, usbp->setup[3],
                                          usbp->setup[2],
@@ -1078,11 +1126,13 @@ msg_t usbEp0HandleStandardRequest(USBDriver *usbp, bool *handledp) {
       usbEp0Stall(usbp);
     }
     break;
-  case (uint32_t)USB_RTYPE_RECIPIENT_DEVICE |
+  case (uint32_t)USB_RTYPE_DIR_DEV2HOST |
+       (uint32_t)USB_RTYPE_RECIPIENT_DEVICE |
        ((uint32_t)USB_REQ_GET_CONFIGURATION << 8):
     msg = usbEp0Reply(usbp, &usbp->configuration, 1);
     break;
-  case (uint32_t)USB_RTYPE_RECIPIENT_DEVICE |
+  case (uint32_t)USB_RTYPE_DIR_HOST2DEV |
+       (uint32_t)USB_RTYPE_RECIPIENT_DEVICE |
        ((uint32_t)USB_REQ_SET_CONFIGURATION << 8):
 #if defined(USB_SET_CONFIGURATION_OLD_BEHAVIOR)
     if (usbp->configuration != usbp->setup[2])
@@ -1102,13 +1152,16 @@ msg_t usbEp0HandleStandardRequest(USBDriver *usbp, bool *handledp) {
     }
     msg = usbEp0Acknowledge(usbp);
     break;
-  case (uint32_t)USB_RTYPE_RECIPIENT_INTERFACE |
+  case (uint32_t)USB_RTYPE_DIR_DEV2HOST |
+       (uint32_t)USB_RTYPE_RECIPIENT_INTERFACE |
        ((uint32_t)USB_REQ_GET_STATUS << 8):
-  case (uint32_t)USB_RTYPE_RECIPIENT_ENDPOINT |
+  case (uint32_t)USB_RTYPE_DIR_DEV2HOST |
+       (uint32_t)USB_RTYPE_RECIPIENT_ENDPOINT |
        ((uint32_t)USB_REQ_SYNCH_FRAME << 8):
     msg = usbEp0Reply(usbp, zero_status, 2);
     break;
-  case (uint32_t)USB_RTYPE_RECIPIENT_ENDPOINT |
+  case (uint32_t)USB_RTYPE_DIR_DEV2HOST |
+       (uint32_t)USB_RTYPE_RECIPIENT_ENDPOINT |
        ((uint32_t)USB_REQ_GET_STATUS << 8):
     if (in) {
       switch (usb_lld_get_status_in(usbp, ep)) {
@@ -1139,7 +1192,8 @@ msg_t usbEp0HandleStandardRequest(USBDriver *usbp, bool *handledp) {
       }
     }
     break;
-  case (uint32_t)USB_RTYPE_RECIPIENT_ENDPOINT |
+  case (uint32_t)USB_RTYPE_DIR_HOST2DEV |
+       (uint32_t)USB_RTYPE_RECIPIENT_ENDPOINT |
        ((uint32_t)USB_REQ_CLEAR_FEATURE << 8):
     if (usbp->setup[2] == USB_FEATURE_ENDPOINT_HALT) {
       osalSysLock();
@@ -1158,7 +1212,8 @@ msg_t usbEp0HandleStandardRequest(USBDriver *usbp, bool *handledp) {
       usbEp0Stall(usbp);
     }
     break;
-  case (uint32_t)USB_RTYPE_RECIPIENT_ENDPOINT |
+  case (uint32_t)USB_RTYPE_DIR_HOST2DEV |
+       (uint32_t)USB_RTYPE_RECIPIENT_ENDPOINT |
        ((uint32_t)USB_REQ_SET_FEATURE << 8):
     if (usbp->setup[2] == USB_FEATURE_ENDPOINT_HALT) {
       osalSysLock();
