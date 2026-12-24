@@ -238,11 +238,7 @@ void _pal_lld_enablepadevent(ioportid_t port, iopadid_t pad,
 #endif
     if ((mode == PAL_EVENT_MODE_RISING_EDGE) ||
         (mode == PAL_CH5_EVENT_LEVEL_HIGH)) {
-#if CH5_GPIO_HAS_SET == TRUE
-      port->SET = 1U << pad;
-#else
       pal_lld_setport(port, 1U << pad);
-#endif
     }
     else {
       port->CLR = 1U << pad;

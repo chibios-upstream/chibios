@@ -180,6 +180,15 @@ typedef uint32_t iopadid_t;
 /* Derived constants and error checks.                                       */
 /*===========================================================================*/
 
+/* Registry checks for robustness.*/
+#if !defined(CH5_GPIO_HAS_SET)
+#error "CH5_GPIO_HAS_SET not defined in registry"
+#endif
+
+#if !defined(CH5_GPIO_SOFT_EDGES)
+#error "CH5_GPIO_SOFT_EDGES not defined in registry"
+#endif
+
 /*===========================================================================*/
 /* I/O Ports Identifiers.                                                    */
 /*===========================================================================*/

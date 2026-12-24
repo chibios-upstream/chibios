@@ -184,12 +184,12 @@
  * because critical sections can exceed one millisecond at that clock. Use
  * 200 Hz on CH582 and CH592 too when all the debug options are enabled, and
  * set it in both `UDEFS` and `UADEFS`. The CH570 and CH572 tests instead use
- * a late hook in `demos/WCH/common/ch57x/ch57x_clock.c`. It skips the switch on a chip ID
- * mismatch or if `CLK_SYS_CFG` differs from 5 (32 MHz divided by five). A
- * missing PLL source when required or a failed readback parks the core in an
- * endless loop before @p main() with nothing on the console. Halt it with
- * the debugger to see which check failed. After a bootloader handoff verify
- * `HCLK_FREQUENCY` in the test's `portab.h` against the actual clock.
+ * a late hook in `demos/WCH/common/ch57x/ch57x_clock.c`. It skips the switch
+ * on a chip ID mismatch or if `CLK_SYS_CFG` differs from 5 (32 MHz divided by
+ * five). A missing PLL source when required or a failed readback parks the
+ * core in an endless loop before @p main() with nothing on the console. Halt
+ * it with the debugger to see which check failed. After a bootloader handoff
+ * verify `HCLK_FREQUENCY` in the test's `portab.h` against the actual clock.
  * The XHAL port differs from that hook in two ways. It calls `chSysHalt()`
  * where the hook returns or loops, and it accepts its own target clock at
  * entry as well as the reset source.
