@@ -32,29 +32,13 @@
 
 /* A full-duplex character at 115200 baud leaves about 560 cycles at
    the reset clock. Keep the whole fast path in SRAM at both HSE rates.
-   At the CH572 PLL rates keep the RX and interrupt entry points in
+   From CH5_SIO_COMPACT_FROM keep the RX and interrupt entry points in
    SRAM and let the remaining helpers run from flash to save RAM.*/
 #define UART_RX_RAM             __attribute__((section(".ramtext")))
-#if defined(CH5_UART_COMPACT_FROM) && (CH5_HCLK >= CH5_UART_COMPACT_FROM)
+#if (CH5_SIO_COMPACT_FROM != 0U) && (CH5_HCLK >= CH5_SIO_COMPACT_FROM)
 #define UART_RAM
 #else
 #define UART_RAM                UART_RX_RAM
-#endif
-
-/* Limit the extra SRAM cost to the two CH572 HSE profiles.*/
-#if defined(CH5_UART_COMPACT_FROM) && (CH5_HCLK < CH5_UART_COMPACT_FROM)
-#define UART_FAST_CALLBACKS     TRUE
-#define UART_CALLBACK_RAM       UART_RX_RAM
-typedef struct {
-  syssts_t sts;
-  unsigned isr;
-} uart_lock_t;
-#else
-#define UART_FAST_CALLBACKS     FALSE
-#define UART_CALLBACK_RAM
-typedef syssts_t uart_lock_t;
-#define uart_lock()             chSysGetStatusAndLockX()
-#define uart_unlock(lock)       chSysRestoreStatusX(lock)
 #endif
 
 /* Receive error events, also reported to the RX waiters.*/
@@ -108,59 +92,6 @@ static const SIOConfig default_config = SIO_DEFAULT_CONFIGURATION;
 /*===========================================================================*/
 /* Driver local functions.                                                   */
 /*===========================================================================*/
-
-#if UART_FAST_CALLBACKS
-/**
- * @brief   Saves the calling context and the previous kernel lock state.
- * @details At 6.4 MHz only about 556 cycles separate 115200 baud 8N1
- *          characters. A full-duplex callback may take and release the
- *          lock four times. Share the ISR path in SRAM to avoid repeated
- *          flash calls while the eight-byte FIFO is filling.
- *
- * @return              Lock state for uart_unlock().
- *
- * @xclass
- */
-UART_CALLBACK_RAM CC_NO_INLINE
-static uart_lock_t uart_lock(void) {
-  uart_lock_t lock;
-
-  lock.isr = port_is_isr_context();
-  if (lock.isr) {
-    /* In compact mode both an unlocked ISR and an I-locked ISR run
-       with interrupts masked. Use the port's logical lock state.*/
-    lock.sts = port_get_lock_status();
-    if (!port_is_locked(lock.sts)) {
-      chSysLockFromISR();
-    }
-  }
-  else {
-    lock.sts = chSysGetStatusAndLockX();
-  }
-  return lock;
-}
-
-/**
- * @brief   Restores the caller's kernel lock state.
- *
- * @param[in] lock      state returned by uart_lock()
- *
- * @xclass
- */
-UART_CALLBACK_RAM CC_NO_INLINE
-static void uart_unlock(uart_lock_t lock) {
-
-  if (lock.isr) {
-    if (!port_is_locked(lock.sts)) {
-      chSysUnlockFromISR();
-    }
-  }
-  else {
-    /* The kernel handles rescheduling when leaving a thread lock.*/
-    chSysRestoreStatusX(lock.sts);
-  }
-}
-#endif
 
 /**
  * @brief   Returns the events awaited by synchronization threads.
@@ -443,16 +374,26 @@ static void init_uart(SIODriver *siop, CH5_UART_TypeDef *uart, uint32_t irq) {
  * @param[in] siop      pointer to the @p SIODriver object
  */
 static void reset_uart(SIODriver *siop) {
+#if !defined(CH5_UART_IER_RESET)
+  unsigned i;
+#endif
 
   siop->uart->MCR = 0U;
 #if defined(CH5_UART_IER_RESET)
   siop->uart->IER = CH5_UART_IER_RESET;
 #else
-  /* CH572 has no peripheral reset bit in IER.*/
+  /* CH572 has no peripheral reset bit in IER. Its datasheet marks the
+     FIFO clear bits as reserved, but writing them was measured to clear
+     both FIFOs on a CH572. Drain the receiver as well, at most one full
+     FIFO, so that reception does not rely on them. Then retire the
+     read-to-clear status, so that neither data nor errors of the
+     previous session reach the new one.*/
   siop->uart->IER = 0U;
   siop->uart->FCR = CH5_UART_FCR_ENABLE |
                     CH5_UART_FCR_RX_CLR | CH5_UART_FCR_TX_CLR;
-  /* Retire stale status only at reset, before this session is armed.*/
+  for (i = 0U; (i < 8U) && (siop->uart->RFC != 0U); i++) {
+    (void)siop->uart->DATA;
+  }
   (void)siop->uart->LSR;
   (void)siop->uart->IIR;
 #endif
@@ -514,7 +455,6 @@ CH_IRQ_HANDLER(CH5_UART0_HANDLER) {
  *
  * @isr
  */
-UART_CALLBACK_RAM
 CH_IRQ_HANDLER(CH5_UART1_HANDLER) {
 
   CH_IRQ_PROLOGUE();
@@ -722,9 +662,8 @@ const hal_sio_config_t *sio_lld_selcfg(SIODriver *siop,
  *
  * @notapi
  */
-UART_CALLBACK_RAM
 void sio_lld_update_enable_flags(SIODriver *siop) {
-  uart_lock_t lock = uart_lock();
+  syssts_t sts = chSysGetStatusAndLockX();
 
   siop->delivered &= siop->enabled;
   if ((siop->enabled & SIO_EV_RX_IDLE) == 0U) {
@@ -744,7 +683,7 @@ void sio_lld_update_enable_flags(SIODriver *siop) {
                           SIO_EV_RX_NOTEMPTY) != 0U))) {
     pficSetPending(siop->irq);
   }
-  uart_unlock(lock);
+  chSysRestoreStatusX(sts);
 }
 
 /**
@@ -760,21 +699,22 @@ void sio_lld_update_enable_flags(SIODriver *siop) {
  *
  * @notapi
  */
-UART_CALLBACK_RAM
 bool sio_lld_has_rx_errors(SIODriver *siop) {
-  uart_lock_t lock = uart_lock();
+  syssts_t sts = chSysGetStatusAndLockX();
   bool errors;
 
   (void)sample_status(siop, true);
   errors = (siop->latched & RX_ERRORS) != 0U;
-  uart_unlock(lock);
+  chSysRestoreStatusX(sts);
   return errors;
 }
 
 /**
  * @brief   Determines the activity state of the receiver.
  * @details A growing FIFO or an observed overrun ends the idle state.
- *          Clearing @p SIO_EV_RX_IDLE does not change this state.
+ *          Clearing @p SIO_EV_RX_IDLE does not change this state. A loop
+ *          on @p sioSynchronizeRXIdle() must first wait for new data
+ *          using @p sioSynchronizeRX(), else it spins on a quiet line.
  *          The lock-free query checks the sample and state on both
  *          sides of the FIFO level read. An intervening update ends the
  *          idle state for at least the idle delay.
@@ -891,25 +831,15 @@ sioevents_t sio_lld_get_and_clear_errors(SIODriver *siop) {
  */
 UART_RX_RAM
 size_t sio_lld_read(SIODriver *siop, uint8_t *buffer, size_t n) {
-  uart_lock_t lock = uart_lock();
+  syssts_t sts = chSysGetStatusAndLockX();
   uint8_t count = siop->uart->RFC;
   size_t rd = 0U;
 
-#if UART_FAST_CALLBACKS
-  /* LSR reports both data readiness and any errors on the next byte.
-     Sample it once before advancing the FIFO, saving a separate RFC
-     read. Even an empty sample must preserve any line errors.*/
-  while ((rd < n) &&
-         ((sample_status(siop, true) & CH5_UART_LSR_DATA) != 0U)) {
-    buffer[rd++] = siop->uart->DATA;
-  }
-#else
   while ((rd < n) && !sio_lld_is_rx_empty(siop)) {
     /* Capture the status of this frame before advancing the FIFO.*/
     (void)sample_status(siop, true);
     buffer[rd++] = siop->uart->DATA;
   }
-#endif
   if (rd != 0U) {
     uint8_t left = siop->uart->RFC;
     bool grew;
@@ -923,7 +853,7 @@ size_t sio_lld_read(SIODriver *siop, uint8_t *buffer, size_t n) {
     rx_track(siop, grew);
     set_irqs(siop);
   }
-  uart_unlock(lock);
+  chSysRestoreStatusX(sts);
   return rd;
 }
 
@@ -942,7 +872,7 @@ size_t sio_lld_read(SIODriver *siop, uint8_t *buffer, size_t n) {
  */
 UART_RAM
 size_t sio_lld_write(SIODriver *siop, const uint8_t *buffer, size_t n) {
-  uart_lock_t lock = uart_lock();
+  syssts_t sts = chSysGetStatusAndLockX();
   size_t wr = 0U;
 
   while ((wr < n) && !sio_lld_is_tx_full(siop)) {
@@ -956,7 +886,7 @@ size_t sio_lld_write(SIODriver *siop, const uint8_t *buffer, size_t n) {
     siop->delivered &= ~(SIO_EV_TX_NOTFULL | SIO_EV_TX_END);
     set_irqs(siop);
   }
-  uart_unlock(lock);
+  chSysRestoreStatusX(sts);
   return wr;
 }
 
@@ -1012,53 +942,6 @@ msg_t sio_lld_control(SIODriver *siop, unsigned int operation, void *arg) {
   (void)arg;
 
   return HAL_RET_UNKNOWN_CTL;
-}
-
-/**
- * @brief   Delivers wakeups and callbacks with the ISR lock released.
- * @details At CH572D PLL rates this helper executes from flash so
- *          that FIFO service can remain in the limited SRAM.
- *
- * @param[in] siop      pointer to the SIO driver
- * @param[in] events    enabled callback events
- * @param[in] wakeups   accumulated waiter events
- * @param[in] rx_errors receive error indication
- *
- * @isr
- */
-#if defined(CH5_UART_COMPACT_FROM) && (CH5_HCLK >= CH5_UART_COMPACT_FROM)
-static CC_NO_INLINE
-#else
-static inline CC_FORCE_INLINE
-#endif
-void dispatch_events(SIODriver *siop, sioevents_t events,
-                     sioevents_t wakeups, bool rx_errors) {
-#if UART_FAST_CALLBACKS
-  sioevents_t data_events = wakeups;
-#else
-  sioevents_t data_events = events;
-#endif
-
-  if (rx_errors) {
-    __sio_wakeup_errors(siop);
-  }
-  else {
-    if ((data_events & SIO_EV_RX_NOTEMPTY) != 0U) {
-      __sio_wakeup_rx(siop);
-    }
-    if ((wakeups & SIO_EV_RX_IDLE) != 0U) {
-      __sio_wakeup_rxidle(siop);
-    }
-  }
-  if ((data_events & SIO_EV_TX_NOTFULL) != 0U) {
-    __sio_wakeup_tx(siop);
-  }
-  if ((wakeups & SIO_EV_TX_END) != 0U) {
-    __sio_wakeup_txend(siop);
-  }
-  if (events != 0U) {
-    __sio_callback(siop);
-  }
 }
 
 /**
@@ -1124,20 +1007,29 @@ void sio_lld_serve_interrupt(SIODriver *siop) {
   siop->delivered |= siop->cb != NULL ? events
                                       : events & ~SIO_EV_RX_NOTEMPTY;
   wakeups |= events;
-#if UART_FAST_CALLBACKS && (SIO_USE_SYNCHRONIZATION == TRUE)
-  /* A callback may have work while no thread is waiting. Snapshot
-     under lock before deciding which wakeups can be skipped.*/
-  if (siop->sync_rx == NULL) {
-    wakeups &= ~SIO_EV_RX_NOTEMPTY;
-  }
-  if (siop->sync_tx == NULL) {
-    wakeups &= ~SIO_EV_TX_NOTFULL;
-  }
-#endif
   set_irqs(siop);
   chSysUnlockFromISR();
 
-  dispatch_events(siop, events, wakeups, rx_errors);
+  if (rx_errors) {
+    __sio_wakeup_errors(siop);
+  }
+  else {
+    if ((events & SIO_EV_RX_NOTEMPTY) != 0U) {
+      __sio_wakeup_rx(siop);
+    }
+    if ((wakeups & SIO_EV_RX_IDLE) != 0U) {
+      __sio_wakeup_rxidle(siop);
+    }
+  }
+  if ((events & SIO_EV_TX_NOTFULL) != 0U) {
+    __sio_wakeup_tx(siop);
+  }
+  if ((wakeups & SIO_EV_TX_END) != 0U) {
+    __sio_wakeup_txend(siop);
+  }
+  if (events != 0U) {
+    __sio_callback(siop);
+  }
 }
 
 #endif /* HAL_USE_SIO == TRUE */

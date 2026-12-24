@@ -79,6 +79,9 @@ static CH5_GPIOIRQ_TypeDef *gpio_irq(ioportid_t port) {
  *          those lines select the polarity opposite to the sampled level.
  * @note    Transitions faster than the interrupt can be serviced may
  *          coalesce.
+ * @note    The flags must be cleared before calling this function, not
+ *          after it. If a pad changes after it is sampled then writing the
+ *          polarity sets its flag, clearing that loses the next edge.
  *
  * @param[in] port      port identifier
  * @param[in] flags     interrupt line bits to be armed
@@ -87,10 +90,12 @@ static void arm_opposite(ioportid_t port, uint32_t flags) {
 #if defined(CH5_GPIOB_MASK)
   uint32_t pads = flags;
 
+#if !defined(CH5_GPIOB_IRQ_MASK)
   if (port == GPIOB) {
     /* Interrupt bits 8 and 9 are PB22 and PB23. */
     pads = (flags & ~0x300U) | ((flags & 0x300U) << 14);
   }
+#endif
   __pal_lld_writegroup(port, pads, ~port->PIN);
 #else
   __pal_lld_writegroup(port, flags, ~port->PIN);
@@ -222,14 +227,15 @@ void _pal_lld_enablepadevent(ioportid_t port, iopadid_t pad,
   }
   if (mode == PAL_EVENT_MODE_BOTH_EDGES) {
     both_edges[bank] |= bit;
+#if CH5_GPIO_SOFT_EDGES == FALSE
     irq->EDGE_TYPE |= bit;
-    if ((irq->EDGE_TYPE & bit) == 0U) {
-      arm_opposite(port, bit);
-    }
+#endif
   }
   else {
     both_edges[bank] &= ~bit;
+#if CH5_GPIO_SOFT_EDGES == FALSE
     irq->EDGE_TYPE &= ~bit;
+#endif
     if ((mode == PAL_EVENT_MODE_RISING_EDGE) ||
         (mode == PAL_CH5_EVENT_LEVEL_HIGH)) {
       port->SET = 1U << pad;
@@ -239,6 +245,16 @@ void _pal_lld_enablepadevent(ioportid_t port, iopadid_t pad,
     }
   }
   irq->IF = bit;
+#if CH5_GPIO_SOFT_EDGES == TRUE
+  /* CH585 has no EDGE_TYPE register. Arm the opposite polarity
+     on each service instead of touching the reserved offsets.*/
+  if (mode == PAL_EVENT_MODE_BOTH_EDGES) {
+#else
+  if ((mode == PAL_EVENT_MODE_BOTH_EDGES) &&
+      ((irq->EDGE_TYPE & bit) == 0U)) {
+#endif
+    arm_opposite(port, bit);
+  }
   irq->EN |= bit;
 }
 
@@ -295,7 +311,11 @@ void _pal_lld_serve_interrupt(ioportid_t port) {
   unsigned index = 0U;
 #endif
   uint32_t pending = irq->IF & irq->EN;
+#if CH5_GPIO_SOFT_EDGES == TRUE
+  uint32_t rearm = pending & both_edges[index >> 4];
+#else
   uint32_t rearm = pending & both_edges[index >> 4] & ~irq->EDGE_TYPE;
+#endif
 
   irq->EN &= ~(pending & ~irq->MODE);
   irq->IF = pending;

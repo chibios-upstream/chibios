@@ -42,11 +42,9 @@
 #define CH5_GPIOA_HANDLER           Vector44
 #define CH5_GPIOA_NUMBER            17U
 
-/* Radio and UART units.*/
-#define CH5_BLEB_HANDLER            Vector50
-#define CH5_BLEB_NUMBER             20U
-#define CH5_BLEL_HANDLER            Vector54
-#define CH5_BLEL_NUMBER             21U
+/*
+ * UART units.
+ */
 #define CH5_UART1_HANDLER           Vector6C
 #define CH5_UART1_NUMBER            27U
 /** @} */

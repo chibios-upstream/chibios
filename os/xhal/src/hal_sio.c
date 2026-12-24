@@ -73,7 +73,10 @@ static msg_t sio_suspend_s(hal_sio_driver_c *siop, thread_reference_t *trp,
   }
 
   /* A successful wakeup can race a FIFO read or write. Recheck the
-     condition even at the deadline, but never start a fresh timeout.*/
+     condition even at the deadline, but never start a fresh timeout.
+     The elapsed time is modulo the system time range. If intervals are
+     wider and the wakeup came after more than that range, the remaining
+     timeout is too long by the lost multiple of it.*/
   if ((msg == MSG_OK) && (timeout != TIME_INFINITE)) {
     sysinterval_t elapsed = chVTTimeElapsedSinceX(started);
 
@@ -828,6 +831,10 @@ msg_t sioSynchronizeRX(void *ip, sysinterval_t timeout) {
 
 /**
  * @brief       Synchronizes with RX going idle.
+ * @details     Returns immediately if the receiver is already idle. Ports
+ *              differ on whether clearing @p SIO_EV_RX_IDLE ends the idle
+ *              state. A loop must wait for data using @p sioSynchronizeRX()
+ *              before waiting for idle again or it can spin on a quiet line.
  * @note        For portable operation, keep @p SIO_EV_RX_IDLE, @p
  *              SIO_EV_ALL_ERRORS and @p SIO_EV_RX_BREAK enabled while waiting.
  * @note        This function can only be called by a single thread at time.
@@ -916,9 +923,9 @@ msg_t sioSynchronizeTX(void *ip, sysinterval_t timeout) {
 
 /**
  * @brief       Synchronizes with TX completion.
- * @details     Rechecks completion after each wakeup within the original
- *              timeout. A stop or restart before the waiter resumes returns @p
- *              MSG_RESET.
+ * @details     A completion wakeup is final, even if a callback clears the
+ *              event or another transmission starts before the waiter resumes.
+ *              A stop or restart in that window returns @p MSG_RESET.
  * @note        For portable operation, keep @p SIO_EV_TX_END enabled while
  *              waiting.
  * @note        This function can only be called by a single thread at time.
@@ -946,12 +953,12 @@ msg_t sioSynchronizeTXEnd(void *ip, sysinterval_t timeout) {
   /*lint -save -e506 -e774 [2.1, 14.3] Silencing this error because
     it is tested with a template implementation of sio_lld_is_tx_ongoing()
     which is constant.*/
-  while (sioIsTXOngoingX(self)) {
+  if (sioIsTXOngoingX(self)) {
   /*lint -restore*/
+    /* Do not sample the hardware again after the wakeup. On some ports
+       clearing SIO_EV_TX_END also clears the completion status, the
+       transmitter would look busy with nothing left to wake the thread.*/
     msg = sio_suspend_s(self, &self->sync_txend, &timeout);
-    if (msg != MSG_OK) {
-      break;
-    }
   }
 
   chSysUnlock();

@@ -368,7 +368,7 @@ struct hal_posix_tty_sio {
    */
   threads_queue_t           drainsync;
   /**
-   * @brief       Identifies the lifetime of an application write.
+   * @brief       Identifies the lifetime of an application read or write.
    */
   uint32_t                  output_session;
   /**
