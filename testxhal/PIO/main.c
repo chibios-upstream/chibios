@@ -24,8 +24,8 @@
  *    by the load offset. A "jmp 0" parking program pinned at address 0
  *    makes the failure deterministic: without relocation the state
  *    machine jumps to absolute address 0 and sticks there, the pin
- *    stops after the first pass. A program with a fixed origin that does
- *    not fit must be rejected.
+ *    stops after the first pass. A program with a fixed origin in the
+ *    last slot must load.
  * 2. Instruction memory allocation masks for a full 32-instruction
  *    program (1U << 32 is undefined behavior; depending on compiler
  *    and target an unfixed driver can track a full-memory program with
@@ -121,6 +121,10 @@
 
 #include "portab.h"
 #include "pio_validation.h"
+
+#if defined(__riscv)
+#include "hazard3_irq.h"
+#endif
 
 /*===========================================================================*/
 /* Shared state, plain SRAM is coherent between the cores.                   */
@@ -240,15 +244,10 @@ static const rp_pio_program_t outpin_program = {
   .origin       = -1
 };
 
-/* Two instructions with a fixed origin at the last slot, cannot fit.*/
-static const uint16_t misfit_instructions[] = {
-  0xA042U,
-  0xA042U
-};
-
-static const rp_pio_program_t misfit_program = {
-  .instructions = misfit_instructions,
-  .length       = 2U,
+/* One instruction with a fixed origin at the last slot.*/
+static const rp_pio_program_t last_program = {
+  .instructions = single_instructions,
+  .length       = 1U,
   .origin       = 31
 };
 
@@ -355,6 +354,31 @@ static bool check_addr_window(const rp_pio_sm_t *smp,
   return true;
 }
 
+/**
+ * @brief   Returns the priority of a vector of the calling core.
+ */
+static uint32_t vector_priority(uint32_t n) {
+
+#if defined(__riscv)
+  /* The hardware levels are in the opposite order.*/
+  return (HAZARD3_NUM_PRIORITY_LEVELS - 1U) - hazard3_irq_get_priority(n);
+#else
+  return NVIC_GetPriority((IRQn_Type)n);
+#endif
+}
+
+/**
+ * @brief   Checks if a vector of the calling core is enabled.
+ */
+static bool vector_enabled(uint32_t n) {
+
+#if defined(__riscv)
+  return ((HAZARD3_IRQARRAY_READ(CSR_MEIEA, n / 16U) >> (n % 16U)) & 1U) != 0U;
+#else
+  return NVIC_GetEnableIRQ((IRQn_Type)n) != 0U;
+#endif
+}
+
 /*===========================================================================*/
 /* Test 15/16 callbacks.                                                     */
 /*===========================================================================*/
@@ -374,10 +398,11 @@ static void limit_runs(const rp_pio_block_t *block, uint32_t runs) {
 static const rp_pio_sm_t * volatile t23_victim;
 static volatile uint32_t t23_runs;
 static volatile uint32_t t23_victim_runs;
+static volatile uint32_t t23_ints;
 
 static void t23_release_cb(void *p, uint32_t ints) {
 
-  (void)ints;
+  t23_ints |= ints;
   t23_runs++;
   limit_runs((const rp_pio_block_t *)p, t23_runs);
   pioIrqClearX((const rp_pio_block_t *)p, 0xFFU);
@@ -392,9 +417,23 @@ static void t23_release_cb(void *p, uint32_t ints) {
 
 static void t23_victim_cb(void *p, uint32_t ints) {
 
-  (void)p;
-  (void)ints;
+  t23_ints |= ints;
   t23_victim_runs++;
+  limit_runs((const rp_pio_block_t *)p, t23_victim_runs);
+  pioIrqClearX((const rp_pio_block_t *)p, 0xFFU);
+}
+
+/* Timer callbacks of test 24, they end the wait of a blocking call.*/
+static void t24_enable_cb(virtual_timer_t *vtp, void *p) {
+
+  (void)vtp;
+  pioSmEnableX((const rp_pio_sm_t *)p);
+}
+
+static void t24_put_cb(virtual_timer_t *vtp, void *p) {
+
+  (void)vtp;
+  pioSmPutX((const rp_pio_sm_t *)p, 0x12345678U);
 }
 
 /* Acknowledges the IRQ flags so the interrupt cannot re-fire.*/
@@ -484,6 +523,7 @@ int main(void) {
   const rp_pio_sm_t *smp;
   const rp_pio_sm_t *sms[RP_PIO_NUM_STATE_MACHINES];
   const rp_dma_channel_t *dmachp;
+  virtual_timer_t vt;
   rp_pio_sm_config_t cfg;
   int32_t park_off, sq_off, off32, off1, out_off;
   uint32_t edges, rel, lvl, div_fp8, pinctrl_before, pinctrl_after, mask;
@@ -535,11 +575,11 @@ int main(void) {
   sq_off = pioProgramLoad(block, &sqwave_program);
   report("square wave loaded at nonzero offset", sq_off >= 1);
 
-  lvl = block->pio->SM[0].CLKDIV;
-  report("fixed origin past the end rejected",
-         pioProgramLoad(block, &misfit_program) == -1);
-  report("registers after the memory untouched",
-         block->pio->SM[0].CLKDIV == lvl);
+  off1 = pioProgramLoad(block, &last_program);
+  report("fixed origin in the last slot accepted", off1 == 31);
+  if (off1 >= 0) {
+    pioProgramUnload(block, off1, last_program.length);
+  }
 
   /* Dependent steps only run with valid prerequisites, a failed
      allocation or load must not be dereferenced or used as an
@@ -583,9 +623,6 @@ int main(void) {
 
   off1 = pioProgramLoad(block, &single_program);
   report("full memory rejects further load", off1 == -1);
-  if (off1 >= 0) {
-    pioProgramUnload(block, off1, single_program.length);
-  }
 
   /* Unloads and dependent steps are gated on their prerequisite loads,
      a failed leg must be reported, not turned into a driver assert.*/
@@ -1027,7 +1064,12 @@ int main(void) {
 
   /* The core 1 allocation is freed from this core, cross-core frees are
      covered by test 4.*/
+  pioSmEnableInterruptX(smp, PIO_IRQ_SM(2));
+  block->pio->IRQ1_INTE = PIO_IRQ_SM(3);
   pioSmFree(xcore_alloc_smp);
+  report("last free of core 1 disables the interrupts of core 1 only",
+         (block->pio->IRQ0_INTE == PIO_IRQ_SM(2)) &&
+         (block->pio->IRQ1_INTE == 0U));
   pioSmFree(smp);
   report("SM mask empty after the frees", pioGetSmAllocatedMask(block) == 0U);
 
@@ -1747,11 +1789,16 @@ int main(void) {
 
   sms[0] = pioSmAlloc(block, 0U, TEST_IRQ_PRIORITY, t15_sm_cb,
                       (void *)block);
+  lvl = vector_priority(RP_PIO0_IRQ_0_NUMBER);
   sms[1] = pioSmAlloc(block, 1U, TEST_IRQ_PRIORITY - 1U, NULL, NULL);
   report("SM0 and SM1 allocated", (sms[0] != NULL) && (sms[1] != NULL));
   if ((sms[0] == NULL) || (sms[1] == NULL)) {
     goto summary;
   }
+  report("vector priority raised by the second allocation",
+         (lvl == TEST_IRQ_PRIORITY) &&
+         (vector_priority(RP_PIO0_IRQ_0_NUMBER) == TEST_IRQ_PRIORITY - 1U) &&
+         vector_enabled(RP_PIO0_IRQ_0_NUMBER));
 
   /* SM0 listens on flag 1, SM1 has its FIFO interrupts enabled for both
      cores. They do not fire, the RX FIFO is empty and the TX FIFO full.*/
@@ -1759,6 +1806,10 @@ int main(void) {
   pioSmInit(sms[1], (uint32_t)off1, &cfg);
   for (i = 0U; i < 4U; i++) {
     pioSmPutX(sms[1], i);
+  }
+  report("TX FIFO full", pioSmIsTxFullX(sms[1]));
+  if (!pioSmIsTxFullX(sms[1])) {
+    goto summary;
   }
   t15_runs = 0U;
   pioSmEnableInterruptX(sms[0], PIO_IRQ_SM(1));
@@ -1787,18 +1838,24 @@ int main(void) {
   report("last free disables the interrupts of its core only",
          (block->pio->IRQ0_INTE == 0U) &&
          (block->pio->IRQ1_INTE == PIO_IRQ_SM(2)));
+  report("vector disabled by the last free",
+         !vector_enabled(RP_PIO0_IRQ_0_NUMBER));
   block->pio->IRQ1_INTE = 0U;
 
   /* A flag raised with no user must not hit the next allocation.*/
   pioIrqForceX(block, 0x02U);
   t23_victim_runs = 0U;
-  sms[1] = pioSmAlloc(block, 1U, TEST_IRQ_PRIORITY, t23_victim_cb, NULL);
+  sms[1] = pioSmAlloc(block, 1U, TEST_IRQ_PRIORITY, t23_victim_cb,
+                      (void *)block);
   delay_us(100U);
   report("no stale interrupt after the next allocation",
          t23_victim_runs == 0U);
   pioIrqClearX(block, 0xFFU);
+  report("vector priority set by the first allocation",
+         vector_priority(RP_PIO0_IRQ_0_NUMBER) == TEST_IRQ_PRIORITY);
 
-  /* The callback of SM0 releases SM1, then SM0 itself.*/
+  /* Both callbacks run, then the one of SM0 releases SM1, then SM0
+     itself.*/
   sms[0] = pioSmAlloc(block, 0U, TEST_IRQ_PRIORITY, t23_release_cb,
                       (void *)block);
   report("SM0 and SM1 allocated again",
@@ -1807,6 +1864,18 @@ int main(void) {
     goto summary;
   }
   t23_runs = 0U;
+  t23_victim_runs = 0U;
+  t23_ints = 0U;
+  t23_victim = NULL;
+  pioSmEnableInterruptX(sms[0], PIO_IRQ_SM(1));
+  pioIrqForceX(block, 0x02U);
+  delay_us(100U);
+  report("both callbacks invoked with the interrupt status",
+         (t23_runs == 1U) && (t23_victim_runs == 1U) &&
+         (t23_ints == PIO_IRQ_SM(1)));
+
+  t23_runs = 0U;
+  t23_victim_runs = 0U;
   t23_victim = sms[1];
   pioSmEnableInterruptX(sms[0], PIO_IRQ_SM(1));
   pioIrqForceX(block, 0x02U);
@@ -1820,8 +1889,16 @@ int main(void) {
   delay_us(100U);
   report("SM0 released by its own callback",
          (t23_runs == 2U) && (pioGetSmAllocatedMask(block) == 0U) &&
-         (block->pio->IRQ0_INTE == 0U));
+         (block->pio->IRQ0_INTE == 0U) &&
+         !vector_enabled(RP_PIO0_IRQ_0_NUMBER));
 
+  /* What a failed release has left must not reach the next test.*/
+  t23_victim = NULL;
+  for (i = 0U; i < 2U; i++) {
+    if ((pioGetSmAllocatedMask(block) & (1U << i)) != 0U) {
+      pioSmFree(sms[i]);
+    }
+  }
   pioIrqClearX(block, 0xFFU);
   pioProgramUnload(block, off1, single_program.length);
 
@@ -1848,13 +1925,15 @@ int main(void) {
     pioSmPutX(smp, i);
   }
   delay_us(10U);
-  report("RX FIFO holds 4 words", pioSmIsRxFullX(smp) &&
-                                  !pioSmIsRxEmptyX(smp) &&
-                                  (pioSmRxFifoLevelX(smp) == 4U));
+  ok = pioSmIsRxFullX(smp) && !pioSmIsRxEmptyX(smp) &&
+       (pioSmRxFifoLevelX(smp) == 4U);
+  report("RX FIFO holds 4 words", ok);
+  if (!ok) {
+    goto summary;
+  }
   report("first word through the FIFO address",
          *pioSmRxFifoAddrX(smp) == 0xFFFFFFFFU);
 
-  ok = true;
   for (i = 1U; i < 4U; i++) {
     if (pioSmGetX(smp) != ~i) {
       ok = false;
@@ -1862,12 +1941,42 @@ int main(void) {
   }
   report("words in order", ok && pioSmIsRxEmptyX(smp));
 
-  /* The state machine answers within a microsecond, a word that does not
-     come would block the get.*/
-  pioSmPut(smp, 0x12345678U);
+  /* The TX FIFO is full until the timer enables the state machine, the
+     fifth word waits in the ISR until the RX FIFO has space.*/
+  pioSmDisableX(smp);
+  for (i = 0U; i < 4U; i++) {
+    pioSmPutX(smp, i);
+  }
+  ok = pioSmIsTxFullX(smp);
+  chVTObjectInit(&vt);
+  chVTSet(&vt, TIME_MS2I(2), t24_enable_cb, (void *)smp);
+  pioSmPut(smp, 4U);
   delay_us(10U);
-  report("blocking put and get", !pioSmIsRxEmptyX(smp) &&
-                                 (pioSmGet(smp) == 0xEDCBA987U));
+  for (i = 0U; i < 5U; i++) {
+    if (pioSmIsRxEmptyX(smp) || (pioSmGetX(smp) != ~i)) {
+      ok = false;
+    }
+    delay_us(10U);
+  }
+  report("blocking put waits for space", ok);
+
+  /* The RX FIFO is empty until the timer writes a word.*/
+  ok = pioSmIsRxEmptyX(smp);
+  chVTSet(&vt, TIME_MS2I(2), t24_put_cb, (void *)smp);
+  report("blocking get waits for a word",
+         (pioSmGet(smp) == 0xEDCBA987U) && ok);
+  chVTReset(&vt);
+
+  /* Fractional divider, the fraction is truncated.*/
+#if defined(RP2350)
+  pioSmSetFrequencyX(smp, 7000000U);            /* 150 MHz / 7 MHz.*/
+  report("fractional divider",
+         block->pio->SM[0].CLKDIV == 0x00156D00U);
+#else
+  pioSmSetFrequencyX(smp, 3000000U);            /* 125 MHz / 3 MHz.*/
+  report("fractional divider",
+         block->pio->SM[0].CLKDIV == 0x0029AA00U);
+#endif
 
   pioSmDisableX(smp);
   pioProgramUnload(block, sq_off, loopback_program.length);
