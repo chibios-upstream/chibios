@@ -100,6 +100,10 @@ static struct {
      */
     uint32_t        c1_priority;
     /**
+     * @brief   Vector of the block being served, one entry for each core.
+     */
+    bool            serving[2];
+    /**
      * @brief   Instruction memory allocation bitmap.
      */
     uint32_t        imem_allocated;
@@ -153,43 +157,67 @@ static uint32_t pio_imem_mask(uint32_t length, uint32_t offset) {
   return (uint32_t)(((1ULL << length) - 1ULL) << offset);
 }
 
+/**
+ * @brief   Disables a PIO vector of the calling core.
+ * @note    State machines can be released by the handler of the vector. On
+ *          the RP2040 the priority is left unchanged, changing it while the
+ *          exception is active is unpredictable, see the ARMv6-M
+ *          Architecture Reference Manual section B1.5.4.
+ *
+ * @param[in] n         the interrupt number
+ */
+static void pio_disable_vector(uint32_t n) {
+
+#if defined(RP2040)
+  NVIC_DisableIRQ((IRQn_Type)n);
+  NVIC_ClearPendingIRQ((IRQn_Type)n);
+#else
+  nvicDisableVector(n);
+#endif
+}
+
 static void serve_pio_irq(uint32_t blockidx, __I uint32_t *ints_reg) {
   uint32_t ints;
+
+  pio.blocks[blockidx].serving[SIO->CPUID] = true;
 
   ints = *ints_reg;
 
   if (ints != 0U) {
-    rp_pioisr_t block_func, sm_func[RP_PIO_NUM_STATE_MACHINES];
-    void *block_param, *sm_param[RP_PIO_NUM_STATE_MACHINES];
+    rp_pioisr_t func;
+    void *param;
     unsigned i;
 
     /* The handlers can be installed, replaced or removed concurrently by
-       the other core, each function and its parameter are sampled
-       together, once, under the system lock so that they come from the
-       same registration. The handlers are then invoked outside the lock,
-       so a state machine freed after the sampling still gets its previous
-       handler invoked, see the notes in pioSmFreeI().*/
-    chSysLockFromISR();
-    block_func  = pio.blocks[blockidx].block.func;
-    block_param = pio.blocks[blockidx].block.param;
-    for (i = 0U; i < RP_PIO_NUM_STATE_MACHINES; i++) {
-      sm_func[i]  = pio.blocks[blockidx].sm[i].func;
-      sm_param[i] = pio.blocks[blockidx].sm[i].param;
-    }
-    chSysUnlockFromISR();
+       the other core, by a more urgent interrupt or by a handler invoked
+       here. Each function and its parameter are sampled together, under
+       the system lock, right before the invocation, so that they come from
+       the same registration and a state machine freed by a previous
+       handler is skipped. The invocation is outside the lock, see the
+       notes in pioSmFreeI().
 
-    /* The block callback is invoked once, before the per state machine
+       The block callback is invoked once, before the per state machine
        ones, so it can acknowledge the source on their behalf.*/
-    if (block_func != NULL) {
-      block_func(block_param, ints);
+    chSysLockFromISR();
+    func  = pio.blocks[blockidx].block.func;
+    param = pio.blocks[blockidx].block.param;
+    chSysUnlockFromISR();
+    if (func != NULL) {
+      func(param, ints);
     }
 
     for (i = 0U; i < RP_PIO_NUM_STATE_MACHINES; i++) {
-      if (sm_func[i] != NULL) {
-        sm_func[i](sm_param[i], ints);
+      chSysLockFromISR();
+      func  = pio.blocks[blockidx].sm[i].func;
+      param = pio.blocks[blockidx].sm[i].param;
+      chSysUnlockFromISR();
+      if (func != NULL) {
+        func(param, ints);
       }
     }
   }
+
+  pio.blocks[blockidx].serving[SIO->CPUID] = false;
 }
 
 /*===========================================================================*/
@@ -285,6 +313,8 @@ void pioInit(void) {
   for (b = 0U; b < RP_PIO_NUM_BLOCKS; b++) {
     pio.blocks[b].c0_allocated_mask = 0U;
     pio.blocks[b].c1_allocated_mask = 0U;
+    pio.blocks[b].serving[0]        = false;
+    pio.blocks[b].serving[1]        = false;
     pio.blocks[b].imem_allocated    = 0U;
     pio.blocks[b].block.func        = NULL;
     for (s = 0U; s < RP_PIO_NUM_STATE_MACHINES; s++) {
@@ -320,10 +350,17 @@ void pioInit(void) {
  * @note    On the RP2350 Hazard3 cores, raising the priority of a live
  *          vector from ISR context can make the PIO handler preempt
  *          itself while its interrupt is pending, see the RP2350
- *          datasheet section 3.8.6.1.4. Allocations that can raise the
- *          vector priority are expected from thread context, debug
- *          builds assert on such a raise from ISR context while the
- *          calling core has state machines of the block allocated.
+ *          datasheet section 3.8.6.1.4. On the RP2040 a change of the
+ *          priority of an active exception is unpredictable, see the
+ *          ARMv6-M Architecture Reference Manual section B1.5.4.
+ *          On both, the first allocation from a core and those raising
+ *          the vector priority are not allowed while the handler of the
+ *          block is active on that core, that is from its callbacks or
+ *          from an ISR that preempted it, debug builds assert against it.
+ * @note    The interrupt status passed to the handling function is sampled
+ *          on ISR entry. If the state machine is allocated while the
+ *          handler of the block is active then the status can predate the
+ *          allocation, the function must check the FIFO state.
  *
  * @param[in] block     pointer to the PIO block descriptor
  * @param[in] smid      numeric identifier of a specific state machine or:
@@ -382,30 +419,33 @@ const rp_pio_sm_t *pioSmAllocI(const rp_pio_block_t *block,
 
       /* The state machines of a block taken by a core share the vector
          of that core, it runs at the most urgent priority requested while
-         it is enabled. Re-enabling a live vector is safe because the PIO
-         IRQ lines are level sensitive, a cleared pending state is latched
-         again. On Hazard3, however, a raise from ISR context can make a
-         pending handler preempt itself, debug builds assert against it,
-         see the function notes.*/
+         it is enabled. The vector is disabled while its priority changes,
+         ARMv6-M leaves a change on an enabled exception unpredictable. No
+         interrupt is lost because the PIO IRQ lines are level sensitive, a
+         cleared pending state is latched again. A change while the
+         handler is active is not safe on Hazard3 and on ARMv6-M, debug
+         builds assert against it, see the function notes.*/
       if (SIO->CPUID == 0U) {
         /* State machine taken by core 0.*/
         if ((pio.blocks[b].c0_allocated_mask == 0U) ||
             (irq_priority < pio.blocks[b].c0_priority)) {
-#if defined(__riscv)
-          chDbgAssert((pio.blocks[b].c0_allocated_mask == 0U) ||
-                      !port_is_isr_context(),
-                      "vector priority raised from ISR");
+#if defined(__riscv) || defined(RP2040)
+          chDbgAssert(!pio.blocks[b].serving[0U],
+                      "vector priority changed while active");
 #endif
           pio.blocks[b].c0_priority = irq_priority;
           switch (b) {
           case 0U:
+            nvicDisableVector(RP_PIO0_IRQ_0_NUMBER);
             nvicEnableVector(RP_PIO0_IRQ_0_NUMBER, irq_priority);
             break;
           case 1U:
+            nvicDisableVector(RP_PIO1_IRQ_0_NUMBER);
             nvicEnableVector(RP_PIO1_IRQ_0_NUMBER, irq_priority);
             break;
 #if RP_HAS_PIO2 == TRUE
           case 2U:
+            nvicDisableVector(RP_PIO2_IRQ_0_NUMBER);
             nvicEnableVector(RP_PIO2_IRQ_0_NUMBER, irq_priority);
             break;
 #endif
@@ -419,21 +459,23 @@ const rp_pio_sm_t *pioSmAllocI(const rp_pio_block_t *block,
         /* State machine taken by core 1.*/
         if ((pio.blocks[b].c1_allocated_mask == 0U) ||
             (irq_priority < pio.blocks[b].c1_priority)) {
-#if defined(__riscv)
-          chDbgAssert((pio.blocks[b].c1_allocated_mask == 0U) ||
-                      !port_is_isr_context(),
-                      "vector priority raised from ISR");
+#if defined(__riscv) || defined(RP2040)
+          chDbgAssert(!pio.blocks[b].serving[1U],
+                      "vector priority changed while active");
 #endif
           pio.blocks[b].c1_priority = irq_priority;
           switch (b) {
           case 0U:
+            nvicDisableVector(RP_PIO0_IRQ_1_NUMBER);
             nvicEnableVector(RP_PIO0_IRQ_1_NUMBER, irq_priority);
             break;
           case 1U:
+            nvicDisableVector(RP_PIO1_IRQ_1_NUMBER);
             nvicEnableVector(RP_PIO1_IRQ_1_NUMBER, irq_priority);
             break;
 #if RP_HAS_PIO2 == TRUE
           case 2U:
+            nvicDisableVector(RP_PIO2_IRQ_1_NUMBER);
             nvicEnableVector(RP_PIO2_IRQ_1_NUMBER, irq_priority);
             break;
 #endif
@@ -509,11 +551,21 @@ const rp_pio_sm_t *pioSmAlloc(const rp_pio_block_t *block,
  * @note    The bookkeeping is keyed on the core that allocated the state
  *          machine, not on the calling core, so a state machine can be
  *          freed from either core. One residual asymmetry remains:
- *          @p nvicDisableVector() acts on the calling core's NVIC, so a
+ *          the vector is disabled in the calling core's NVIC, so a
  *          cross-core free leaves the owner core's NVIC enable bit set.
- *          This is benign because the state machine's IRQ0_INTE/IRQ1_INTE
- *          bits are cleared for both cores first, so no interrupt can
- *          fire, and the next allocation re-enables the vector anyway.
+ *          This is benign because no interrupt of the block is left
+ *          enabled for that core and its next allocation re-initializes
+ *          the vector.
+ * @note    The FIFO interrupts of the state machine are disabled for both
+ *          cores. The enables of the IRQ flags, @p PIO_IRQ_SM(n), are left
+ *          unchanged: the eight flags belong to the block and any state
+ *          machine can raise any of them. A flag interrupt used only by
+ *          the released state machine must be disabled by the caller
+ *          before the release, a flag left enabled without a handling
+ *          function to clear it fires continuously.
+ * @note    Releasing the last state machine of the block taken by a core
+ *          disables all the interrupts of the block enabled for that core,
+ *          those enabled using @p pioEnableInterruptX() included.
  *
  * @param[in] smp       pointer to a rp_pio_sm_t structure
  *
@@ -523,17 +575,22 @@ const rp_pio_sm_t *pioSmAlloc(const rp_pio_block_t *block,
  *          still be running with its parameter when this returns. A
  *          cross-core free therefore requires the caller to have
  *          already disabled the state machine's interrupt sources and
- *          quiesced its handler; this is asserted below.
+ *          quiesced its handler; this is asserted below for the FIFO
+ *          interrupts.
  * @note    Neither does any free synchronize with the other core's PIO
  *          vector, which invokes the callback of every state machine of
  *          the block: a callback it sampled before the free can still
- *          run once, with its parameter, after this returns.
+ *          run once, with its parameter, after this returns. The same
+ *          applies to an ISR that preempted the PIO handler of its own
+ *          core. A callback released by another callback of the same
+ *          handler is not invoked anymore.
  *
  * @iclass
  */
 void pioSmFreeI(const rp_pio_sm_t *smp) {
   uint32_t b;
 
+  chDbgCheckClassI();
   chDbgCheck(smp != NULL);
 
   b = smp->block->pioidx;
@@ -548,36 +605,35 @@ void pioSmFreeI(const rp_pio_sm_t *smp) {
   chDbgAssert(
     (((pio.blocks[b].c0_allocated_mask & smp->smmask) != 0U) ?
      (SIO->CPUID == 0U) : (SIO->CPUID == 1U)) ||
-    ((smp->block->pio->IRQ0_INTE &
-      (PIO_IRQ_RXNEMPTY(smp->smidx) | PIO_IRQ_TXNFULL(smp->smidx) |
-       PIO_IRQ_SM(smp->smidx))) == 0U &&
-     (smp->block->pio->IRQ1_INTE &
-      (PIO_IRQ_RXNEMPTY(smp->smidx) | PIO_IRQ_TXNFULL(smp->smidx) |
-       PIO_IRQ_SM(smp->smidx))) == 0U),
+    (((smp->block->pio->IRQ0_INTE | smp->block->pio->IRQ1_INTE) &
+      (PIO_IRQ_RXNEMPTY(smp->smidx) | PIO_IRQ_TXNFULL(smp->smidx))) == 0U),
     "cross-core free with live interrupts");
 
   /* Disable the state machine.*/
   pioSmDisableX(smp);
 
-  /* Disabling state machine interrupts for both cores.*/
+  /* Disabling the state machine FIFO interrupts for both cores. The IRQ
+     flag enables are not touched, the flags belong to the block and flag
+     number smidx can be in use by another state machine.*/
   pioSmDisableInterruptX(smp, PIO_IRQ_RXNEMPTY(smp->smidx) |
-                               PIO_IRQ_TXNFULL(smp->smidx)  |
-                               PIO_IRQ_SM(smp->smidx));
+                               PIO_IRQ_TXNFULL(smp->smidx));
 
   if ((pio.blocks[b].c0_allocated_mask & smp->smmask) != 0U) {
     /* State machine allocated by core 0.*/
     pio.blocks[b].c0_allocated_mask &= ~smp->smmask;
     if (pio.blocks[b].c0_allocated_mask == 0U) {
+      /* None of the interrupts enabled on that core has a user left.*/
+      smp->block->pio->CLR.IRQ0_INTE = 0xFFFFFFFFU;
       switch (b) {
       case 0U:
-        nvicDisableVector(RP_PIO0_IRQ_0_NUMBER);
+        pio_disable_vector(RP_PIO0_IRQ_0_NUMBER);
         break;
       case 1U:
-        nvicDisableVector(RP_PIO1_IRQ_0_NUMBER);
+        pio_disable_vector(RP_PIO1_IRQ_0_NUMBER);
         break;
 #if RP_HAS_PIO2 == TRUE
       case 2U:
-        nvicDisableVector(RP_PIO2_IRQ_0_NUMBER);
+        pio_disable_vector(RP_PIO2_IRQ_0_NUMBER);
         break;
 #endif
       default:
@@ -589,16 +645,18 @@ void pioSmFreeI(const rp_pio_sm_t *smp) {
     /* State machine allocated by core 1.*/
     pio.blocks[b].c1_allocated_mask &= ~smp->smmask;
     if (pio.blocks[b].c1_allocated_mask == 0U) {
+      /* None of the interrupts enabled on that core has a user left.*/
+      smp->block->pio->CLR.IRQ1_INTE = 0xFFFFFFFFU;
       switch (b) {
       case 0U:
-        nvicDisableVector(RP_PIO0_IRQ_1_NUMBER);
+        pio_disable_vector(RP_PIO0_IRQ_1_NUMBER);
         break;
       case 1U:
-        nvicDisableVector(RP_PIO1_IRQ_1_NUMBER);
+        pio_disable_vector(RP_PIO1_IRQ_1_NUMBER);
         break;
 #if RP_HAS_PIO2 == TRUE
       case 2U:
-        nvicDisableVector(RP_PIO2_IRQ_1_NUMBER);
+        pio_disable_vector(RP_PIO2_IRQ_1_NUMBER);
         break;
 #endif
       default:
@@ -663,10 +721,16 @@ int32_t pioProgramLoadI(const rp_pio_block_t *block,
   b = block->pioidx;
   length = program->length;
 
+  if (length > RP_PIO_NUM_INSTR_MEM) {
+    return -1;
+  }
+
   if (program->origin >= 0) {
-    /* Check that the requested slots are free.*/
+    /* Check that the requested slots exist and are free.*/
     offset = (uint32_t)program->origin;
-    chDbgCheck(offset + length <= RP_PIO_NUM_INSTR_MEM);
+    if ((offset + length) > RP_PIO_NUM_INSTR_MEM) {
+      return -1;
+    }
 
     mask = pio_imem_mask(length, offset);
     if ((pio.blocks[b].imem_allocated & mask) != 0U) {
