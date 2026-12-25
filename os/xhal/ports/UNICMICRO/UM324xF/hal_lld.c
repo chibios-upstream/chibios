@@ -171,27 +171,30 @@ void um32_clock_init(void) {
   if (!wait_reg32(&RCM->CR0, RCM_CR0_PLL0STB, 0U)) {
     return;
   }
-  RCM->PLL0CFGR1 = 0x00000000U;
-  RCM->PLL0CFGR2 = 0x08000000U;
+
+  /* Select integer PLL mode with spread-spectrum disabled; COUNT = 2
+     (RCM_PLL0CFGR2_COUNT_1, reset value) keeps dither disabled
+     (COUNT[0] = 0) and holds the fractional modulator logic in reset
+     (COUNT[1] = 1).*/
+  RCM->PLL0CFGR1 = (0U << RCM_PLL0CFGR1_SSC_MODE_Pos) |
+                   (0U << RCM_PLL0CFGR1_SLOPE_Pos);
+  RCM->PLL0CFGR2 = (0U << RCM_PLL0CFGR2_MODE_Pos) |
+                   (0U << RCM_PLL0CFGR2_FRAC_Pos) |
+                   RCM_PLL0CFGR2_COUNT_1;
 
   /* Set maximum Flash wait states before raising HCLK.*/
   EFC->TIME = UM32_EFC_TIME_MAX;
 
 #if (UM32_ALLOW_OVERCLOCK == TRUE) && (UM32_SYSCLK > 288000000U)
-  {
-    volatile uint32_t *const boost_key =
-      (volatile uint32_t *)(ANALOG_BASE + 0x1C0U);
-    volatile uint32_t *const analog_key = (volatile uint32_t *)ANALOG_BASE;
-    volatile uint32_t *const boost_trim =
-      (volatile uint32_t *)(ANALOG_BASE + 0x38U);
-
-    *boost_key = 0x77BBBB77U;
-    *analog_key = 0xA5A55A5AU;
-    *boost_trim = (*boost_trim & ~0xFU) | 0xAU;
-    *boost_key = 0U;
-    *analog_key = 0xFFFFFFFFU;
-    __DSB();
-  }
+  /* Enable analog boost mode trim (vendor SystemInit sequence for errata B0,
+     raising internal analog/regulator margin for >288 MHz operation).*/
+  ANALOG->BOOSTKEY  = ANALOG_BOOSTKEY_UNLOCK;
+  ANALOG->UNLOCK    = ANALOG_UNLOCK_KEY;
+  ANALOG->BOOSTTRIM = (ANALOG->BOOSTTRIM & ~ANALOG_BOOSTTRIM_TRIM) |
+                      ANALOG_BOOSTTRIM_TRIM_BOOST;
+  ANALOG->BOOSTKEY  = ANALOG_BOOSTKEY_LOCK;
+  ANALOG->UNLOCK    = ANALOG_UNLOCK_LOCK;
+  __DSB();
 #endif
 
   /* Route PH0 and PH1 to analog mode without pulls for the XTH crystal.*/
@@ -221,13 +224,17 @@ void um32_clock_init(void) {
     return;
   }
 
-  /* Configure bus dividers and USB/SDIO prescaler, then switch to PLL0.*/
+  /* Configure bus dividers, timer clock selections and USB/SDIO prescaler,
+     then switch SYSCLK to PLL0.*/
   RCM->CFGR0 = (RCM->CFGR0 & ~(RCM_CFGR0_AHB_DIV | RCM_CFGR0_APB0_DIV |
                                RCM_CFGR0_APB1_DIV | RCM_CFGR0_APB2_DIV |
                                RCM_CFGR0_APB3_DIV)) |
                UM32_HPRE | UM32_PPRE0 | UM32_PPRE1 | UM32_PPRE2 | UM32_PPRE3;
-  RCM->CFGR1 = (RCM->CFGR1 & ~RCM_CFGR1_USB_SDIO_DIV) |
-               ((UM32_USB_DIV - 1U) << RCM_CFGR1_USB_SDIO_DIV_Pos);
+  RCM->CFGR1 = (RCM->CFGR1 & ~(RCM_CFGR1_USB_SDIO_DIV |
+                               RCM_CFGR1_TIM_CLK_SEL1 |
+                               RCM_CFGR1_TIM_CLK_SEL2)) |
+               ((UM32_USB_DIV - 1U) << RCM_CFGR1_USB_SDIO_DIV_Pos) |
+               UM32_TIM_CLK_SEL1 | UM32_TIM_CLK_SEL2;
   RCM->CFGR0 = (RCM->CFGR0 & ~RCM_CFGR0_SYS_SW) | RCM_CFGR0_SYS_SW_1;
   if (!wait_reg32(&RCM->CFGR0, RCM_CFGR0_SYS_SWS, RCM_CFGR0_SYS_SWS_1)) {
     return;

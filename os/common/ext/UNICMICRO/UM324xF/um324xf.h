@@ -248,6 +248,18 @@ typedef struct
 } EFC_TypeDef;
 
 /**
+  * @brief Analog Common Block (shared at ANALOG_BASE)
+  */
+typedef struct
+{
+  __IO uint32_t          UNLOCK;                 /*!< Analog block write-unlock register,              Address offset: 0x00  */
+  uint32_t               RESERVED0[13];
+  __IO uint32_t          BOOSTTRIM;              /*!< Analog boost mode trim register (errata B0),     Address offset: 0x38  */
+  uint32_t               RESERVED1[97];
+  __IO uint32_t          BOOSTKEY;               /*!< Analog boost trim write-unlock register,         Address offset: 0x1C0 */
+} ANALOG_TypeDef;
+
+/**
   * @brief Operational Amplifier
   */
 typedef struct
@@ -1480,6 +1492,7 @@ typedef struct
 #define ICACHE              ((CACHE_TypeDef *) ICACHE_BASE)
 #define DCACHE              ((CACHE_TypeDef *) DCACHE_BASE)
 #define QSPICACHE           ((QSPICACHE_TypeDef *) QSPICACHE_BASE)
+#define ANALOG              ((ANALOG_TypeDef *) ANALOG_BASE)
 #define OPA                 ((OPA_TypeDef *) OPA_BASE)
 #define VREF                ((VREF_TypeDef *) VREF_BASE)
 #define TS                  ((TS_TypeDef *) TS_BASE)
@@ -1648,6 +1661,30 @@ typedef struct
 #define EFC_KEYCTRL_READ_Pos                                (31U)
 #define EFC_KEYCTRL_READ_Msk                                (0x1UL << EFC_KEYCTRL_READ_Pos)             /*!< 0x80000000 */
 #define EFC_KEYCTRL_READ                                    EFC_KEYCTRL_READ_Msk                        /*!< READ */
+
+/******************************************************************************/
+/*  Analog Common Block                                                       */
+/******************************************************************************/
+
+/********************  Bit definition for ANALOG_UNLOCK register  ********************/
+#define ANALOG_UNLOCK_UNLOCK_Pos                            (0U)
+#define ANALOG_UNLOCK_UNLOCK_Msk                            (0xFFFFFFFFUL << ANALOG_UNLOCK_UNLOCK_Pos)  /*!< 0xFFFFFFFF */
+#define ANALOG_UNLOCK_UNLOCK                                ANALOG_UNLOCK_UNLOCK_Msk                    /*!< UNLOCK */
+#define ANALOG_UNLOCK_KEY                                   0xA5A55A5AUL                                /*!< Unlock key */
+#define ANALOG_UNLOCK_LOCK                                  0xFFFFFFFFUL                                /*!< Lock value */
+
+/********************  Bit definition for ANALOG_BOOSTTRIM register  ********************/
+#define ANALOG_BOOSTTRIM_TRIM_Pos                           (0U)
+#define ANALOG_BOOSTTRIM_TRIM_Msk                           (0xFUL << ANALOG_BOOSTTRIM_TRIM_Pos)        /*!< 0x0000000F */
+#define ANALOG_BOOSTTRIM_TRIM                               ANALOG_BOOSTTRIM_TRIM_Msk                   /*!< Boost trim field */
+#define ANALOG_BOOSTTRIM_TRIM_BOOST                         (0xAUL << ANALOG_BOOSTTRIM_TRIM_Pos)        /*!< Boost mode trim */
+
+/********************  Bit definition for ANALOG_BOOSTKEY register  ********************/
+#define ANALOG_BOOSTKEY_KEY_Pos                             (0U)
+#define ANALOG_BOOSTKEY_KEY_Msk                             (0xFFFFFFFFUL << ANALOG_BOOSTKEY_KEY_Pos)   /*!< 0xFFFFFFFF */
+#define ANALOG_BOOSTKEY_KEY                                 ANALOG_BOOSTKEY_KEY_Msk                     /*!< KEY */
+#define ANALOG_BOOSTKEY_UNLOCK                              0x77BBBB77UL                                /*!< Unlock key */
+#define ANALOG_BOOSTKEY_LOCK                                0x00000000UL                                /*!< Lock value */
 
 /******************************************************************************/
 /*  Operational Amplifier                                                     */

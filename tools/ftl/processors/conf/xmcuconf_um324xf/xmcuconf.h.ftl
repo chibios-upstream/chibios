@@ -53,6 +53,8 @@
 #define UM32_PPRE1                          ${doc.UM32_PPRE1!"UM32_PPRE1_DIV1"}
 #define UM32_PPRE2                          ${doc.UM32_PPRE2!"UM32_PPRE2_DIV1"}
 #define UM32_PPRE3                          ${doc.UM32_PPRE3!"UM32_PPRE3_DIV4"}
+#define UM32_TIM_CLK_SEL1                   ${doc.UM32_TIM_CLK_SEL1!"UM32_TIM_CLK_SEL1_PCLK1"}
+#define UM32_TIM_CLK_SEL2                   ${doc.UM32_TIM_CLK_SEL2!"UM32_TIM_CLK_SEL2_PCLK2"}
 
 /*
  * IRQ system settings.

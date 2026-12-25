@@ -103,6 +103,17 @@
 /** @} */
 
 /**
+ * @name    RCM_CFGR1 timer clock source bit encodings
+ * @{
+ */
+#define UM32_TIM_CLK_SEL1_PCLK1             0x00000000U
+#define UM32_TIM_CLK_SEL1_PLL0              RCM_CFGR1_TIM_CLK_SEL1
+
+#define UM32_TIM_CLK_SEL2_PCLK2             0x00000000U
+#define UM32_TIM_CLK_SEL2_PLL0              RCM_CFGR1_TIM_CLK_SEL2
+/** @} */
+
+/**
  * @name    Clock points
  * @{
  */
@@ -134,6 +145,9 @@
 
 /**
  * @brief   Allows overclocking above the 288 MHz rated limit up to 336 MHz.
+ * @note    Operation above the 288 MHz nominal datasheet specification is
+ *          compile-tested only in this port and has not been validated on
+ *          EVB hardware.
  */
 #if !defined(UM32_ALLOW_OVERCLOCK) || defined(__DOXYGEN__)
 #define UM32_ALLOW_OVERCLOCK                FALSE
@@ -193,6 +207,20 @@
  */
 #if !defined(UM32_PPRE3) || defined(__DOXYGEN__)
 #define UM32_PPRE3                          UM32_PPRE3_DIV4
+#endif
+
+/**
+ * @brief   APB1 timer group (TIM2..TIM5, TIM12..TIM14) clock source.
+ */
+#if !defined(UM32_TIM_CLK_SEL1) || defined(__DOXYGEN__)
+#define UM32_TIM_CLK_SEL1                   UM32_TIM_CLK_SEL1_PCLK1
+#endif
+
+/**
+ * @brief   APB2 timer group (TIM1, TIM8..TIM11) clock source.
+ */
+#if !defined(UM32_TIM_CLK_SEL2) || defined(__DOXYGEN__)
+#define UM32_TIM_CLK_SEL2                   UM32_TIM_CLK_SEL2_PCLK2
 #endif
 /** @} */
 
@@ -264,13 +292,25 @@
 #define UM32_PLL0CLK                        (UM32_PLL0VCOCLK / UM32_PLL0_DP)
 
 /**
- * @brief   Maximum allowed SYSCLK frequency.
+ * @name    System and bus clock frequency limits
+ * @{
  */
 #if (UM32_ALLOW_OVERCLOCK == TRUE) || defined(__DOXYGEN__)
 #define UM32_SYSCLK_MAX                     336000000U
+#define UM32_HCLK_MAX                       336000000U
+#define UM32_PCLK0_MAX                      168000000U
+#define UM32_PCLK1_MAX                      336000000U
+#define UM32_PCLK2_MAX                      336000000U
+#define UM32_PCLK3_MAX                      84000000U
 #else
 #define UM32_SYSCLK_MAX                     288000000U
+#define UM32_HCLK_MAX                       288000000U
+#define UM32_PCLK0_MAX                      144000000U
+#define UM32_PCLK1_MAX                      288000000U
+#define UM32_PCLK2_MAX                      288000000U
+#define UM32_PCLK3_MAX                      72000000U
 #endif
+/** @} */
 
 /**
  * @brief   System clock frequency.
@@ -298,6 +338,10 @@
 #error "invalid UM32_HPRE value specified"
 #endif
 
+#if UM32_HCLK > UM32_HCLK_MAX
+#error "UM32_HCLK above maximum frequency"
+#endif
+
 /**
  * @brief   APB0 frequency.
  */
@@ -311,6 +355,10 @@
 #define UM32_PCLK0                          (UM32_HCLK / 8U)
 #else
 #error "invalid UM32_PPRE0 value specified"
+#endif
+
+#if UM32_PCLK0 > UM32_PCLK0_MAX
+#error "UM32_PCLK0 above maximum frequency"
 #endif
 
 /**
@@ -328,6 +376,10 @@
 #error "invalid UM32_PPRE1 value specified"
 #endif
 
+#if UM32_PCLK1 > UM32_PCLK1_MAX
+#error "UM32_PCLK1 above maximum frequency"
+#endif
+
 /**
  * @brief   APB2 frequency.
  */
@@ -341,6 +393,10 @@
 #define UM32_PCLK2                          (UM32_HCLK / 8U)
 #else
 #error "invalid UM32_PPRE2 value specified"
+#endif
+
+#if UM32_PCLK2 > UM32_PCLK2_MAX
+#error "UM32_PCLK2 above maximum frequency"
 #endif
 
 /**
@@ -358,11 +414,37 @@
 #error "invalid UM32_PPRE3 value specified"
 #endif
 
+#if UM32_PCLK3 > UM32_PCLK3_MAX
+#error "UM32_PCLK3 above maximum frequency"
+#endif
+
 /**
- * @brief   Timers clock frequencies (no x2 multiplier on UM324xF APB dividers).
+ * @brief   APB1 timer group (TIM2..TIM5, TIM12..TIM14) clock frequency.
+ * @note    With @p TIM_CLK_SEL1 = 0 timers run directly at @p PCLK1 (no x2
+ *          multiplier when @p APB1 is divided); with @p TIM_CLK_SEL1 = 1 they
+ *          run at @p PLL0CLK. Basic timers TIM6 and TIM7 always use @p PCLK1.
  */
+#if (UM32_TIM_CLK_SEL1 == UM32_TIM_CLK_SEL1_PCLK1) || defined(__DOXYGEN__)
 #define UM32_TIMCLK1                        UM32_PCLK1
+#elif UM32_TIM_CLK_SEL1 == UM32_TIM_CLK_SEL1_PLL0
+#define UM32_TIMCLK1                        UM32_PLL0CLK
+#else
+#error "invalid UM32_TIM_CLK_SEL1 value specified"
+#endif
+
+/**
+ * @brief   APB2 timer group (TIM1, TIM8..TIM11) clock frequency.
+ * @note    With @p TIM_CLK_SEL2 = 0 timers run directly at @p PCLK2 (no x2
+ *          multiplier when @p APB2 is divided); with @p TIM_CLK_SEL2 = 1 they
+ *          run at @p PLL0CLK.
+ */
+#if (UM32_TIM_CLK_SEL2 == UM32_TIM_CLK_SEL2_PCLK2) || defined(__DOXYGEN__)
 #define UM32_TIMCLK2                        UM32_PCLK2
+#elif UM32_TIM_CLK_SEL2 == UM32_TIM_CLK_SEL2_PLL0
+#define UM32_TIMCLK2                        UM32_PLL0CLK
+#else
+#error "invalid UM32_TIM_CLK_SEL2 value specified"
+#endif
 
 /**
  * @brief   USB/SDIO kernel clock divider and frequency.
