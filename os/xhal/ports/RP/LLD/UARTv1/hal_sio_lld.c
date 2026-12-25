@@ -586,6 +586,7 @@ void sio_lld_update_enable_flags(SIODriver *siop) {
  * @notapi
  */
 sioevents_t sio_lld_get_and_clear_errors(SIODriver *siop) {
+  syssts_t sts;
   uint32_t ris;
   sioevents_t errors;
 
@@ -597,10 +598,13 @@ sioevents_t sio_lld_get_and_clear_errors(SIODriver *siop) {
   uart_enable_rx_errors_irq(siop);
 
   /* Translating the status flags in SIO events and merging the software
-     latch, only error events are consumed from the latch.*/
+     latch, only error events are consumed from the latch.  The latch is
+     also updated from ISRs, a critical section is required.*/
+  sts = chSysGetStatusAndLockX();
   errors = rp_uart_ris2evt(ris) |
            (siop->latched_events & SIO_LLD_EV_RX_ERRORS);
   siop->latched_events &= ~SIO_LLD_EV_RX_ERRORS;
+  chSysRestoreStatusX(sts);
 
   return errors;
 }
@@ -615,6 +619,7 @@ sioevents_t sio_lld_get_and_clear_errors(SIODriver *siop) {
  * @notapi
  */
 sioevents_t sio_lld_get_and_clear_events(SIODriver *siop, sioevents_t events) {
+  syssts_t sts;
   uint32_t ris;
   sioevents_t pending;
 
@@ -632,9 +637,12 @@ sioevents_t sio_lld_get_and_clear_events(SIODriver *siop, sioevents_t events) {
   /* Translating the status flags in SIO events and merging the software
      latch, only the requested latched events are consumed, the other
      ones remain pending, this includes @p SIO_EV_TX_END which only
-     exists in the latch.*/
+     exists in the latch.  The latch is also updated from ISRs, a
+     critical section is required.*/
+  sts = chSysGetStatusAndLockX();
   pending = rp_uart_ris2evt(ris) | (siop->latched_events & events);
   siop->latched_events &= ~events;
+  chSysRestoreStatusX(sts);
 
   return pending;
 }
