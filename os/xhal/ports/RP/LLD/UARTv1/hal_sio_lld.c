@@ -77,6 +77,28 @@ static const SIOConfig default_config = SIO_DEFAULT_CONFIGURATION;
 /* Driver local functions.                                                   */
 /*===========================================================================*/
 
+/**
+ * @brief   Clears captured raw status flags.
+ * @details The overrun condition is also held in UARTRSR.OE, which is
+ *          cleared by a write to UARTECR, an alias of UARTRSR. On the
+ *          RP2040 and the RP2350 it has been observed that UARTICR does
+ *          not clear it and that no other overrun interrupt is raised
+ *          while it is set.
+ * @note    UARTICR is written first. An overrun happening between the two
+ *          writes merges with the captured one, in the opposite order its
+ *          flag would be cleared leaving UARTRSR.OE set.
+ *
+ * @param[in] u         pointer to the UART registers block
+ * @param[in] ris       captured UARTRIS bits to be cleared
+ */
+__STATIC_INLINE void uart_clear_flags(UART_TypeDef *u, uint32_t ris) {
+
+  u->UARTICR = ris;
+  if ((ris & UART_UARTRIS_OERIS) != 0U) {
+    u->UARTRSR = 0U;
+  }
+}
+
 /* NOTE: UARTIMSC is shared by threads, possibly running on both cores,
    and by the interrupt handler.  Single interrupt sources are enabled
    and disabled through the atomic SET and CLR register aliases, never
@@ -511,7 +533,7 @@ const SIOConfig *sio_lld_setcfg(SIODriver *siop, const SIOConfig *config) {
   u->UARTDMACR = config->UARTDMACR;
 
   /* Starting operations.*/
-  u->UARTICR   = u->UARTRIS;
+  uart_clear_flags(u, u->UARTRIS);
   if (live) {
     syssts_t sts;
 
@@ -613,7 +635,7 @@ sioevents_t sio_lld_get_and_clear_errors(SIODriver *siop) {
 
   /* Getting and clearing all relevant RIS flags (and only those).*/
   ris = siop->uart->UARTRIS & SIO_LLD_ISR_RX_ERRORS;
-  siop->uart->UARTICR = ris;
+  uart_clear_flags(siop->uart, ris);
 
   /* Status flags cleared, now the related interrupts can be enabled again.*/
   uart_enable_rx_errors_irq(siop);
@@ -648,7 +670,7 @@ sioevents_t sio_lld_get_and_clear_events(SIODriver *siop, sioevents_t events) {
   ris = siop->uart->UARTRIS & rp_uart_evt2ris(events);
 
   /* Clearing captured events.*/
-  siop->uart->UARTICR = ris;
+  uart_clear_flags(siop->uart, ris);
 
   /* Status flags cleared, now the RX-related interrupts can be
      enabled again.*/
