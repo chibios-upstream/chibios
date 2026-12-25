@@ -451,6 +451,7 @@ const SIOConfig *sio_lld_setcfg(SIODriver *siop, const SIOConfig *config) {
   UART_TypeDef *u = siop->uart;
   uint32_t div, idiv, fdiv, cr;
   halfreq_t clock;
+  bool live;
 
   if (config == NULL) {
     config = &default_config;
@@ -485,12 +486,16 @@ const SIOConfig *sio_lld_setcfg(SIODriver *siop, const SIOConfig *config) {
   /* If the peripheral is already active, live reconfiguration, then it
      must be disabled before touching dividers and line settings, a
      PL011 requirement.  The frame in progress is allowed to complete,
-     then the UART is stopped and both FIFOs are flushed by disabling
-     them.*/
-  if ((u->UARTCR & UART_UARTCR_UARTEN) != 0U) {
+     then the UART is stopped, unread data is discarded and both FIFOs
+     are flushed by disabling them.*/
+  live = (bool)((u->UARTCR & UART_UARTCR_UARTEN) != 0U);
+  if (live) {
     while ((u->UARTFR & UART_UARTFR_BUSY) != 0U) {
     }
     u->UARTCR    = 0U;
+    while ((u->UARTFR & UART_UARTFR_RXFE) == 0U) {
+      (void)u->UARTDR;
+    }
     u->UARTLCR_H = 0U;
   }
 
@@ -507,6 +512,22 @@ const SIOConfig *sio_lld_setcfg(SIODriver *siop, const SIOConfig *config) {
 
   /* Starting operations.*/
   u->UARTICR   = u->UARTRIS;
+  if (live) {
+    syssts_t sts;
+
+    /* Unread data and its status have been discarded, the related latched
+       events are stale.  The interrupt handler could have left the RX
+       sources masked waiting for that data to be read, they must be
+       enabled again or the next frames would not wake up a reader.
+       A handler already past its status read on the other core can
+       still mask them, see the note in sio_lld_serve_interrupt().*/
+    sts = chSysGetStatusAndLockX();
+    siop->latched_events &= ~(SIO_EV_RX_NOTEMPTY | SIO_EV_RX_IDLE |
+                              SIO_LLD_EV_RX_ERRORS);
+    uart_enable_rx_irq(siop);
+    uart_enable_rx_errors_irq(siop);
+    chSysRestoreStatusX(sts);
+  }
   u->UARTCR    = cr | UART_UARTCR_RXE | UART_UARTCR_TXE | UART_UARTCR_UARTEN;
 
 #if defined(__CHIBIOS_RT__)
