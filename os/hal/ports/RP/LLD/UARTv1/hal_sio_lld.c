@@ -881,6 +881,16 @@ void sio_lld_serve_interrupt(SIODriver *siop) {
 #endif
     siop->rxidle         = false;
     siop->rxidle_drained = false;
+
+    /* The timeout interrupt can still be masked, it has been served and the
+       RX FIFO has not been emptied since.  It is enabled again or the end
+       of the new reception would not be detected.  On the RP2040 and the
+       RP2350 it has been observed that, with data in the RX FIFO, RTRIS is
+       raised about 32 bit periods after RTIM is set, also without new
+       frames.*/
+    if ((siop->enabled & SIO_EV_RXIDLE) != 0U) {
+      u->SET.UARTIMSC = UART_UARTIMSC_RTIM;
+    }
   }
 
   u->CLR.UARTIMSC = imsc;
