@@ -188,17 +188,22 @@ __STATIC_INLINE void uart_enable_tx_irq(SIODriver *siop) {
  *          read after that are new reception and invalidate it.
  * @note    The latch is shared with the interrupt handler, must be called
  *          within a critical section.
+ * @note    A caller passing @p true must also enable the RX interrupts. The
+ *          next frame hides the latched state and a new timeout has to be
+ *          served.
  *
  * @param[in] siop      pointer to the @p SIODriver object
  * @param[in] n         number of frames just read
+ * @param[in] empty     state of the RX FIFO, sampled within the same critical
+ *                      section
  */
-static void uart_rxidle_update(SIODriver *siop, size_t n) {
+static void uart_rxidle_update(SIODriver *siop, size_t n, bool empty) {
 
   if ((n > 0U) && siop->rxidle_drained) {
     siop->rxidle         = false;
     siop->rxidle_drained = false;
   }
-  if (siop->rxidle && sio_lld_is_rx_empty(siop)) {
+  if (siop->rxidle && empty) {
     siop->rxidle_drained = true;
   }
 }
@@ -685,7 +690,7 @@ size_t sio_lld_read(SIODriver *siop, uint8_t *buffer, size_t n) {
   }
 
   /* The RX idle latch follows the FIFO activity.*/
-  uart_rxidle_update(siop, rd);
+  uart_rxidle_update(siop, rd, sio_lld_is_rx_empty(siop));
   osalSysRestoreStatusX(sts);
 
   return rd;
@@ -749,16 +754,22 @@ size_t sio_lld_write(SIODriver *siop, const uint8_t *buffer, size_t n) {
 msg_t sio_lld_get(SIODriver *siop) {
   syssts_t sts;
   msg_t msg;
+  bool empty;
 
   msg = (msg_t)(siop->uart->UARTDR & 0xFFU);
 
   sts = osalSysGetStatusAndLockX();
 
+  /* The state of the RX FIFO is sampled once.  A frame arriving between two
+     samples would leave the idle latch waiting for a new timeout with the
+     timeout interrupt still masked.*/
+  empty = sio_lld_is_rx_empty(siop);
+
   /* The RX idle latch follows the FIFO activity.*/
-  uart_rxidle_update(siop, 1U);
+  uart_rxidle_update(siop, 1U, empty);
 
   /* If the RX FIFO has been emptied then the interrupt is enabled again.*/
-  if (sio_lld_is_rx_empty(siop)) {
+  if (empty) {
     uart_enable_rx_irq(siop);
   }
   osalSysRestoreStatusX(sts);
