@@ -373,7 +373,7 @@ static void rt_test_011_003_execute(void) {
      scanned.*/
   test_set_step(3);
   {
-    chThdSleepMilliseconds(50);
+    chThdSleep(TEST_MS2I(50));
     test_assert_sequence("D", "invalid sequence");
     n2 = chHeapStatus(&heap1, &total2, &largest2);
     test_assert(total2 < total1, "memory already recovered");

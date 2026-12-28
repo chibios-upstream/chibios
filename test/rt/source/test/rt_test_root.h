@@ -57,13 +57,15 @@ extern "C" {
 /* Shared definitions.                                                       */
 /*===========================================================================*/
 
+#include "ch_test_time.h"
+
 /*
  * Allowed delay in timeout checks.
  */
 #if CH_CFG_ST_TIMEDELTA == 0
   #define ALLOWED_DELAY             2
 #else
-  #define ALLOWED_DELAY             TIME_MS2I(2)
+  #define ALLOWED_DELAY             TEST_MS2I(2)
 #endif
 
 /*

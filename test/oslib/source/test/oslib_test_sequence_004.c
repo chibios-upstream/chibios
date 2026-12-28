@@ -55,7 +55,7 @@ static CH_MEM_GLOBAL_COHERENT_BSS msg_t msg_queue[JOBS_QUEUE_SIZE];
 static void job_slow(void *arg) {
 
   test_emit_token((char)(uintptr_t)arg);
-  chThdSleepMilliseconds(10);
+  chThdSleep(TEST_MS2I(10));
 }
 
 static CH_MEM_GLOBAL_COHERENT_BSS THD_WORKING_AREA(wa1Thread1, 256);

@@ -54,14 +54,12 @@
  * - [3.1.1] The current system time is read then a sleep is performed
  *   for 100 system ticks and on exit the system time is verified
  *   again.
- * - [3.1.2] The current system time is read then a sleep is performed
- *   for 100000 microseconds and on exit the system time is verified
- *   again.
- * - [3.1.3] The current system time is read then a sleep is performed
- *   for 100 milliseconds and on exit the system time is verified
- *   again.
- * - [3.1.4] The current system time is read then a sleep is performed
- *   for 1 second and on exit the system time is verified again.
+ * - [3.1.2] Check a sleep of up to 100000 microseconds, limited by the
+ *   conversion and system time ranges.
+ * - [3.1.3] Check a sleep of up to 100 milliseconds, using ticks if a
+ *   full millisecond is too long.
+ * - [3.1.4] Check a one-second sleep, using a shorter sleep in ticks
+ *   when the measurement window is too short.
  * - [3.1.5] Function chThdSleepUntil() is tested with a timeline of
  *   "now" + 100 ticks.
  * .
@@ -77,46 +75,59 @@ static void nil_test_003_001_execute(void) {
   {
     time = chVTGetSystemTimeX();
     chThdSleep(100);
-    test_assert_time_window(chTimeAddX(time, 100),
-                            chTimeAddX(time, 100 + 1),
+    time = chTimeAddX(time, 100);
+    test_assert_time_window(time, chTimeAddX(time, CH_CFG_ST_TIMEDELTA + 1U),
                             "out of time window");
   }
   test_end_step(1);
 
-  /* [3.1.2] The current system time is read then a sleep is performed
-     for 100000 microseconds and on exit the system time is verified
-     again.*/
+  /* [3.1.2] Check a sleep of up to 100000 microseconds, limited by the
+     conversion and system time ranges.*/
   test_set_step(2);
   {
+    uint32_t usecs = test_sleep_units(100000U, 1000000U);
+
     time = chVTGetSystemTimeX();
-    chThdSleepMicroseconds(100000);
-    test_assert_time_window(chTimeAddX(time, TIME_US2I(100000)),
-                            chTimeAddX(time, TIME_US2I(100000) + 1),
+    chThdSleepMicroseconds(usecs);
+    time = chTimeAddX(time, TIME_US2I(usecs));
+    test_assert_time_window(time, chTimeAddX(time, CH_CFG_ST_TIMEDELTA + 1U),
                             "out of time window");
   }
   test_end_step(2);
 
-  /* [3.1.3] The current system time is read then a sleep is performed
-     for 100 milliseconds and on exit the system time is verified
-     again.*/
+  /* [3.1.3] Check a sleep of up to 100 milliseconds, using ticks if a
+     full millisecond is too long.*/
   test_set_step(3);
   {
+    uint32_t msecs = test_sleep_units(100U, 1000U);
+
     time = chVTGetSystemTimeX();
-    chThdSleepMilliseconds(100);
-    test_assert_time_window(chTimeAddX(time, TIME_MS2I(100)),
-                            chTimeAddX(time, TIME_MS2I(100) + 1),
+    if (msecs > 0U) {
+      chThdSleepMilliseconds(msecs);
+      time = chTimeAddX(time, TIME_MS2I(msecs));
+    }
+    else {
+      chThdSleep(TEST_MS2I(100));
+      time = chTimeAddX(time, TEST_MS2I(100));
+    }
+    test_assert_time_window(time, chTimeAddX(time, CH_CFG_ST_TIMEDELTA + 1U),
                             "out of time window");
   }
   test_end_step(3);
 
-  /* [3.1.4] The current system time is read then a sleep is performed
-     for 1 second and on exit the system time is verified again.*/
+  /* [3.1.4] Check a one-second sleep, using a shorter sleep in ticks
+     when the measurement window is too short.*/
   test_set_step(4);
   {
     time = chVTGetSystemTimeX();
-    chThdSleepSeconds(1);
-    test_assert_time_window(chTimeAddX(time, TIME_S2I(1)),
-                            chTimeAddX(time, TIME_S2I(1) + 1),
+    if (CH_CFG_ST_FREQUENCY <= TEST_TIME_LIMIT) {
+      chThdSleepSeconds(1);
+    }
+    else {
+      chThdSleep(TEST_MS2I(1000));
+    }
+    time = chTimeAddX(time, TEST_MS2I(1000));
+    test_assert_time_window(time, chTimeAddX(time, CH_CFG_ST_TIMEDELTA + 1U),
                             "out of time window");
   }
   test_end_step(4);
@@ -126,9 +137,9 @@ static void nil_test_003_001_execute(void) {
   test_set_step(5);
   {
     time = chVTGetSystemTimeX();
-    chThdSleepUntil(chTimeAddX(time, 100));
-    test_assert_time_window(chTimeAddX(time, 100),
-                            chTimeAddX(time, 100 + 1),
+    time = chTimeAddX(time, 100);
+    chThdSleepUntil(time);
+    test_assert_time_window(time, chTimeAddX(time, CH_CFG_ST_TIMEDELTA + 1U),
                             "out of time window");
   }
   test_end_step(5);

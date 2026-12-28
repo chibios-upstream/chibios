@@ -74,7 +74,7 @@ static THD_FUNCTION(signaler, arg) {
     chSchRescheduleS();
     chSysUnlock();
 
-    chThdSleepMilliseconds(250);
+    chThdSleep(TEST_MS2I(250));
   }
 }
 
@@ -251,9 +251,9 @@ static void nil_test_004_003_execute(void) {
   test_set_step(1);
   {
     time = chVTGetSystemTimeX();
-    msg = chSemWaitTimeout(&sem1, TIME_MS2I(1000));
-    test_assert_time_window(chTimeAddX(time, TIME_MS2I(1000)),
-                            chTimeAddX(time, TIME_MS2I(1000) + 1),
+    msg = chSemWaitTimeout(&sem1, TEST_MS2I(1000));
+    time = chTimeAddX(time, TEST_MS2I(1000));
+    test_assert_time_window(time, chTimeAddX(time, CH_CFG_ST_TIMEDELTA + 1U),
                             "out of time window");
     test_assert_lock(chSemGetCounterI(&sem1) == 0, "wrong counter value");
     test_assert(MSG_TIMEOUT == msg, "wrong timeout message");
@@ -266,9 +266,9 @@ static void nil_test_004_003_execute(void) {
   test_set_step(2);
   {
     time = chVTGetSystemTimeX();
-    msg = chSemWaitTimeout(&sem1, TIME_MS2I(1000));
-    test_assert_time_window(chTimeAddX(time, TIME_MS2I(1000)),
-                            chTimeAddX(time, TIME_MS2I(1000) + 1),
+    msg = chSemWaitTimeout(&sem1, TEST_MS2I(1000));
+    time = chTimeAddX(time, TEST_MS2I(1000));
+    test_assert_time_window(time, chTimeAddX(time, CH_CFG_ST_TIMEDELTA + 1U),
                             "out of time window");
     test_assert_lock(chSemGetCounterI(&sem1) == 0, "wrong counter value");
     test_assert(MSG_TIMEOUT == msg, "wrong timeout message");

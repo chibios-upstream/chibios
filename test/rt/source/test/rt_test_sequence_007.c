@@ -66,7 +66,7 @@ static THD_FUNCTION(thread1, p) {
 static THD_FUNCTION(thread2, p) {
 
   (void)p;
-  chThdSleepMilliseconds(50);
+  chThdSleep(TEST_STEP_MS(50, 2U));
   chSysLock();
   chSemSignalI(&sem1); /* For coverage reasons */
   chSchRescheduleS();
@@ -321,7 +321,7 @@ static void rt_test_007_003_execute(void) {
   {
     threads[0] = chThdCreateStatic(wa[0], WA_SIZE, chThdGetPriorityX() - 1,
                                    thread2, 0);
-    msg = chSemWaitTimeout(&sem1, TIME_MS2I(500));
+    msg = chSemWaitTimeout(&sem1, TEST_MS2I(500));
     test_wait_threads();
     test_assert(msg == MSG_OK, "wrong wake-up message");
     test_assert(ch_queue_isempty(&sem1.queue), "queue not empty");
@@ -332,10 +332,12 @@ static void rt_test_007_003_execute(void) {
   /* [7.3.3] Testing timeout condition.*/
   test_set_step(3);
   {
-    target_time = chTimeAddX(test_wait_tick(), TIME_MS2I(5 * 50));
+    const sysinterval_t interval = TEST_STEP_MS(50, 5U);
+
+    target_time = chTimeAddX(test_wait_tick(), 5U * interval);
     for (i = 0; i < 5; i++) {
       test_emit_token('A' + i);
-      msg = chSemWaitTimeout(&sem1, TIME_MS2I(50));
+      msg = chSemWaitTimeout(&sem1, interval);
       test_assert(msg == MSG_TIMEOUT, "wrong wake-up message");
       test_assert(ch_queue_isempty(&sem1.queue), "queue not empty");
       test_assert(sem1.cnt == 0, "counter not zero");

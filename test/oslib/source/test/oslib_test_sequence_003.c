@@ -75,11 +75,11 @@ static THD_FUNCTION(pipe_thread, arg) {
 
   if (ctx->writer) {
     ctx->done = chPipeWriteTimeout(&pipe1, ctx->data, ctx->size,
-                                   TIME_MS2I(100));
+                                   TEST_MS2I(100));
   }
   else {
     ctx->done = chPipeReadTimeout(&pipe1, ctx->data, ctx->size,
-                                  TIME_MS2I(100));
+                                  TEST_MS2I(100));
   }
 }
 
@@ -430,7 +430,7 @@ static void oslib_test_003_003_execute(void) {
     chPipeObjectInit(&pipe1, buffer, 3);
     tp = pipe_start(waPipe1, THD_WORKING_AREA_END(waPipe1),
                     chThdGetPriorityX() + 1, &ctx);
-    n = chPipeWriteTimeout(&pipe1, pipe_pattern, PIPE_SIZE, TIME_MS2I(100));
+    n = chPipeWriteTimeout(&pipe1, pipe_pattern, PIPE_SIZE, TEST_MS2I(100));
     (void)chThdWait(tp);
     test_assert(n == PIPE_SIZE, "incomplete write");
     test_assert(ctx.done == PIPE_SIZE, "incomplete read");
@@ -451,7 +451,7 @@ static void oslib_test_003_003_execute(void) {
     memcpy(ctx.data, pipe_pattern, PIPE_SIZE);
     tp = pipe_start(waPipe1, THD_WORKING_AREA_END(waPipe1),
                     chThdGetPriorityX() + 1, &ctx);
-    n = chPipeReadTimeout(&pipe1, data, PIPE_SIZE, TIME_MS2I(100));
+    n = chPipeReadTimeout(&pipe1, data, PIPE_SIZE, TEST_MS2I(100));
     (void)chThdWait(tp);
     test_assert(n == PIPE_SIZE, "incomplete read");
     test_assert(ctx.done == PIPE_SIZE, "incomplete write");
@@ -597,7 +597,7 @@ static void oslib_test_003_005_execute(void) {
     n = chPipeWriteTimeout(&pipe1, pipe_pattern, 1, TIME_IMMEDIATE);
     tp = pipe_start(waPipe1, THD_WORKING_AREA_END(waPipe1),
                     chThdGetPriorityX() - 1, &ctx);
-    chThdSleepMilliseconds(10);
+    chThdSleep(TEST_STEP_MS(10, 2U));
     chSysLock();
     registered = pipe1.rtr == tp;
     chSysUnlock();
@@ -621,7 +621,7 @@ static void oslib_test_003_005_execute(void) {
     chPipeObjectInit(&pipe1, buffer, 1);
     tp = pipe_start(waPipe1, THD_WORKING_AREA_END(waPipe1),
                     chThdGetPriorityX() - 1, &ctx);
-    chThdSleepMilliseconds(10);
+    chThdSleep(TEST_STEP_MS(10, 2U));
     chSysLock();
     registered = pipe1.wtr == tp;
     chSysUnlock();

@@ -162,11 +162,11 @@ static void nil_test_007_002_execute(void) {
   test_set_step(2);
   {
     systime_t start = chVTGetSystemTimeX();
-    thread_t *tp = chMsgWaitTimeout(TIME_MS2I(20));
+    thread_t *tp = chMsgWaitTimeout(TEST_MS2I(20));
     sysinterval_t elapsed = chTimeDiffX(start, chVTGetSystemTimeX());
 
     test_assert(tp == NULL, "unexpected sender");
-    test_assert(elapsed >= TIME_MS2I(20), "early timeout");
+    test_assert(elapsed >= TEST_MS2I(20), "early timeout");
   }
   test_end_step(2);
 }

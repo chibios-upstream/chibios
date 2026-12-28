@@ -277,7 +277,7 @@ static void oslib_test_007_003_execute(void) {
      the pool is empty.*/
   test_set_step(1);
   {
-    test_assert(chGuardedPoolAllocTimeout(&gmp1, TIME_MS2I(100)) == NULL, "list not empty");
+    test_assert(chGuardedPoolAllocTimeout(&gmp1, TEST_MS2I(100)) == NULL, "list not empty");
   }
   test_end_step(1);
 }

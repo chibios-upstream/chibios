@@ -52,12 +52,14 @@ extern "C" {
 /* Shared definitions.                                                       */
 /*===========================================================================*/
 
+#include "ch_test_time.h"
+
 #define TEST_SUITE_NAME                     "ChibiOS/NIL Test Suite"
 
 /*
  * Allowed delay in timeout checks.
  */
-#define ALLOWED_DELAY TIME_MS2I(2)
+#define ALLOWED_DELAY TEST_MS2I(2)
 
 extern THD_WORKING_AREA(wa_common, 128);
 systime_t test_wait_tick(void);
