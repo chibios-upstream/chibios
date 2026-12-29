@@ -555,7 +555,8 @@ struct ble_radio_configurations {
  * @details     The driver callback is invoked at the end of each operation, in
  *              the @p HAL_DRV_STATE_COMPLETE state or, after a hardware
  *              failure, in the @p HAL_DRV_STATE_ERROR state. It can start the
- *              next operation. <h2>Low level driver</h2> @p
+ *              next operation. It is not invoked for an operation that is
+ *              stopped. <h2>Low level driver</h2> @p
  *              ble_radio_lld_start_operation() is called from any context with
  *              the lock held. It programs the hardware and does not wait for
  *              the start time. It should return in a few microseconds, what
@@ -572,6 +573,10 @@ struct ble_radio_configurations {
  *              and that the event belongs to the current operation, then
  *              invokes @p _ble_radio_isr_reply_code_i() for each packet
  *              received, and @p _ble_radio_isr_end_code_i() once at the end.
+ *              In the @p HAL_DRV_STATE_STOPPING state an operation can still
+ *              be in progress. At its next event the handler makes the
+ *              hardware idle and invokes neither of them, the stop of the
+ *              operation follows.
  *
  * @name        Class @p hal_ble_radio_driver_c structures
  * @{

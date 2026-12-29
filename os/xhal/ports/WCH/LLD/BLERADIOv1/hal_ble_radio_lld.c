@@ -1468,6 +1468,11 @@ RADIO_RAM void ble_radio_lld_serve_interrupt(hal_ble_radio_driver_c *radiop) {
   radio_fence();
   if ((flags == 0U) || (radiop->state != HAL_DRV_STATE_ACTIVE)) {
     if (flags != 0U) {
+      /* The driver is being stopped but the operation is not yet. It must
+         not go on, the engine would send again.*/
+      if (radiop->step != BLE_RADIO_LLD_IDLE) {
+        radio_quiesce(radiop);
+      }
       radio_follow_counter(radiop);
     }
     chSysUnlockFromISR();

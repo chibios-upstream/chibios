@@ -128,18 +128,14 @@ msg_t __bleradio_start_impl(void *ip, const void *config) {
   hal_ble_radio_driver_c *self = (hal_ble_radio_driver_c *)ip;
   msg_t msg;
 
-  if (config == NULL) {
-    self->config = __bleradio_selcfg_impl(self, 0U);
-  }
-  else {
-    self->config = __bleradio_setcfg_impl(self, config);
-  }
+  /* Without a configuration the low level driver uses its default one, not the
+     first entry of the application table.*/
+  self->config = __bleradio_setcfg_impl(self, config);
   if (self->config == NULL) {
     return HAL_RET_CONFIG_ERROR;
   }
 
-  self->operation = NULL;
-  self->status    = BLE_RADIO_STATUS_DONE;
+  self->status = BLE_RADIO_STATUS_DONE;
 
   msg = ble_radio_lld_start(self);
   if (msg != HAL_RET_SUCCESS) {
@@ -161,26 +157,12 @@ msg_t __bleradio_start_impl(void *ip, const void *config) {
 void __bleradio_stop_impl(void *ip, driver_state_t prevstate) {
   hal_ble_radio_driver_c *self = (hal_ble_radio_driver_c *)ip;
 
-  /* An active operation is stopped, the STOPPING state discards late
-     events and no callback is invoked.*/
-  if (prevstate == HAL_DRV_STATE_ACTIVE) {
-    chSysLock();
-    ble_radio_lld_stop_operation(self);
-    self->status = BLE_RADIO_STATUS_STOPPED;
-    self->sequence++;
-    chSysUnlock();
-  }
+  /* An operation in progress is stopped, unless another context has done that
+     since the state changed. No callback is invoked in the STOPPING state.*/
+  (void)prevstate;
+  bleradioStopOperation(self);
 
   ble_radio_lld_stop(self);
-  self->operation = NULL;
-
-#if BLE_RADIO_USE_SYNCHRONIZATION == TRUE
-  /* Informing the waiting thread, if any.*/
-  chSysLock();
-  _ble_radio_wakeup_i(self, MSG_RESET);
-  chSchRescheduleS();
-  chSysUnlock();
-#endif
 }
 
 /**
@@ -394,12 +376,16 @@ void bleradioStopOperationI(void *ip) {
                 (self->state == HAL_DRV_STATE_ERROR),
                 "invalid state");
 
-  if (self->state == HAL_DRV_STATE_ACTIVE) {
+  /* The state does not tell, an operation can still be in progress while the
+     driver is being stopped.*/
+  if (self->operation != NULL) {
     ble_radio_lld_stop_operation(self);
     self->operation = NULL;
     self->status    = BLE_RADIO_STATUS_STOPPED;
     self->sequence++;
-    self->state     = HAL_DRV_STATE_READY;
+    if (self->state == HAL_DRV_STATE_ACTIVE) {
+      self->state   = HAL_DRV_STATE_READY;
+    }
     _ble_radio_wakeup_i(self, MSG_RESET);
   }
 }
@@ -456,8 +442,9 @@ msg_t bleradioSynchronizeS(void *ip, sysinterval_t timeout) {
       (self->state == HAL_DRV_STATE_ERROR)) {
     return MSG_OK;
   }
-  if (self->state != HAL_DRV_STATE_ACTIVE) {
-    /* Stopped, or being stopped by another thread.*/
+  if (self->operation == NULL) {
+    /* The driver is not started or its operation is already stopped. In the
+       STOPPING state before that the thread waits for it.*/
     return MSG_RESET;
   }
 
