@@ -167,6 +167,8 @@ static void rt_test_013_002_setup(void) {
 }
 
 static void rt_test_013_002_teardown(void) {
+  /* A failed assertion can leave the mutex locked.*/
+  chMtxUnlockAll();
   chMtxObjectDispose(&m1);
 }
 

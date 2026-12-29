@@ -212,6 +212,8 @@ static THD_FUNCTION(thread11M, p) {
   test_emit_token(*(char *)p);
 }
 
+static tprio_t tester_prio;
+
 static CH_MEM_GLOBAL_COHERENT_BSS thread_reference_t priority_chain_ref;
 
 static THD_FUNCTION(thread13L, p) {
@@ -559,6 +561,8 @@ static void rt_test_008_004_setup(void) {
 }
 
 static void rt_test_008_004_teardown(void) {
+  /* A failed assertion can leave the mutexes locked.*/
+  chMtxUnlockAll();
   test_wait_threads();
   chMtxObjectDispose(&m1);
   chMtxObjectDispose(&m2);
@@ -677,6 +681,8 @@ static void rt_test_008_005_setup(void) {
 }
 
 static void rt_test_008_005_teardown(void) {
+  /* A failed assertion can leave the mutexes locked.*/
+  chMtxUnlockAll();
   test_wait_threads();
   chMtxObjectDispose(&m1);
   chMtxObjectDispose(&m2);
@@ -811,6 +817,8 @@ static void rt_test_008_006_setup(void) {
 }
 
 static void rt_test_008_006_teardown(void) {
+  /* A failed assertion can leave the mutex locked.*/
+  chMtxUnlockAll();
   chMtxObjectDispose(&m1);
 }
 
@@ -928,6 +936,8 @@ static void rt_test_008_007_setup(void) {
 }
 
 static void rt_test_008_007_teardown(void) {
+  /* A failed assertion can leave the mutex locked.*/
+  chMtxUnlockAll();
   chMtxObjectDispose(&m1);
 }
 
@@ -1149,6 +1159,8 @@ static void rt_test_008_009_setup(void) {
 }
 
 static void rt_test_008_009_teardown(void) {
+  /* A failed assertion can leave the threads not joined.*/
+  test_wait_threads();
   chCondObjectDispose(&c1);
   chMtxObjectDispose(&m1);
 }
@@ -1337,9 +1349,13 @@ static const testcase_t rt_test_008_010 = {
 
 static void rt_test_008_011_setup(void) {
   chMtxObjectInit(&m1);
+  tester_prio = chThdGetPriorityX();
 }
 
 static void rt_test_008_011_teardown(void) {
+  /* A failed assertion can leave the mutex locked and the priority changed.*/
+  chMtxUnlockAll();
+  chThdSetPriority(tester_prio);
   test_wait_threads();
   chMtxObjectDispose(&m1);
 }
@@ -1361,7 +1377,8 @@ static void rt_test_008_011_execute(void) {
   test_set_step(2);
   {
     threads[0] = chThdCreateStatic(wa[0], WA_SIZE, prio - 1, thread1, "A");
-    chThdSleep(1);
+    /* A one tick sleep can end before the donor reaches the mutex.*/
+    chThdSleepMilliseconds(50);
     chSysLock();
     queued = chMtxQueueNotEmptyS(&m1);
     chSysUnlock();
@@ -1444,6 +1461,8 @@ static void rt_test_008_012_setup(void) {
 }
 
 static void rt_test_008_012_teardown(void) {
+  /* A failed assertion can leave the mutex locked.*/
+  chMtxUnlockAll();
   test_wait_threads();
   chCondObjectDispose(&c1);
   chMtxObjectDispose(&m1);
