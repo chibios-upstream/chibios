@@ -24,13 +24,17 @@
  * @{
  */
 
+#include <limits.h>
+
 #include "ch_test.h"
 
 /*===========================================================================*/
 /* Module local definitions.                                                 */
 /*===========================================================================*/
 
-#define MAX_FILLER 11
+/* Maximum number of octal digits of an unsigned long, excluding the sign:
+   11 where long has 32 bits, 22 where it has 64 bits.*/
+#define MAX_FILLER ((sizeof(unsigned long) * CHAR_BIT + 2U) / 3U)
 
 /*===========================================================================*/
 /* Module exported variables.                                                */
@@ -55,7 +59,7 @@ static char *test_ltoswd(char *p, long num, int radix, long divisor) {
 
   /* Unsigned arithmetic, mirroring chprintf(): the remainder and the
      division use the unsigned radix, so values at or above 2^31 and
-     the magnitude of LONG_MIN convert correctly on 32-bit targets.*/
+     the magnitude of LONG_MIN convert correctly.*/
   l = (unsigned long)num;
   if (divisor == 0) {
     ll = l;
