@@ -212,6 +212,11 @@ static THD_FUNCTION(thread11M, p) {
   test_emit_token(*(char *)p);
 }
 
+static THD_FUNCTION(thread11E, p) {
+
+  (void)p;
+}
+
 static tprio_t tester_prio;
 
 static CH_MEM_GLOBAL_COHERENT_BSS thread_reference_t priority_chain_ref;
@@ -633,6 +638,7 @@ static void rt_test_008_004_execute(void) {
   test_set_step(7);
   {
     chMtxUnlock(&m2);
+    test_assert(m2.owner == NULL, "still owned");
     test_assert(chThdGetPriorityX() == pa, "wrong priority level");
   }
   test_end_step(7);
@@ -641,6 +647,7 @@ static void rt_test_008_004_execute(void) {
   test_set_step(8);
   {
     chMtxUnlock(&m1);
+    test_assert(m1.owner == NULL, "still owned");
     test_assert(chThdGetPriorityX() == p, "wrong priority level");
   }
   test_end_step(8);
@@ -817,8 +824,11 @@ static void rt_test_008_006_setup(void) {
 }
 
 static void rt_test_008_006_teardown(void) {
-  /* A failed assertion can leave the mutex locked.*/
-  chMtxUnlockAll();
+  /* A failed assertion can leave the mutex locked, chMtxUnlockAll() is not
+     used because a mutex wrongly locked twice makes its list endless.*/
+  if (m1.owner == chThdGetSelfX()) {
+    chMtxUnlock(&m1);
+  }
   chMtxObjectDispose(&m1);
 }
 
@@ -1159,7 +1169,11 @@ static void rt_test_008_009_setup(void) {
 }
 
 static void rt_test_008_009_teardown(void) {
-  /* A failed assertion can leave the threads not joined.*/
+  /* A failed assertion can leave threads waiting or not joined, the function
+     under test is not used to wake them.*/
+  while (ch_queue_notempty(&c1.queue)) {
+    chCondSignal(&c1);
+  }
   test_wait_threads();
   chCondObjectDispose(&c1);
   chMtxObjectDispose(&m1);
@@ -1377,8 +1391,11 @@ static void rt_test_008_011_execute(void) {
   test_set_step(2);
   {
     threads[0] = chThdCreateStatic(wa[0], WA_SIZE, prio - 1, thread1, "A");
-    /* A one tick sleep can end before the donor reaches the mutex.*/
-    chThdSleepMilliseconds(50);
+    /* The next thread can only run, and end, when the donor is blocked.*/
+    threads[1] = chThdCreateStatic(wa[1], WA_SIZE, prio - 2,
+                                   thread11E, NULL);
+    chThdWait(threads[1]);
+    threads[1] = NULL;
     chSysLock();
     queued = chMtxQueueNotEmptyS(&m1);
     chSysUnlock();
@@ -1499,6 +1516,7 @@ static void rt_test_008_012_execute(void) {
     test_assert(msg == MSG_OK, "condition signal lost");
     test_assert(m1.owner == chThdGetSelfX(), "mutex not reacquired");
     chMtxUnlock(&m1);
+    test_assert(m1.owner == NULL, "still owned");
     test_wait_threads();
   }
   test_end_step(3);

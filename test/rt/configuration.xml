@@ -3594,6 +3594,11 @@ static THD_FUNCTION(thread11M, p) {
   test_emit_token(*(char *)p);
 }
 
+static THD_FUNCTION(thread11E, p) {
+
+  (void)p;
+}
+
 static tprio_t tester_prio;
 
 static CH_MEM_GLOBAL_COHERENT_BSS thread_reference_t priority_chain_ref;
@@ -4032,6 +4037,7 @@ test_assert(chThdGetPriorityX() == pb, "wrong priority level");]]></value>
               </tags>
               <code>
                 <value><![CDATA[chMtxUnlock(&m2);
+test_assert(m2.owner == NULL, "still owned");
 test_assert(chThdGetPriorityX() == pa, "wrong priority level");]]></value>
               </code>
             </step>
@@ -4045,6 +4051,7 @@ test_assert(chThdGetPriorityX() == pa, "wrong priority level");]]></value>
               </tags>
               <code>
                 <value><![CDATA[chMtxUnlock(&m1);
+test_assert(m1.owner == NULL, "still owned");
 test_assert(chThdGetPriorityX() == p, "wrong priority level");]]></value>
               </code>
             </step>
@@ -4206,8 +4213,11 @@ test_assert_sequence("DE", "invalid sequence");]]></value>
               <value><![CDATA[chMtxObjectInit(&m1);]]></value>
             </setup_code>
             <teardown_code>
-              <value><![CDATA[/* A failed assertion can leave the mutex locked.*/
-chMtxUnlockAll();
+              <value><![CDATA[/* A failed assertion can leave the mutex locked, chMtxUnlockAll() is not
+   used because a mutex wrongly locked twice makes its list endless.*/
+if (m1.owner == chThdGetSelfX()) {
+  chMtxUnlock(&m1);
+}
 chMtxObjectDispose(&m1);]]></value>
             </teardown_code>
             <local_variables>
@@ -4570,7 +4580,11 @@ test_assert_sequence("ABCDE", "invalid sequence");]]></value>
 chMtxObjectInit(&m1);]]></value>
             </setup_code>
             <teardown_code>
-              <value><![CDATA[/* A failed assertion can leave the threads not joined.*/
+              <value><![CDATA[/* A failed assertion can leave threads waiting or not joined, the function
+   under test is not used to wake them.*/
+while (ch_queue_notempty(&c1.queue)) {
+  chCondSignal(&c1);
+}
 test_wait_threads();
 chCondObjectDispose(&c1);
 chMtxObjectDispose(&m1);]]></value>
@@ -4803,8 +4817,11 @@ chMtxLock(&m1);]]></value>
               </tags>
               <code>
                 <value><![CDATA[threads[0] = chThdCreateStatic(wa[0], WA_SIZE, prio - 1, thread1, "A");
-/* A one tick sleep can end before the donor reaches the mutex.*/
-chThdSleepMilliseconds(50);
+/* The next thread can only run, and end, when the donor is blocked.*/
+threads[1] = chThdCreateStatic(wa[1], WA_SIZE, prio - 2,
+                               thread11E, NULL);
+chThdWait(threads[1]);
+threads[1] = NULL;
 chSysLock();
 queued = chMtxQueueNotEmptyS(&m1);
 chSysUnlock();
@@ -4931,6 +4948,7 @@ test_assert(chThdGetPriorityX() == prio + 1, "signaller not queued");]]></value>
                 <value><![CDATA[test_assert(msg == MSG_OK, "condition signal lost");
 test_assert(m1.owner == chThdGetSelfX(), "mutex not reacquired");
 chMtxUnlock(&m1);
+test_assert(m1.owner == NULL, "still owned");
 test_wait_threads();]]></value>
               </code>
             </step>
@@ -8679,7 +8697,9 @@ m1.cnt = MUTEX_MAX_RECURSION - (cnt_t)1;
 chMtxLock(&m1);
 test_assert(m1.cnt == MUTEX_MAX_RECURSION,
             "wrong recursion counter");
-chMtxUnlockAll();]]></value>
+chMtxUnlockAll();
+test_assert(m1.owner == NULL, "still owned");
+test_assert(m1.cnt == 0, "invalid recursion counter");]]></value>
               </code>
             </step>
             <step>
@@ -8698,7 +8718,9 @@ b = chMtxTryLock(&m1);
 test_assert(b, "recursive lock failed");
 test_assert(m1.cnt == MUTEX_MAX_RECURSION,
             "wrong recursion counter");
-chMtxUnlockAll();]]></value>
+chMtxUnlockAll();
+test_assert(m1.owner == NULL, "still owned");
+test_assert(m1.cnt == 0, "invalid recursion counter");]]></value>
               </code>
             </step>
           </steps>

@@ -185,6 +185,8 @@ static void rt_test_013_002_execute(void) {
     test_assert(m1.cnt == MUTEX_MAX_RECURSION,
                 "wrong recursion counter");
     chMtxUnlockAll();
+    test_assert(m1.owner == NULL, "still owned");
+    test_assert(m1.cnt == 0, "invalid recursion counter");
   }
   test_end_step(1);
 
@@ -200,6 +202,8 @@ static void rt_test_013_002_execute(void) {
     test_assert(m1.cnt == MUTEX_MAX_RECURSION,
                 "wrong recursion counter");
     chMtxUnlockAll();
+    test_assert(m1.owner == NULL, "still owned");
+    test_assert(m1.cnt == 0, "invalid recursion counter");
   }
   test_end_step(2);
 }
