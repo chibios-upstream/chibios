@@ -315,6 +315,9 @@
  *   Outside EP0, budget each IN maximum packet size and the larger of the
  *   two packet sizes for OUT, rounding each allocation up to four bytes.
  *   The demo sets `CH32_USB_USBHS_BUFFERS_SIZE` to 16 bytes.
+ * - **V407** uses the same driver on USBHS1, PA11 (D-) and PA12 (D+), as
+ *   `USBD1`. USBHS2 is not supported. The PLL reference is the undivided
+ *   HSE, which must be 20, 24, 25 or 32 MHz.
  * - **X035 HID1K** uses USBFS on PC17 (D+) and PC16 (D-). Match
  *   `CH32_USB_USBFS_VDD_5V` to MCU VDD. Use `TRUE` above 4 V as in the
  *   demo. `FALSE` is for 3.3 V and bypasses the regulator, which would
@@ -341,17 +344,71 @@
  * For a USB serial console, build one of the CDC tests below and look for
  * `XHAL USB CDC test` on the host serial port. All run at full speed.
  * In `source/usbcfg.c`, EP1 carries 64-byte packets in each direction
- * and EP2 IN carries 8-byte notifications. The V205 allocates 64 + 64 + 8
- * = 136 bytes. X035 and CH592F allocate three fixed 64-byte buffers, or
+ * and EP2 IN carries 8-byte notifications. V205 and V407 allocate
+ * 64 + 64 + 8 = 136 bytes. X035 and CH592F allocate three fixed 64-byte buffers, or
  * 192 bytes. The board-specific `portab.c` files check these budgets at
  * build time. The CH592F one also requires `CH5_USB_USBFS_SOF_NOTIFY`,
  * because the serial driver flushes short replies from that notification.
  *
  * @code{.sh}
  * make -C testxhal/USB_CDC -f make/ch32v205r_evt.make
+ * make -C testxhal/USB_CDC -f make/ch32v407v_evt.make
  * make -C testxhal/USB_CDC -f make/ch32x035f8u6.make
  * make -C testxhal/USB_CDC -f make/weact_ch592f.make
  * @endcode
+ *
+ * @section wch_v407_drivers CH32V407 peripheral drivers
+ *
+ * There are no drivers yet for the I2C, the SDIO and the second USB
+ * controller. A driver is enabled with `HAL_USE_xxx` in `xhalconf.h` and the
+ * instances with `CH32_xxx_USE_yyy` in `xmcuconf.h`. Pins are configured by
+ * the application or by the board file, drivers do not touch them.
+ *
+ * | Class | Objects | Low level driver | DMA |
+ * | ----- | ------- | ---------------- | --- |
+ * | ADC | ADCD1, ADCD2 | ADCv1 | DMA1 channels 12 and 13 |
+ * | CAN | CAND1 | CANv1 | - |
+ * | DAC | DACD1, DACD2 | DACv1 | DMA2 channels 3 and 4 |
+ * | EFL | EFLD1 | EFLv1 | - |
+ * | ETH | ETHD1 | ETHv1 | Own descriptors |
+ * | GPT | TIM1 to TIM8 | TIMv1 | - |
+ * | ICU, PWM | TIM1 to TIM5, TIM8 | TIMv1 | - |
+ * | I2S | I2SD2, I2SD3 | SPIv1 | As the SPI |
+ * | RTC | RTCD1 | RTCv1 | - |
+ * | SPI | SPID1 to SPID3 | SPIv1 | DMA1 2 to 5, DMA2 1 and 2 |
+ * | TRNG | TRNGD1 | RNGv1 | - |
+ * | WDG | WDGD1 | IWDGv1 | - |
+ *
+ * The DMA has no request multiplexer, the channel of each peripheral is
+ * fixed.
+ *
+ * Points to check in an application:
+ *
+ * - **SPI master** needs `SPI_HSCR_HSRXEN` in the `hscr` field at 50 MHz, the
+ *   data read is wrong without it. Not needed at 25 MHz and below, measured
+ *   between SPI2 and SPI3 with a 200 MHz PCLK. `SPI_HSCR_HSRXEN2` made about
+ *   half of the transfers fail in that test.
+ * - **SPI** divides PCLK by 256 at most, 781 kHz with a 200 MHz PCLK.
+ * - **ETH** uses the internal PHY and needs a 25 MHz HSE. The buffers and
+ *   the descriptors are in RAM and are sized by the `CH32_ETH_xxx` settings.
+ *   `ethCH32GetFactoryAddressX()` returns the address programmed by WCH.
+ * - **EFL** reads an erased word as `0xE339E339`, not `0xFFFFFFFF`. This is
+ *   what `efl_lld_verify_erase()` checks. A program storing data in flash
+ *   must use this value for the erased state, see `testxhal/EFL-MFS`.
+ * - **RTC** is a 32 bits seconds counter without calendar. The backup domain
+ *   clock is selected by `CH32_RTCSEL`.
+ * - **WDG** cannot be stopped once it is started.
+ *
+ * The low power modes, the window watchdog, the backup registers, the
+ * I3C, FSMC, LTDC and DVP units, the operational amplifiers and the USB host
+ * have no XHAL class. The registers are in the device header.
+ *
+ * Test applications for the CH32V407V EVT board are in the
+ * `cfg/ch32v407v_evt` directories of `testxhal`, the pins are set in each
+ * `portab.c`. The board has no user button, connect PB1 to 3.3V where a test
+ * waits for one. Add
+ * `BOARD=MORIATELIERS_CH32V407RE` to the make command line in order to build
+ * the demo or a test for that LQFP64 board, the signals are on the same pads.
  *
  * @section wch_refs Hardware references
  *
