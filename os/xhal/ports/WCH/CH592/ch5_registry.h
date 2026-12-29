@@ -57,6 +57,7 @@
 #define CH5_HAS_USBFS               TRUE
 #define WCH_USBFS_CH5               TRUE
 #define WCH_USBFS_SRAM_SIZE         (26U * 1024U)
+#define WCH_USBFS_DEBUG_PINS        FALSE
 /** @} */
 
 #endif /* CH5_REGISTRY_H */

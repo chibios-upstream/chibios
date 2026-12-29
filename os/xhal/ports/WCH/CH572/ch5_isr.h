@@ -43,6 +43,12 @@
 #define CH5_GPIOA_NUMBER            17U
 
 /*
+ * USB full-speed device.
+ */
+#define CH5_USBFS_HANDLER           Vector58
+#define CH5_USBFS_NUMBER            22U
+
+/*
  * UART units.
  */
 #define CH5_UART1_HANDLER           Vector6C

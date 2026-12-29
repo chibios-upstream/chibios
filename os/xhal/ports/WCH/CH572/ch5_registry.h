@@ -52,6 +52,16 @@
 #define CH5_HAS_UART1               TRUE
 #define CH5_HAS_UART2               FALSE
 #define CH5_HAS_UART3               FALSE
+
+/* USB attributes. The full speed controller, device mode, on PA0 (D-) and
+   PA1 (D+), datasheet chapter 16. The two pads are also the debug pins,
+   the driver takes them from the debug interface. WCH_USBFS_CH5 selects the
+   CH5 variant of the USBFSv2 driver. Its DMA addresses are offsets into the
+   SRAM, whose size limits them.*/
+#define CH5_HAS_USBFS               TRUE
+#define WCH_USBFS_CH5               TRUE
+#define WCH_USBFS_SRAM_SIZE         (12U * 1024U)
+#define WCH_USBFS_DEBUG_PINS        TRUE
 /** @} */
 
 #endif /* CH5_REGISTRY_H */
