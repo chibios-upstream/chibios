@@ -36,8 +36,9 @@
 /* Receive data events, served through the one-shot RX interrupt.*/
 #define RX_EVENTS                   (SIO_EV_RX_NOTEMPTY | SIO_EV_RX_IDLE)
 
-/* DesignWare busy-detect interrupt ID in IIR[3:0].*/
+/* DesignWare busy-detect and character-timeout interrupt IDs in IIR[3:0].*/
 #define UART_IIR_IID_BUSY           0x07U
+#define UART_IIR_IID_TIMEOUT        0x0CU
 
 /* Allowed MCR user configuration bits (auto RTS/CTS flow control).*/
 #define UART_MCR_CFG_MASK           (UART_MCR_AFCE | UART_MCR_RTS)
@@ -640,6 +641,7 @@ const SIOConfig *sio_lld_setcfg(SIODriver *siop, const SIOConfig *config) {
   (void)u->USR;
   u->FCR = UART_FCR_FIFOE | UART_FCR_RT_0 |
            UART_FCR_RFIFOR | UART_FCR_XFIFOR;
+  (void)u->RBR;
   u->MCR = config->mcr & UART_MCR_CFG_MASK;
   (void)u->LSR;
   siop->idle_delay = (sysinterval_t)ticks;
@@ -981,6 +983,11 @@ void sio_lld_serve_interrupt(SIODriver *siop) {
     }
     siop->rx_seen = true;
     events = siop->latched | SIO_EV_RX_NOTEMPTY;
+  }
+  else if ((iir & UART_IIR_IID) == UART_IIR_IID_TIMEOUT) {
+    /* DesignWare character-timeout (IID 0x0C) with an empty RX FIFO is only
+       cleared by reading RBR.*/
+    (void)siop->uart->RBR;
   }
   wakeups |= siop->latched & waited_events(siop);
   if ((lsr & UART_LSR_THRE) != 0U) {

@@ -234,7 +234,7 @@ static inline systime_t st_lld_get_counter(void) {
 static inline void st_lld_start_alarm(systime_t abstime) {
 
   UM32_ST_TIM->CCR1 = (uint32_t)abstime;
-  UM32_ST_TIM->SR   = 0U;
+  UM32_ST_TIM->SR   = ~TIM_SR_CC1IF;
 #if ST_LLD_NUM_ALARMS == 1
   UM32_ST_TIM->DIER = TIM_DIER_CC1IE;
 #else
@@ -354,7 +354,7 @@ static inline systime_t st_lld_get_alarm_n(unsigned alarm) {
 static inline void st_lld_start_alarm_n(unsigned alarm, systime_t abstime) {
 
   st_lld_set_alarm_n(alarm, abstime);
-  UM32_ST_TIM->SR    = 0U;
+  UM32_ST_TIM->SR    = ~(TIM_SR_CC1IF << alarm);
   UM32_ST_TIM->DIER |= (TIM_DIER_CC1IE << alarm);
 }
 

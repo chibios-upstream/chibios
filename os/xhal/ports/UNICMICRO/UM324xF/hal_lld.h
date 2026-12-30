@@ -138,6 +138,8 @@
  */
 /**
  * @brief   Disables the RCM/clock initialization in the HAL.
+ * @note    RCM write protection (@p RCM->RCMPR) is still unlocked so that
+ *          peripheral clock-gate and reset registers remain writable.
  */
 #if !defined(UM32_NO_INIT) || defined(__DOXYGEN__)
 #define UM32_NO_INIT                        FALSE

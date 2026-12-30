@@ -153,9 +153,11 @@ void um32_clock_init(void) {
   DWT->CYCCNT = 0U;
   DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
 
-#if !UM32_NO_INIT
-  /* Unlock RCM registers (left unlocked for peripheral clock gates).*/
+  /* Unlock RCM registers (RCMPR resets locked; left unlocked for peripheral
+     clock gates and resets even when UM32_NO_INIT is TRUE).*/
   RCM->RCMPR = UM32_RCM_UNLOCK_KEY;
+
+#if !UM32_NO_INIT
   RCM->CIER  = 0U;
 
   /* Ensure RCH is running and switch SYSCLK back to RCH before touching PLL0.*/
