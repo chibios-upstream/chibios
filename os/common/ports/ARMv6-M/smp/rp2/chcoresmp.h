@@ -250,11 +250,31 @@ __STATIC_INLINE void port_notify_instance(os_instance_t *oip) {
 }
 
 /**
+ * @brief   Returns the address of the kernel spinlock register.
+ * @note    The compiler does not see that the address is a constant, it
+ *          loads it from a literal. It would otherwise build the SIO base
+ *          and an offset in two registers, which takes four instructions
+ *          instead of one on this architecture.
+ *
+ * @return              The register address.
+ */
+__STATIC_FORCEINLINE volatile uint32_t *__port_spinlock_reg(void) {
+  volatile uint32_t *lp = &SIO->SPINLOCK[PORT_SPINLOCK_NUMBER];
+
+#if defined(__GNUC__)
+  __asm__ ("" : "+l" (lp));
+#endif
+
+  return lp;
+}
+
+/**
  * @brief   Takes the kernel spinlock.
  */
 __STATIC_INLINE void port_spinlock_take(void) {
+  volatile uint32_t *lp = __port_spinlock_reg();
 
-  while (unlikely(SIO->SPINLOCK[PORT_SPINLOCK_NUMBER] == 0U)) {
+  while (unlikely(*lp == 0U)) {
     if (port_is_panic_pending()) {
       /* The owner can have halted while holding the lock. Interrupts are
          masked here, therefore the FIFO handler cannot consume the panic
@@ -269,9 +289,10 @@ __STATIC_INLINE void port_spinlock_take(void) {
  * @brief   Releases the kernel spinlock.
  */
 __STATIC_INLINE void port_spinlock_release(void) {
+  volatile uint32_t *lp = __port_spinlock_reg();
 
   __DMB();
-  SIO->SPINLOCK[PORT_SPINLOCK_NUMBER] = (uint32_t)SIO;
+  *lp = (uint32_t)lp;
 }
 
 /**
