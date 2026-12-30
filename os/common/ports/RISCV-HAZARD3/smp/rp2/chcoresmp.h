@@ -221,7 +221,7 @@ __STATIC_FORCEINLINE bool port_is_panic_pending(void) {
  */
 static inline void port_spinlock_take(void) {
 
-  while (SIO->SPINLOCK[PORT_SPINLOCK_NUMBER] == 0U) {
+  while (unlikely(SIO->SPINLOCK[PORT_SPINLOCK_NUMBER] == 0U)) {
     if (port_is_panic_pending()) {
       /* The owner can have halted while holding the lock. Interrupts are
          masked here, therefore the FIFO handler cannot consume the panic
