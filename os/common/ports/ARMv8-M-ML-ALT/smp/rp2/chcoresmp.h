@@ -60,6 +60,22 @@
 /*===========================================================================*/
 
 /**
+ * @brief   Enables the use of the WFI instruction in the idle thread loop.
+ * @note    Overrides the default in chcore.h. The idle loop is normally
+ *          fetched from flash, without WFI an idle core keeps generating
+ *          fetches that can contend with the other core for the XIP bus
+ *          ports.
+ * @note    With WFI @p CH_CFG_IDLE_LOOP_HOOK() only runs after the core has
+ *          been woken up. Set this to @p FALSE if the hook must run
+ *          continuously.
+ * @note    The former name @p PORT_ENABLE_WFI_IDLE, if defined, is handled
+ *          in chcore.h.
+ */
+#if !defined(CORTEX_ENABLE_WFI_IDLE) && !defined(PORT_ENABLE_WFI_IDLE)
+#define CORTEX_ENABLE_WFI_IDLE          TRUE
+#endif
+
+/**
  * @brief   Spinlock to be used by the port layer.
  * @details RP2350-E2 permits unrelated SIO writes to release certain
  *          spinlocks on A2, A3, and A4 silicon. The default selects an
