@@ -13,19 +13,20 @@ PLATFORMINC := $(CHIBIOS)/os/common/ext/WCH/CH572 \
 ifeq ($(USE_SMART_BUILD),yes)
 
 # Configuration files directory
-ifeq ($(HALCONFDIR),)
+ifeq ($(XHALCONFDIR),)
   ifeq ($(CONFDIR),)
-    HALCONFDIR = .
+    XHALCONFDIR = .
   else
-    HALCONFDIR := $(CONFDIR)
+    XHALCONFDIR := $(CONFDIR)
   endif
 endif
 
-HALCONF := $(strip $(shell grep -E "\#define" $(HALCONFDIR)/xhalconf.h))
+HALCONF := $(strip $(shell grep -E "\#define" $(XHALCONFDIR)/xhalconf.h))
 endif
 
 # Drivers compatible with the platform.
 include $(CHIBIOS)/os/xhal/ports/WCH/LLD/GPIOv3/driver.mk
+include $(CHIBIOS)/os/xhal/ports/WCH/LLD/BLERADIOv1/driver.mk
 include $(CHIBIOS)/os/xhal/ports/WCH/LLD/UARTv1/driver.mk
 
 # Shared variables

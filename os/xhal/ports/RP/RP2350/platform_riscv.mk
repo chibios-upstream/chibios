@@ -21,15 +21,15 @@ PLATFORMINC := $(CHIBIOS)/os/xhal/ports/common/RISCV-HAZARD3 \
 ifeq ($(USE_SMART_BUILD),yes)
 
 # Configuration files directory
-ifeq ($(HALCONFDIR),)
+ifeq ($(XHALCONFDIR),)
   ifeq ($(CONFDIR),)
-    HALCONFDIR = .
+    XHALCONFDIR = .
   else
-    HALCONFDIR := $(CONFDIR)
+    XHALCONFDIR := $(CONFDIR)
   endif
 endif
 
-HALCONF := $(strip $(shell cat $(HALCONFDIR)/xhalconf.h | grep -E "\#define"))
+HALCONF := $(strip $(shell cat $(XHALCONFDIR)/xhalconf.h | grep -E "\#define"))
 
 else
 endif
@@ -40,6 +40,7 @@ include $(CHIBIOS)/os/xhal/ports/RP/LLD/DMAv1/driver.mk
 # EFLv1 is absent, the RP2350 XIP safety hooks park the other core using
 # the SMP port lockout services which the Hazard3 port does not provide.
 include $(CHIBIOS)/os/xhal/ports/RP/LLD/GPIOv1/driver.mk
+include $(CHIBIOS)/os/xhal/ports/RP/LLD/PIOv1/driver.mk
 include $(CHIBIOS)/os/xhal/ports/RP/LLD/PWMv1/driver.mk
 include $(CHIBIOS)/os/xhal/ports/RP/LLD/SPIv1/driver.mk
 # The Hazard3 port owns its core-local MTIME/MTIMECMP system timer.
