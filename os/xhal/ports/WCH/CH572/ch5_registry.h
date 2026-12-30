@@ -63,6 +63,17 @@
 #define WCH_USBFS_CH5               TRUE
 #define WCH_USBFS_SRAM_SIZE         (12U * 1024U)
 #define WCH_USBFS_DEBUG_PINS        TRUE
+
+/* Radio attributes. The type selects the register layout and the settings,
+   the base address is the one of the memory that the radio can access. The
+   radio of the CH570 does not support Bluetooth.*/
+#if defined(CH572D)
+#define CH5_HAS_RADIO               TRUE
+#else
+#define CH5_HAS_RADIO               FALSE
+#endif
+#define CH5_RADIO_TYPE              572U
+#define CH5_RADIO_RAM_BASE          0x20000000U
 /** @} */
 
 #endif /* CH5_REGISTRY_H */
