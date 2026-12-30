@@ -309,11 +309,23 @@ __STATIC_FORCEINLINE rtcnt_t port_rt_get_counter_value(void) {
 
 /**
  * @brief   Returns a core index.
+ * @note    The compiler is allowed to merge multiple reads into one, the
+ *          value cannot change within a function because threads do not
+ *          migrate between cores.
  * @return              The core identifier from 0 to @p PORT_CORES_NUMBER - 1.
  */
 __STATIC_INLINE core_id_t port_get_core_id(void) {
+#if defined(__GNUC__) || defined(__DOXYGEN__)
+  uint32_t id;
+
+  /* Not volatile, see the note above.*/
+  __asm__ ("ldr %0, [%1]" : "=l" (id) : "l" (&SIO->CPUID));
+
+  return (core_id_t)id;
+#else
 
   return SIO->CPUID;
+#endif
 }
 
 /*===========================================================================*/
