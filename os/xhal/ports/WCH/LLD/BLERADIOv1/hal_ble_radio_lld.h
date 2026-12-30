@@ -57,11 +57,11 @@
 #define BLE_RADIO_MAX_PAYLOAD_SIZE          251U
 #define BLE_RADIO_BUFFERS_ALIGNMENT         4U
 #if CH5_RADIO_TYPE == 572U
-#define BLE_RADIO_START_LEAD_TIME           350U
+#define BLE_RADIO_START_LEAD_TIME           (350U + BLE_RADIO_LLD_START_EXTRA)
 #define BLE_RADIO_REPLY_TIME                25U
 #define BLE_RADIO_TIME_ERROR                110U
 #else
-#define BLE_RADIO_START_LEAD_TIME           270U
+#define BLE_RADIO_START_LEAD_TIME           (270U + BLE_RADIO_LLD_START_EXTRA)
 #define BLE_RADIO_REPLY_TIME                45U
 #define BLE_RADIO_TIME_ERROR                90U
 #endif
@@ -100,6 +100,18 @@
 #endif
 
 /**
+ * @brief   Starts the operations with code in flash memory.
+ * @details Saves about 430 bytes of SRAM. A start then takes longer, with
+ *          interrupts masked, and @p BLE_RADIO_START_LEAD_TIME is longer. The
+ *          interrupt path of the driver stays in SRAM, the time to reply does
+ *          not change.
+ * @note    The default is @p FALSE.
+ */
+#if !defined(CH5_BLE_RADIO_COMPACT) || defined(__DOXYGEN__)
+#define CH5_BLE_RADIO_COMPACT               FALSE
+#endif
+
+/**
  * @brief   Radio interrupt priority level setting.
  * @details A reply is late if other interrupts and critical sections hold off
  *          this one for too long.
@@ -120,6 +132,18 @@
 
 #if (CH5_BLE_RADIO_USE_LE_2M != FALSE) && (CH5_BLE_RADIO_USE_LE_2M != TRUE)
 #error "invalid CH5_BLE_RADIO_USE_LE_2M value"
+#endif
+
+#if (CH5_BLE_RADIO_COMPACT != FALSE) && (CH5_BLE_RADIO_COMPACT != TRUE)
+#error "invalid CH5_BLE_RADIO_COMPACT value"
+#endif
+
+/* Allowance for the start of an operation from flash memory, an estimate for
+   about 200 instructions.*/
+#if (CH5_BLE_RADIO_COMPACT == TRUE) || defined(__DOXYGEN__)
+#define BLE_RADIO_LLD_START_EXTRA           50U
+#else
+#define BLE_RADIO_LLD_START_EXTRA           0U
 #endif
 
 #if (CH5_BLE_RADIO_USE_RADIO1 != FALSE) && (CH5_BLE_RADIO_USE_RADIO1 != TRUE)
