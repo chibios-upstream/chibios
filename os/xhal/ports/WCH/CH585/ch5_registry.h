@@ -40,6 +40,7 @@
 /* GPIO attributes. Masks of the pads bonded out in the package.*/
 #define CH5_GPIOA_MASK              0x00FFFFU
 #define CH5_GPIOB_MASK              0xFFFFFFU
+#define CH5_GPIO_HAS_SET            TRUE
 /* The CH585 has edge polarity in OUT but no EDGE_TYPE registers.
    Keep the default interrupt routing for PB8 and PB9.*/
 #define CH5_GPIO_SOFT_EDGES         TRUE
@@ -50,6 +51,12 @@
 #define CH5_HAS_UART1               TRUE
 #define CH5_HAS_UART2               TRUE
 #define CH5_HAS_UART3               TRUE
+
+/* Radio attributes. The type selects the register layout and the settings,
+   the base address is the one of the memory that the radio can access.*/
+#define CH5_HAS_RADIO               TRUE
+#define CH5_RADIO_TYPE              585U
+#define CH5_RADIO_RAM_BASE          0x20000000U
 /** @} */
 
 #endif /* CH5_REGISTRY_H */

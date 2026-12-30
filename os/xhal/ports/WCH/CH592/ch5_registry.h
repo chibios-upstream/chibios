@@ -40,6 +40,7 @@
 /* GPIO attributes. Masks of the pads bonded out in the package.*/
 #define CH5_GPIOA_MASK              0x00FF30U
 #define CH5_GPIOB_MASK              0xC0FC90U
+#define CH5_GPIO_HAS_SET            TRUE
 /* EDGE_TYPE selects both edges in hardware. The driver re-arms the lines
    whose bit does not read back.*/
 #define CH5_GPIO_SOFT_EDGES         FALSE
@@ -57,6 +58,12 @@
 #define CH5_HAS_USBFS               TRUE
 #define WCH_USBFS_CH5               TRUE
 #define WCH_USBFS_SRAM_SIZE         (26U * 1024U)
+
+/* Radio attributes. The type selects the register layout and the settings,
+   the base address is the one of the memory that the radio can access.*/
+#define CH5_HAS_RADIO               TRUE
+#define CH5_RADIO_TYPE              592U
+#define CH5_RADIO_RAM_BASE          0x20000000U
 /** @} */
 
 #endif /* CH5_REGISTRY_H */
