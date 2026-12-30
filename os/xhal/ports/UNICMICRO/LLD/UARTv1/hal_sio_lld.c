@@ -95,6 +95,7 @@ SIODriver SIOD6;
 
 /**
  * @brief   Driver default configuration.
+ * @note    In this implementation it is: SIO_DEFAULT_BITRATE-8-N-1.
  */
 static const SIOConfig default_config = SIO_DEFAULT_CONFIGURATION;
 
@@ -128,10 +129,16 @@ static inline sioevents_t waited_events(SIODriver *siop) {
 
 /**
  * @brief   Latches the line status events.
+ * @details Keeps event decoding off the per-byte path. The original status
+ *          is returned so that @p sample_status() can tail-call this
+ *          function.
  *
  * @param[in] siop      pointer to the @p SIODriver object
  * @param[in] lsr       sampled LSR register value
  * @param[in] notify    pend the UART interrupt for newly latched events
+ *                      that are enabled or awaited; the waiters are
+ *                      notified even if the event is cleared before the
+ *                      interrupt is served
  * @return              The @p lsr value.
  */
 CC_NO_INLINE
@@ -139,6 +146,10 @@ static uint32_t latch_status(SIODriver *siop, uint32_t lsr, bool notify) {
   sioevents_t flags = 0U;
 
   if ((lsr & UART_LSR_OE) != 0U) {
+    /* A new frame can overrun a full FIFO without changing its level.
+       Invalidate the sample even if this error is already latched. The
+       idle query then reports activity immediately and the next FIFO
+       observation restarts the timer outside this status poll.*/
     siop->rxcount = UINT8_MAX;
     flags |= SIO_EV_OVERRUN_ERR;
   }
@@ -156,12 +167,16 @@ static uint32_t latch_status(SIODriver *siop, uint32_t lsr, bool notify) {
     siop->tx_pending = false;
   }
 
+  /* The ISR itself is already about to deliver the sampled events.*/
   flags &= ~siop->latched;
   siop->latched |= flags;
   if (notify && (flags != 0U)) {
     sioevents_t waited = waited_events(siop);
 
     if ((flags & (siop->enabled | waited)) != 0U) {
+      /* A get-and-clear in the same critical zone can consume the latch
+         before the ISR runs. The present waiters are notified from this
+         separate record; the application-visible latch stays clearable.*/
       siop->wakeups |= flags & waited;
       nvicSetPending(siop->irq);
     }
@@ -170,7 +185,10 @@ static uint32_t latch_status(SIODriver *siop, uint32_t lsr, bool notify) {
 }
 
 /**
- * @brief   Samples the destructive line status register under system lock.
+ * @brief   Samples the line status register.
+ * @details Reads the destructive LSR under the system lock. Polling for TX
+ *          completion must preserve RX errors even if the hardware drops
+ *          the IRQ.
  *
  * @param[in] siop      pointer to the @p SIODriver object
  * @param[in] notify    pend the UART interrupt for newly latched events
@@ -189,6 +207,11 @@ static uint32_t sample_status(SIODriver *siop, bool notify) {
 
 /**
  * @brief   Returns whether THRE must start a transmission end check.
+ * @details With synchronization enabled a thread can wait for completion
+ *          even when @p SIO_EV_TX_END notifications are masked. A late
+ *          waiter starts a timer when sampling the shift register under
+ *          the system lock. Callback-only writes with @p SIO_EV_TX_END
+ *          disabled need no extra IRQ.
  *
  * @param[in] siop      pointer to the @p SIODriver object
  * @return              @p true if a completion timer check is required.
@@ -204,6 +227,10 @@ static inline bool needs_tx_check(SIODriver *siop) {
 
 /**
  * @brief   Updates the UART interrupt enables.
+ * @details Data interrupts are one-shot. A read or write arms the
+ *          corresponding source again. @p UART_IER_ETBEI (THRE) also starts
+ *          the final shift-register check, for the @p SIO_EV_TX_END event
+ *          or its waiter.
  *
  * @param[in] siop      pointer to the @p SIODriver object
  */
@@ -225,6 +252,7 @@ static void set_irqs(SIODriver *siop) {
 
 /**
  * @brief   Transmission end check timer callback.
+ * @note    Both timer paths defer notification to the peripheral's own ISR.
  *
  * @param[in] vtp       pointer to the @p virtual_timer_t object
  * @param[in] arg       pointer to the @p SIODriver object
@@ -237,7 +265,9 @@ static void tx_check(virtual_timer_t *vtp, void *arg) {
 }
 
 /**
- * @brief   Ends the receiver idle state when a receive burst is in progress.
+ * @brief   Ends the receiver idle state, a receive burst is in progress.
+ * @details An idle event not yet delivered is kept; it marks the end of
+ *          the previous burst.
  *
  * @param[in] siop      pointer to the @p SIODriver object
  */
@@ -254,6 +284,11 @@ static void rx_end_idle(SIODriver *siop) {
 
 /**
  * @brief   Receive idle check timer callback.
+ * @details The timer is restarted while the RX FIFO level (@p RFL) changes;
+ *          the receiver enters the idle state and the idle event is latched
+ *          after a quiet interval. While unread frames keep
+ *          @p UART_IER_ERBFI masked the timer keeps watching @p RFL, so
+ *          that a new burst ends the idle state.
  *
  * @param[in] vtp       pointer to the @p virtual_timer_t object
  * @param[in] arg       pointer to the @p SIODriver object
@@ -274,6 +309,8 @@ static void rx_check(virtual_timer_t *vtp, void *arg) {
     if (!siop->rx_idle) {
       siop->rx_idle = true;
       siop->latched |= SIO_EV_RX_IDLE;
+      /* The waiter is notified even if the event is cleared before the
+         UART interrupt is served.*/
       siop->wakeups |= waited_events(siop) & SIO_EV_RX_IDLE;
       if (((siop->enabled | siop->wakeups) & SIO_EV_RX_IDLE) != 0U) {
         nvicSetPending(siop->irq);
@@ -287,7 +324,8 @@ static void rx_check(virtual_timer_t *vtp, void *arg) {
 }
 
 /**
- * @brief   Records receiver activity and restarts the idle timer.
+ * @brief   Records receiver activity.
+ * @details Ends the idle state and restarts the idle detection timer.
  *
  * @param[in] siop      pointer to the @p SIODriver object
  */
@@ -302,6 +340,10 @@ static void rx_activity(SIODriver *siop) {
 
 /**
  * @brief   Tracks receiver activity after a FIFO observation.
+ * @details FIFO growth or an observed overrun restarts idle detection.
+ *          Otherwise the idle timer is started if none is running and a
+ *          receive burst is in progress or unread frames keep
+ *          @p UART_IER_ERBFI masked; an existing deadline is kept.
  *
  * @param[in] siop      pointer to the @p SIODriver object
  * @param[in] grew      @p true if the FIFO grew or its sample was invalidated
@@ -620,7 +662,9 @@ const SIOConfig *sio_lld_setcfg(SIODriver *siop, const SIOConfig *config) {
     return NULL;
   }
 
-  /* Four maximum-length frames (48 bit times) plus one tick for rounding.*/
+  /* Four maximum-length frames (48 bit times) plus one tick for rounding,
+     rounded up. Split the division so that the products cannot overflow,
+     then reject delays that do not fit a system interval.*/
   ticks = CH_CFG_ST_FREQUENCY / baud;
   extra = (((48U * (CH_CFG_ST_FREQUENCY % baud)) + baud - 1U) / baud) + 1U;
   if (ticks > (((uint32_t)TIME_MAX_INTERVAL - extra) / 48U)) {
@@ -639,6 +683,10 @@ const SIOConfig *sio_lld_setcfg(SIODriver *siop, const SIOConfig *config) {
   u->DLH = (intdiv >> 8U) & 0xFFU;
   u->LCR = config->lcr;
   (void)u->USR;
+  /* Coalesce RX interrupts at 4 characters (UART_FCR_RT_0); short tails
+     raise the character-timeout interrupt (IID 0x0C) after four frame
+     times even below the FIFO threshold. Flushing RFIFOR does not clear a
+     pending timeout, so read the empty RBR once before leaving loopback.*/
   u->FCR = UART_FCR_FIFOE | UART_FCR_RT_0 |
            UART_FCR_RFIFOR | UART_FCR_XFIFOR;
   (void)u->RBR;
@@ -685,6 +733,8 @@ const hal_sio_config_t *sio_lld_selcfg(SIODriver *siop,
 
 /**
  * @brief   Enable flags change notification.
+ * @details The interrupt sources are updated and the UART interrupt is
+ *          pended if a newly enabled event is already pending.
  *
  * @param[in] siop      pointer to the @p SIODriver object
  *
@@ -716,9 +766,14 @@ void sio_lld_update_enable_flags(SIODriver *siop) {
 
 /**
  * @brief   Determines if RX has pending error events to be read and cleared.
+ * @note    Only error and protocol errors are handled, data events are not
+ *          considered.
+ * @note    Can be called from any context.
  *
  * @param[in] siop      pointer to the @p SIODriver object
- * @return              The RX error events status.
+ * @return              The RX error events.
+ * @retval false        if RX has no pending events
+ * @retval true         if RX has pending events
  *
  * @notapi
  */
@@ -734,6 +789,14 @@ bool sio_lld_has_rx_errors(SIODriver *siop) {
 
 /**
  * @brief   Determines the activity state of the receiver.
+ * @details A growing FIFO (@p RFL) or an observed overrun ends the idle
+ *          state. Clearing @p SIO_EV_RX_IDLE does not change this state.
+ *          A loop on @p sioSynchronizeRXIdle() must first wait for new
+ *          data using @p sioSynchronizeRX(), else it spins on a quiet
+ *          line. The lock-free query checks the sample and state on both
+ *          sides of the @p RFL read; an intervening update ends the idle
+ *          state for at least the idle delay.
+ * @note    Can be called from any context.
  *
  * @param[in] siop      pointer to the @p SIODriver object
  * @return              The RX activity state.
@@ -754,6 +817,7 @@ bool sio_lld_is_rx_idle(SIODriver *siop) {
 
 /**
  * @brief   Determines the transmission state.
+ * @note    Can be called from any context.
  *
  * @param[in] siop      pointer to the @p SIODriver object
  * @return              The TX state.
@@ -768,6 +832,8 @@ bool sio_lld_is_tx_ongoing(SIODriver *siop) {
 
   ongoing = (sample_status(siop, true) & UART_LSR_TEMT) == 0U;
 #if SIO_USE_SYNCHRONIZATION == TRUE
+  /* The caller installs sync_txend before releasing its outer lock.
+     A masked THRE may already have come and gone. Check TEMT next tick.*/
   if (ongoing && siop->tx_pending &&
       ((siop->enabled & SIO_EV_TX_END) == 0U) &&
       !chVTIsArmedI(&siop->txvt)) {
@@ -808,6 +874,8 @@ sioevents_t sio_lld_get_and_clear_events(SIODriver *siop,
   syssts_t sts = chSysGetStatusAndLockX();
   sioevents_t pending = get_events(siop) & events;
 
+  /* Data readiness is a level and cannot be acknowledged here. Waiter
+     notifications are kept apart and not consumed.*/
   siop->latched &= ~pending;
   siop->delivered &= ~(pending & ~SIO_EV_ALL_DATA);
   chSysRestoreStatusX(sts);
@@ -829,11 +897,14 @@ sioevents_t sio_lld_get_and_clear_errors(SIODriver *siop) {
 
 /**
  * @brief   Reads data from the RX FIFO.
+ * @details The function is not blocking, it reads frames until the RX
+ *          FIFO is empty without waiting.
  *
  * @param[in] siop      pointer to the @p SIODriver object
  * @param[out] buffer   pointer to the buffer for read frames
  * @param[in] n         maximum number of frames to be read
  * @return              The number of frames copied into the buffer.
+ * @retval 0            if the RX FIFO is empty.
  *
  * @notapi
  */
@@ -843,6 +914,7 @@ size_t sio_lld_read(SIODriver *siop, uint8_t *buffer, size_t n) {
   size_t rd = 0U;
 
   while ((rd < n) && !sio_lld_is_rx_empty(siop)) {
+    /* Capture the status of this frame before advancing the FIFO.*/
     (void)sample_status(siop, true);
     buffer[rd++] = (uint8_t)siop->uart->RBR;
   }
@@ -852,6 +924,8 @@ size_t sio_lld_read(SIODriver *siop, uint8_t *buffer, size_t n) {
 
     siop->rx_seen = false;
     siop->delivered &= ~SIO_EV_RX_NOTEMPTY;
+    /* Detect growth before or during the read, including an overrun
+       that invalidated the sample. Draining idle data keeps it idle.*/
     grew = (count != siop->rxcount) || ((rd + (size_t)left) != (size_t)count);
     siop->rxcount = left;
     rx_track(siop, grew);
@@ -863,11 +937,14 @@ size_t sio_lld_read(SIODriver *siop, uint8_t *buffer, size_t n) {
 
 /**
  * @brief   Writes data into the TX FIFO.
+ * @details The function is not blocking, it writes frames until there
+ *          is space available without waiting.
  *
  * @param[in] siop      pointer to the @p SIODriver object
  * @param[in] buffer    pointer to the buffer of frames to be written
  * @param[in] n         maximum number of frames to be written
  * @return              The number of frames copied from the buffer.
+ * @retval 0            if the TX FIFO is full.
  *
  * @notapi
  */
@@ -894,7 +971,8 @@ size_t sio_lld_write(SIODriver *siop, const uint8_t *buffer, size_t n) {
  * @brief   Returns one frame from the RX FIFO.
  *
  * @param[in] siop      pointer to the @p SIODriver object
- * @return              The frame from RX FIFO or @p MSG_TIMEOUT.
+ * @return              The frame from RX FIFO.
+ * @retval MSG_TIMEOUT  if the RX FIFO is empty.
  *
  * @notapi
  */
@@ -909,6 +987,7 @@ msg_t sio_lld_get(SIODriver *siop) {
 
 /**
  * @brief   Pushes one frame into the TX FIFO.
+ * @note    If the FIFO is full then the frame is discarded.
  *
  * @param[in] siop      pointer to the @p SIODriver object
  * @param[in] data      frame to be written
@@ -923,11 +1002,13 @@ void sio_lld_put(SIODriver *siop, uint_fast16_t data) {
 
 /**
  * @brief   Control operation on a serial port.
+ * @note    No control operations are implemented.
  *
  * @param[in] siop      pointer to the @p SIODriver object
  * @param[in] operation control operation code
  * @param[in,out] arg   operation argument
  * @return              The control operation status.
+ * @retval HAL_RET_UNKNOWN_CTL if the operation is not supported.
  *
  * @notapi
  */
@@ -954,6 +1035,9 @@ void sio_lld_serve_interrupt(SIODriver *siop) {
 
   chSysLockFromISR();
 
+  /* While the driver is stopping the interrupt sources are masked and the
+     events discarded; the stop path resets the UART shortly after and
+     releases the waiters with MSG_RESET.*/
   if (siop->state == HAL_DRV_STATE_STOPPING) {
     siop->uart->IER = 0U;
     (void)siop->uart->USR;
@@ -964,7 +1048,9 @@ void sio_lld_serve_interrupt(SIODriver *siop) {
     return;
   }
 
-  /* Acknowledge IIR (and USR if DesignWare raised busy-detect IID 0x07).*/
+  /* Reading IIR acknowledges THRE (and reading USR clears DesignWare
+     busy-detect IID 0x07). Sample all sources, including any event saved
+     by a concurrent X-class status query, before rearming interrupts.*/
   iir = siop->uart->IIR;
   if ((iir & UART_IIR_IID) == UART_IIR_IID_BUSY) {
     (void)siop->uart->USR;
@@ -977,6 +1063,7 @@ void sio_lld_serve_interrupt(SIODriver *siop) {
   if (((lsr & UART_LSR_DR) != 0U) || !sio_lld_is_rx_empty(siop)) {
     bool grew = (uint8_t)siop->uart->RFL != siop->rxcount;
 
+    /* Frames left by a partial read are not new activity.*/
     rx_track(siop, grew);
     if (grew) {
       wakeups &= ~SIO_EV_RX_IDLE;
@@ -989,6 +1076,8 @@ void sio_lld_serve_interrupt(SIODriver *siop) {
        cleared by reading RBR.*/
     (void)siop->uart->RBR;
   }
+  /* Waiters are notified of their latched events even if callbacks for
+     them are masked.*/
   wakeups |= siop->latched & waited_events(siop);
   if ((lsr & UART_LSR_THRE) != 0U) {
     events |= SIO_EV_TX_NOTFULL;
@@ -996,8 +1085,12 @@ void sio_lld_serve_interrupt(SIODriver *siop) {
       chVTSetI(&siop->txvt, 1U, tx_check, siop);
     }
   }
+  /* RX waiters must see errors even when callbacks for them are masked
+     or the events have already been cleared by polling.*/
   rx_errors = ((events | wakeups) & RX_ERRORS) != 0U;
   events &= siop->enabled & ~siop->delivered;
+  /* Without a callback, RX data stays undelivered: UART_IER_ERBFI stays
+     masked until a read, and a later enable update replays it.*/
   siop->delivered |= siop->cb != NULL ? events
                                       : events & ~SIO_EV_RX_NOTEMPTY;
   wakeups |= events;

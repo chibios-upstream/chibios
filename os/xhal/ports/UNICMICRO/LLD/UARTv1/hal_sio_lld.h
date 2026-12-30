@@ -21,6 +21,10 @@
  *          baud rate divisor). The UART has no shift-register-empty
  *          interrupt, so transmission completion is checked after TX FIFO
  *          empty at system tick resolution.
+ * @note    With @p SIO_EV_RX_IDLE enabled, observed FIFO activity starts
+ *          a virtual timer for 48 bit times rounded up to ticks plus
+ *          one tick. The driver infers idle from FIFO activity; a full
+ *          FIFO cannot show further growth. Read the pad for line level.
  *
  * @addtogroup SIO
  * @{
