@@ -23,6 +23,14 @@ ifneq ($(filter peripheral secure secure-soak keyboard,$(MODE)),)
   include $(BLE_BIND_DIR)/ble_xhal.mk
 else ifneq ($(filter uart soak,$(MODE)),)
   include $(BLE_HOST_DIR)/ble.mk
+  ALLCSRC += $(BLE_BIND_DIR)/ble_radio_xhal.c $(BLE_BIND_DIR)/ble_packet_xhal.c
+else
+  # The other modes only use the radio events of the binding.
+  ALLCSRC += $(BLE_BIND_DIR)/ble_radio_xhal.c
+endif
+ifneq ($(filter adv bench secure-soak,$(MODE)),)
+  # Report the time taken by the reply callback.
+  override USE_COPT += -DBLE_EVENT_TIMING=1
 endif
 ifeq ($(BATTERY_TEST),1)
   ifneq ($(MODE),secure)
@@ -79,11 +87,7 @@ override DEPDIR := $(OUT)/.dep/$(VARIANT)
 override PROJECT := radio
 override LDSCRIPT := CH592-radio.ld
 USE_PROCESS_STACKSIZE := $(if $(filter secure secure-soak keyboard,$(MODE)),0x1800,0x800)
-ALLCSRC += radio.c radio_lld.c
 include $(CHIBIOS)/demos/WCH/$(BASE)/Makefile
-
-# The AUTO reply decision must not consult a switch table in flash.
-$(OBJDIR)/radio_lld.o: CFLAGS += -fno-jump-tables
 
 .PHONY: check-image
 check-image: all

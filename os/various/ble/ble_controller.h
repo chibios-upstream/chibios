@@ -102,7 +102,7 @@ bool bleControllerExpired(const ble_controller_t *c, uint32_t now);
  * @param[in,out] c        connection and sequence state
  * @param[in] arg          application callback context
  * @param[out] window      absolute scheduling bounds and selected channel
- * @return                 True if the radio plan can be built.
+ * @return                 True if the event can take place.
  *
  * @api
  */

@@ -1,58 +1,52 @@
 /* SPDX-License-Identifier: Apache-2.0
  * Copyright (c) 2026 Eric Molitor */
 #include "ble_peripheral_xhal.h"
-#include "ble_radio_xhal.h"
+#include <string.h>
 
-static msg_t exchange(RadioDriver *rp, radio_plan_t *p, radio_result_t *r) {
-  msg_t msg = bleRadioExchange(rp, p, TIME_MS2I(50), r);
-
-  if (msg == MSG_OK && (r->status == RADIO_CANCELLED || r->status == RADIO_FAULT)) {
-    return HAL_RET_HW_FAILURE;
-  }
-  return msg;
-}
-
-msg_t blePeripheralRun(RadioDriver *rp, ble_controller_t *c,
+msg_t blePeripheralRun(hal_ble_radio_driver_c *radiop, ble_controller_t *c,
                        const ble_peripheral_config_t *cfg, void *arg) {
-  ble_gap_packets_t packets;
-  radio_plan_t plan;
-  radio_result_t result;
+  ble_radio_event_t event;
+  uint32_t seed;
   msg_t msg;
-  unsigned channel;
+  uint8_t channel;
 
-  if (!rp || !c || !cfg || !cfg->gap || !cfg->ops) {
+  if (!radiop || !c || !cfg || !cfg->gap || !cfg->ops) {
     return HAL_RET_CONFIG_ERROR;
   }
+  /* The address makes boards that start together differ.*/
+  memcpy(&seed, cfg->address, sizeof seed);
+  seed ^= bleradioGetTimeX(radiop);
   while (true) {
     for (channel = 37U; channel <= 39U; ++channel) {
-      plan = blePeripheralAdvertise(cfg, &packets, channel);
-      if (!plan.tx_size) {
+      if (!blePeripheralAdvertise(cfg, &event, channel)) {
         return HAL_RET_CONFIG_ERROR;
       }
-      msg = exchange(rp, &plan, &result);
+      msg = bleRadioExchange(radiop, &event);
       if (msg != MSG_OK) {
         return msg;
       }
-      if (blePeripheralConnect(c, cfg, arg, &result)) {
+      if (blePeripheralConnect(c, cfg, arg, &event)) {
         break;
       }
     }
     if (channel > 39U) {
-      chThdSleepMilliseconds(30U + result.end % 11U);
+      /* The time itself is not random, the thread wakes up with its ticks.*/
+      seed = 1664525U * seed + 1013904223U;
+      chThdSleepMilliseconds(30U + (seed >> 16) % 11U);
       continue;
     }
-    while (!bleControllerExpired(c, HAL_LLD_GET_CNT_VALUE())) {
-      if ((cfg->poll && !cfg->poll(arg)) || !blePeripheralNext(c, arg, &plan)) {
+    while (!bleControllerExpired(c, bleradioGetTimeX(radiop))) {
+      if ((cfg->poll && !cfg->poll(arg)) || !blePeripheralNext(c, arg, &event)) {
         break;
       }
-      msg = exchange(rp, &plan, &result);
+      msg = bleRadioExchange(radiop, &event);
       if (msg != MSG_OK) {
         break;
       }
       if (cfg->inspect) {
-        cfg->inspect(arg, plan.channel, &result);
+        cfg->inspect(arg, &event);
       }
-      if (blePeripheralReceive(c, arg, &result, plan.arm_at) < 0) {
+      if (blePeripheralReceive(c, arg, &event) < 0) {
         break;
       }
     }

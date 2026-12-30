@@ -119,7 +119,7 @@ static int dispatch(ble_controller_t *c, void *arg, const ble_ll_result_t *r,
     }
   }
   /* Track using wire length, including MIC. No sequence updates or host
-     delivery precede authentication. AUTO may have released an ACK. */
+     delivery precede authentication. The radio has already sent an ACK. */
   fresh = bleLlTrack(&c->ll, r, interval, c->ticks_us);
   if (fresh < 0) {
     return -1;

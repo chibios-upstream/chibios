@@ -28,7 +28,6 @@ typedef struct {
   ble_ll_slot_t slot[2];
   uint32_t access, crc, anchor, last_rx;
   uint32_t events, replies, duplicates, misses, late, crc_errors;
-  uint32_t max_arm_ticks;
   uint8_t hop, channel, expected, current;
   bool pending;
 } ble_ll_link_t;
@@ -47,8 +46,12 @@ typedef struct {
   uint8_t control[2][29], queued;
 } ble_ll_connection_t;
 
+/* Lead of the receive window without the allowance for clock drift.*/
+#define BLE_LL_WINDOW_LEAD_US 700U
+
+/* A packet of the central must start within window_us after start.*/
 typedef struct {
-  uint32_t arm_at, arm_by, timeout_us;
+  uint32_t start, window_us;
   uint8_t channel;
 } ble_ll_window_t;
 
@@ -58,7 +61,7 @@ typedef enum {
 
 typedef struct {
   ble_ll_outcome_t outcome;
-  uint32_t arm_delay, rx_end;
+  uint32_t rx_end;
   const uint8_t *frame;
   uint8_t length; /* On-air payload size, including MIC when present. */
 } ble_ll_result_t;
@@ -105,7 +108,7 @@ bool bleLlExpired(const ble_ll_connection_t *conn, const ble_ll_link_t *link,
  * @param[in,out] conn     active and pending connection parameters
  * @param[in,out] link     link and channel state
  * @param[in] ticks_us     hardware counter ticks per microsecond
- * @return                 Absolute arm bounds with timeout in microseconds.
+ * @return                 Absolute start with the window in microseconds.
  *
  * @api
  */

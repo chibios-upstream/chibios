@@ -33,7 +33,7 @@ int scSmp(void *arg, const uint8_t *p, size_t n);
 #if defined(SC_SOAK)
 void scCountInput(unsigned size);
 void scCountOutput(unsigned size);
-void scInspect(void *arg, uint8_t channel, const radio_result_t *result);
+void scInspect(void *arg, const ble_radio_event_t *ep);
 void scMeasure(void *arg, bool begin);
 #endif
 void scSubscribe(uint8_t subscriptions);

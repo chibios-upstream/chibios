@@ -55,9 +55,10 @@
 #define CH5_HAS_UART3               FALSE
 
 /* Radio attributes. The type selects the register layout and the settings,
-   the base address is the one of the memory that the radio can access. The
-   radio of the CH570 does not support Bluetooth.*/
-#if defined(CH572D)
+   the base address is the one of the memory that the radio can access. WCH
+   specifies the CH570 without Bluetooth, an experiment that uses its radio
+   anyway must define CH5_CH570D_RADIO_EXPERIMENT for the whole build.*/
+#if defined(CH572D) || defined(CH5_CH570D_RADIO_EXPERIMENT)
 #define CH5_HAS_RADIO               TRUE
 #else
 #define CH5_HAS_RADIO               FALSE

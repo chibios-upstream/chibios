@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0
  * Copyright (c) 2026 Eric Molitor
- * Example service adapter. No radio plans or Link Layer state transitions.
+ * Example service adapter. No radio operations or Link Layer state transitions.
  */
 #ifndef DEMO_UART_APP_H
 #define DEMO_UART_APP_H

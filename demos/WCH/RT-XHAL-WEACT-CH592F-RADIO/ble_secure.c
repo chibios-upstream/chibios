@@ -21,23 +21,28 @@ static struct {
   uint32_t writes, notifications, wrong_size, tx_repeats, samples, order;
   sc_channel_t channel[37];
   unsigned current, previous;
-  const radio_result_t *timing;
-  uint32_t start;
+  const ble_radio_event_t *timing;
+  uint32_t woken, start;
   struct {
     uint32_t min, max;
     uint64_t total;
   } times[6];
 } bench;
 
-static void scRecordEvent(unsigned channel, radio_status_t status) {
+static uint32_t now_us(void) {
+
+  return bleradioGetTimeX(&BLERADIOD1);
+}
+
+static void scRecordEvent(unsigned channel, ble_event_outcome_t outcome) {
   sc_channel_t *row = &bench.channel[channel];
 
   bench.current = channel;
   ++row->events;
-  if ((status == RADIO_BAD_CRC) || (status == RADIO_CRC_DISAGREE)) {
+  if (outcome == BLE_EVENT_BAD_CRC) {
     ++row->crc;
   }
-  else if (status != RADIO_REPLIED) {
+  else if (outcome != BLE_EVENT_REPLIED) {
     ++row->other;
   }
 }
@@ -65,18 +70,20 @@ void scCountInput(unsigned size) {
   bench.wrong_size += size != BLE_ATT_VALUE_MAX;
 }
 
-/* Full encrypted frames only. All columns are offsets from the RX IRQ
-   except the fifth (CCM duration). Do not log any packet contents. */
-static void sample(const radio_result_t *r, uint32_t start, uint32_t end) {
+/* Full encrypted frames only. All columns are microseconds after the end of
+   the received packet except the fifth (CCM duration). Do not log any packet
+   contents. */
+static void sample(const ble_radio_event_t *ep, uint32_t start, uint32_t end) {
+  const uint32_t rx_end = bleRadioRxEnd(ep);
   const uint32_t t[] = {
-    r->published - r->rx_end, r->released - r->rx_end,
-    r->tx_end - r->rx_end, start - r->rx_end,
-    end - start, end - r->rx_end
+    ep->entered - rx_end, ep->decided - rx_end,
+    bench.woken - rx_end, start - rx_end,
+    end - start, end - rx_end
   };
   unsigned i;
 
   if ((t[0] > t[1]) || (t[1] >= t[2]) || (t[2] > t[3]) ||
-      (t[3] >= t[5]) || (t[5] > SC_TICKS(5000U))) {
+      (t[3] >= t[5]) || (t[5] > 5000U)) {
     ++bench.order;
   }
   for (i = 0; i < 6U; ++i) {
@@ -110,7 +117,7 @@ static void report(const ble_controller_t *b) {
   scValue(" ", bench.order);
   scPrint("\n");
   for (i = 0; i < 6U; ++i) {
-    scValue("SC ticks ", i);
+    scValue("SC us ", i);
     scValue(" ", bench.times[i].min);
     scValue(" ", (uint32_t)(bench.times[i].total / (bench.samples ? bench.samples : 1U)));
     scValue(" ", bench.times[i].max);
@@ -165,10 +172,12 @@ static struct {
 } job;
 
 #if defined(DEMO_CH572) && !defined(DEMO_CH572_HW_AES)
-/* The agreement worker runs P-256. Software AES runs on the owner stack. */
-static THD_WORKING_AREA(waAgreement, 1152);
+/* The agreement worker runs P-256. Software AES runs on the owner stack. The
+   longest path of the call graph needs 640 bytes, the macro adds the frames of
+   the port. */
+static THD_WORKING_AREA(waAgreement, 768);
 #elif defined(DEMO_CH572)
-static THD_WORKING_AREA(waAgreement, 2304);
+static THD_WORKING_AREA(waAgreement, 1152);
 #else
 static THD_WORKING_AREA(waAgreement, 3584);
 #endif
@@ -468,15 +477,17 @@ void scCountOutput(unsigned size) {
   bench.wrong_size += size != BLE_ATT_VALUE_MAX;
 }
 
-void scInspect(void *arg, uint8_t channel, const radio_result_t *r) {
+void scInspect(void *arg, const ble_radio_event_t *ep) {
+  const uint8_t *frame = bleRadioRxFrame(ep);
 
   (void)arg;
-  scRecordEvent(channel, r->status);
+  bench.woken = now_us();
+  scRecordEvent(ep->operation.channel, ep->outcome);
   bench.timing = NULL;
-  if (r->status == RADIO_REPLIED && r->frame && r->length == r->frame[1]) {
-    assess_reply(&acl.controller->ll, r->frame[0]);
-    if (acl.ready && r->length == 31U) {
-      bench.timing = r;
+  if (ep->outcome == BLE_EVENT_REPLIED) {
+    assess_reply(&acl.controller->ll, frame[0]);
+    if (acl.ready && frame[1] == 31U) {
+      bench.timing = ep;
     }
   }
 }
@@ -486,10 +497,10 @@ void scMeasure(void *arg, bool begin) {
   (void)arg;
   if (bench.timing) {
     if (begin) {
-      bench.start = HAL_LLD_GET_CNT_VALUE();
+      bench.start = now_us();
     }
     else {
-      sample(bench.timing, bench.start, HAL_LLD_GET_CNT_VALUE());
+      sample(bench.timing, bench.start, now_us());
       bench.timing = NULL;
     }
   }

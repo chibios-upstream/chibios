@@ -1,20 +1,23 @@
 ChibiOS BLE peripheral demo for the WeAct CH592F and generic CH572D
 Copyright (c) 2026 Eric Molitor
 
-The original demo is licensed under Apache-2.0 (LICENSE), with two
-dual-licensed files. You may use radio_lld.c and security/flash_ch592.c
-under either Apache-2.0 or MIT (LICENSE-MIT). Under either option,
-retain the original MIT notice below for the incorporated portions.
+The original demo is licensed under Apache-2.0 (LICENSE), with one
+dual-licensed file. You may use security/flash_ch592.c under either
+Apache-2.0 or MIT (LICENSE-MIT). Under either option, retain the original
+MIT notice below for the incorporated portions.
+
+The radio driver is part of the XHAL port and has its own notice in
+os/xhal/ports/WCH/LLD/BLERADIOv1/hal_ble_radio_lld.c.
 
 ChibiOS configuration files retain their original notices. P256-M in
 security/p256/p256-m.[ch] retains its separate license. See
 security/p256/LICENSE.
 
-Hardware behavior references in radio_lld.c, security/aes_ch592.c and
+Hardware behavior references in security/aes_ch592.c and
 security/flash_ch592.c refer to WCH CH592 EVT v1.9, openwch/ch592 at
-d839fa17492cc62d29eef2d2b7e44a6725a23e32. The radio and AES references
-are to EVT/EXAM/BLE/LIB/LIBCH59xBLE.a. The flash references are to
-libISP592.a and CH59x_flash.c in EVT/EXAM/SRC/StdPeriphDriver.
+d839fa17492cc62d29eef2d2b7e44a6725a23e32. The AES references are to
+EVT/EXAM/BLE/LIB/LIBCH59xBLE.a. The flash references are to libISP592.a
+and CH59x_flash.c in EVT/EXAM/SRC/StdPeriphDriver.
 The CH572D build uses the same two adapters. Its UART, clock and flash
 control fields were also checked against WCH CH572SFR.h in the CH57x EVT.
 These comparisons describe device behavior. No WCH archive is linked.
@@ -22,18 +25,12 @@ These comparisons describe device behavior. No WCH archive is linked.
 Provenance
 
 This work began with Eric Molitor's investigation of the Bridge75 keyboard
-in December 2024. He later incorporated parts of CH32fun's radio setup,
-calibration and flash access routines because he found they worked better
-than his original implementations. The two files below contain those
-MIT-licensed adaptations.
+in December 2024. He later incorporated parts of CH32fun's radio and flash
+access routines because he found they worked better than his original
+implementations. The radio routines are now in the XHAL driver. The file
+below contains the MIT-licensed flash adaptation.
 Source revision c9f8a73fff88ef03825fe4f1bf888d813c1eb250
 https://github.com/emolitor/ch32fun/tree/c9f8a73fff88ef03825fe4f1bf888d813c1eb250/extralibs
-
-radio_lld.c, from iSLER.h
-  Lars Beemster (9ae6828 and subsequent changes) contributed the RF mode,
-  stop, tuning, baseband setup, channel, link and RSSI routines.
-  cnlohr (9178967) added iSLERCRCOK to ch32fun. Zeron (486c5dd)
-  enabled it for the CH591 and CH592.
 
 security/flash_ch592.c, from ch5xx_flash.h
   Lars Beemster (3bae576) contributed the flash command, address, status

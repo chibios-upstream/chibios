@@ -3,8 +3,7 @@
  * CH572D and experimental CH570D. UART1 PA3 TX, PA2 RX.
  * WeAct CH592F. UART0 PB7 TX, PB4 RX, 115200 8N1. No USB required.
  */
-#include "radio.h"
-#include "advertiser.h"
+#include "ble_radio_xhal.h"
 #include <string.h>
 
 #if defined(CH570D) && (!defined(DEMO_CH572) || defined(DEMO_CH572_HW_AES))
@@ -50,6 +49,15 @@ static uint8_t rxq[512], txq[512];
 #else
 #define CONSOLE (&RADIO_UART.chn)
 #endif
+
+/* The bench needs no range. NUS_0DBM is a paired bench experiment only.*/
+static const hal_ble_radio_config_t radio_config = {
+#if defined(NUS_0DBM) && NUS_SOAK
+  .tx_power = 0
+#else
+  .tx_power = -10
+#endif
+};
 
 static void print_text(const char *s) {
 #if defined(RADIO_NUS) && !NUS_SOAK && !defined(NUS_SECURE)
@@ -119,9 +127,9 @@ static void fail(const char *s) {
 }
 
 #if defined(NUS_GENERAL)
-/* A fault after completion has no outstanding ticket. The owner closes
-   the active link before returning. Never restart a configuration error
-   or reuse an uncollected transaction. Limit retries on a broken board.
+/* The owner closes the active link and leaves no operation in progress
+   before returning. Never restart a configuration error. Limit retries on
+   a broken board.
    A minute without a fault shows that the last restart worked, isolated
    faults must not add up over the whole uptime.*/
 static void serve(ble_controller_t *controller,
@@ -130,12 +138,12 @@ static void serve(ble_controller_t *controller,
 
   for (attempt = 0U; attempt < 4U; attempt++) {
     systime_t started = chVTGetSystemTimeX();
-    msg_t msg = blePeripheralRun(&RADIOD1, controller, cfg, app);
+    msg_t msg = blePeripheralRun(&BLERADIOD1, controller, cfg, app);
 
     if (chVTTimeElapsedSinceX(started) >= TIME_S2I(60U)) {
       attempt = 0U;
     }
-    drvStop(&RADIOD1);
+    drvStop(&BLERADIOD1);
     if ((msg != HAL_RET_HW_FAILURE) || (attempt == 3U)) {
       break;
     }
@@ -144,7 +152,7 @@ static void serve(ble_controller_t *controller,
     print_text("\r\n");
 #endif
     chThdSleepMilliseconds(20U);
-    if (drvStart(&RADIOD1, NULL) != HAL_RET_SUCCESS) {
+    if (drvStart(&BLERADIOD1, &radio_config) != HAL_RET_SUCCESS) {
       break;
     }
   }
@@ -153,33 +161,17 @@ static void serve(ble_controller_t *controller,
 #endif
 
 #if !defined(NUS_GENERAL)
-/* LL25 bounds the hardware phase. RT timeout is an independent guard
-   against a lost interrupt. Always collect the winner before reusing DMA. */
-static void exchange(radio_plan_t *p, radio_result_t *result) {
-  uint32_t ticket;
-  msg_t msg;
+static ble_radio_event_t event;
 
-  if (!p->scheduled) {
-    p->arm_by = HAL_LLD_GET_CNT_VALUE() + CH5_HCLK / 1000U;
-  }
-  msg = radioSubmit(&RADIOD1, p, &ticket);
-  if (p->scheduled && (msg == MSG_TIMEOUT)) {
-    *result = (radio_result_t) {.status = RADIO_LATE};
-    return;
-  }
-  if (msg != HAL_RET_SUCCESS) {
-    fail("FAIL arm\r\n");
-  }
-  msg = radioWaitCompletion(&RADIOD1, ticket, TIME_MS2I(50), result);
-  if (msg == MSG_TIMEOUT) {
-    (void)radioCancel(&RADIOD1, ticket);
-    msg = radioWaitCompletion(&RADIOD1, ticket, TIME_IMMEDIATE, result);
-    print_text("WARN RT guard\r\n");
-  }
+static inline uint32_t now_us(void) {
 
-  if ((msg != MSG_OK) || (result->status == RADIO_CANCELLED) ||
-      (result->status == RADIO_FAULT)) {
-    drvStop(&RADIOD1);
+  return bleradioGetTimeX(&BLERADIOD1);
+}
+
+static void exchange(void) {
+
+  if (bleRadioExchange(&BLERADIOD1, &event) != MSG_OK) {
+    drvStop(&BLERADIOD1);
     fail("FAIL radio\r\n");
   }
 }
@@ -228,16 +220,18 @@ static void ready(const uint8_t *b, uint32_t tag) {
 #endif
 
 #if defined(RADIO_TRIAL)
+#include "advertiser.h"
+
 static void run(void) {
-  static const radio_status_t fields[] = {
-    RADIO_REPLIED, RADIO_NO_REQUEST, RADIO_FILTERED, RADIO_BAD_CRC,
-    RADIO_CRC_DISAGREE, RADIO_OVERSIZE, RADIO_LATE, RADIO_EXPIRED
+  static const ble_event_outcome_t fields[] = {
+    BLE_EVENT_REPLIED, BLE_EVENT_MISSED, BLE_EVENT_RECEIVED,
+    BLE_EVENT_BAD_CRC, BLE_EVENT_LATE
   };
   uint32_t seed = 1U;
 
   print_text("CH592F trial\r\n");
   while (true) {
-    uint32_t tag, start, n = 0U, counts[RADIO_FAULT + 1U] = {0};
+    uint32_t tag, start, n = 0U, counts[BLE_EVENT_LATE + 1U] = {0};
     uint8_t b[14];
     unsigned i;
 
@@ -249,23 +243,22 @@ static void run(void) {
       continue;
     }
     ready(b, tag);
-    start = HAL_LLD_GET_CNT_VALUE();
+    start = now_us();
     do {
-      radio_plan_t p = scannable(b[2], true);
-      radio_result_t r;
       uint32_t elapsed, delay;
 
-      exchange(&p, &r);
-      counts[r.status]++;
+      scannable(&event, b[2], true);
+      exchange();
+      counts[event.outcome]++;
       n++;
       seed = 1664525U * seed + 1013904223U;
-      elapsed = (HAL_LLD_GET_CNT_VALUE() - start) / (CH5_HCLK / 1000U);
+      elapsed = (now_us() - start) / 1000U;
       delay = 100U + seed % 11U;
       if (elapsed >= 1900U) {
         break;
       }
       chThdSleepMilliseconds(delay < 1900U - elapsed ? delay : 1900U - elapsed);
-    } while ((uint32_t)(HAL_LLD_GET_CNT_VALUE() - start) < CH5_HCLK / 1000U * 1900U);
+    } while ((uint32_t)(now_us() - start) < 1900000U);
     print_value("trial ", tag);
     print_value(" ", n);
     for (i = 0; i < sizeof fields / sizeof fields[0]; ++i) {
@@ -361,25 +354,25 @@ static void run(void) {
    this thread sleeps on a scheduled RX or is disconnected. */
 static void run(void) {
   static nus_link_t link;
+  uint32_t seed = now_us();
 
   print_text("NUS peripheral\r\n");
   while (true) {
-    radio_plan_t adv = nusAdvertise();
-    radio_result_t r;
 #if NUS_SOAK
     uint32_t received = 0U, prepared = 0U, sent = 0U;
 #endif
 
-    exchange(&adv, &r);
-    if (!nusConnect(&link, &r)) {
-      chThdSleepMilliseconds(100U + r.end % 11U);
+    nusAdvertise(&event);
+    exchange();
+    if (!nusConnect(&link, &event)) {
+      seed = 1664525U * seed + 1013904223U;
+      chThdSleepMilliseconds(100U + (seed >> 16) % 11U);
       continue;
     }
     print_text("link 6\r\n");
-    while (!nusExpired(&link, HAL_LLD_GET_CNT_VALUE())) {
+    while (!nusExpired(&link, now_us())) {
       uint8_t out[NUS_CAPACITY], in[NUS_CAPACITY];
       size_t count = 0U;
-      radio_plan_t p;
       int n;
 #if NUS_SOAK
       unsigned previous = link.ll.current;
@@ -395,9 +388,9 @@ static void run(void) {
         count = chnReadTimeout(CONSOLE, out, sizeof out, TIME_IMMEDIATE);
 #endif
       }
-      p = nusNext(&link, out, count);
-      exchange(&p, &r);
-      n = nusComplete(&link, &r, in);
+      nusNext(&link, &event, out, count);
+      exchange();
+      n = nusComplete(&link, &event, in);
       if (n < 0) {
         print_text("bad ATT\r\n");
         break;
@@ -409,7 +402,8 @@ static void run(void) {
         }
         received++;
       }
-      if ((r.status == RADIO_REPLIED) && (previous != link.ll.current)) {
+      if ((event.outcome == BLE_EVENT_REPLIED) &&
+          (previous != link.ll.current)) {
         const uint8_t *frame = link.ll.slot[link.ll.current].frame;
 
         if ((frame[1] != 0U) && (frame[6] == 0x1BU)) {
@@ -425,7 +419,6 @@ static void run(void) {
             print_value(" ", link.ll.misses);
             print_value(" ", link.ll.crc_errors);
             print_value(" ", link.ll.late);
-            print_value(" ", link.ll.max_arm_ticks);
             print_text("\r\n");
           }
         }
@@ -446,22 +439,20 @@ static void run(void) {
 /* Only echo complete, verified FUN1 pings. Avoid the bitwise
    complement of the BLE advertising access address. */
 static void run(void) {
-  const radio_plan_t listen = {
-    .op = RADIO_RX, .channel = 39U, .access = 0xA5BE895AU,
-    .crc = 0x555555U, .timeout_us = 15000U
-  };
   uint8_t frame[12];
   uint32_t count = 0U, crc = 0U, idle = 0U;
 
   print_text("CH592F BASIC echo ch=39 1M FUN1\r\n");
   while (true) {
-    radio_plan_t p = listen;
-    radio_result_t r;
+    const uint8_t *rx = bleRadioRxFrame(&event);
     uint32_t seq;
 
-    exchange(&p, &r);
-    if (r.status != RADIO_RECEIVED) {
-      if ((r.status == RADIO_BAD_CRC) || (r.status == RADIO_CRC_DISAGREE)) {
+    bleRadioPrepareListen(&event, 39U, 15000U, bleRadioAnswerNone);
+    event.operation.access_address = 0xA5BE895AU;
+    event.operation.start = now_us() + BLE_RADIO_START_LEAD_TIME;
+    exchange();
+    if (event.outcome != BLE_EVENT_RECEIVED) {
+      if (event.outcome == BLE_EVENT_BAD_CRC) {
         crc++;
       }
       if ((++idle % 128U) == 0U) {
@@ -471,24 +462,21 @@ static void run(void) {
       }
       continue;
     }
-    if ((r.length != 10U) || (r.frame[0] != 0x55U) ||
-        (memcmp(r.frame + 2, "FUN1", 4U) != 0)) {
+    if ((rx[1] != 10U) || (rx[0] != 0x55U) ||
+        (memcmp(rx + 2, "FUN1", 4U) != 0)) {
       continue;
     }
-    memcpy(&seq, r.frame + 6, sizeof seq);
-    if ((r.frame[10] != (uint8_t)(seq + 8U)) ||
-        (r.frame[11] != (uint8_t)(seq + 9U))) {
+    memcpy(&seq, rx + 6, sizeof seq);
+    if ((rx[10] != (uint8_t)(seq + 8U)) || (rx[11] != (uint8_t)(seq + 9U))) {
       continue;
     }
-    memcpy(frame, r.frame, sizeof frame);
+    memcpy(frame, rx, sizeof frame);
     frame[0] = 0xAAU;
-    p.op = RADIO_TX;
-    p.tx = frame;
-    p.tx_size = sizeof frame;
-    p.timeout_us = 2000U;
     chThdSleepMilliseconds(2);
-    exchange(&p, &r);
-    if (r.status != RADIO_SENT) {
+    bleRadioPrepareSend(&event, 39U, frame, NULL);
+    event.operation.access_address = 0xA5BE895AU;
+    exchange();
+    if (event.outcome != BLE_EVENT_SENT) {
       fail("FAIL echo TX\r\n");
     }
     count++;
@@ -497,8 +485,10 @@ static void run(void) {
   }
 }
 #else
+#include "advertiser.h"
+
 static void run(void) {
-  static uint32_t counts[3][RADIO_FAULT + 1U], peak[3];
+  static uint32_t counts[3][BLE_EVENT_LATE + 1U], peak[3];
   uint32_t seed = HAL_LLD_GET_CNT_VALUE(), rounds = 0U;
   unsigned i;
 
@@ -508,13 +498,15 @@ static void run(void) {
   print_text("CH592F ADV_SCAN_IND 37/38/39 fun-592c0d73\r\n");
   while (true) {
     for (i = 0U; i < 3U; i++) {
-      radio_plan_t p = scannable(37U + i, RADIO_BENCH);
-      radio_result_t r;
+      scannable(&event, 37U + i, RADIO_BENCH);
+      exchange();
+      counts[i][event.outcome]++;
+      if (event.outcome == BLE_EVENT_REPLIED) {
+        uint32_t delay = event.decided - bleRadioRxEnd(&event);
 
-      exchange(&p, &r);
-      counts[i][r.status]++;
-      if ((r.status == RADIO_REPLIED) && (r.published - r.rx_end > peak[i])) {
-        peak[i] = r.published - r.rx_end;
+        if (delay > peak[i]) {
+          peak[i] = delay;
+        }
       }
     }
     if ((++rounds % 20U) == 0U) {
@@ -523,15 +515,12 @@ static void run(void) {
 
         print_value("ch=", 37U + i);
         print_value(" n=", rounds);
-        print_value(" quiet=", c[RADIO_NO_REQUEST]);
-        print_value(" rsp=", c[RADIO_REPLIED]);
-        print_value(" filter=", c[RADIO_FILTERED]);
-        print_value(" crc=", c[RADIO_BAD_CRC]);
-        print_value(" mismatch=", c[RADIO_CRC_DISAGREE]);
-        print_value(" oversize=", c[RADIO_OVERSIZE]);
-        print_value(" late=", c[RADIO_LATE]);
-        print_value(" expiry=", c[RADIO_EXPIRED]);
-        print_value(" decision_ticks=", peak[i]);
+        print_value(" quiet=", c[BLE_EVENT_MISSED]);
+        print_value(" rsp=", c[BLE_EVENT_REPLIED]);
+        print_value(" filter=", c[BLE_EVENT_RECEIVED]);
+        print_value(" crc=", c[BLE_EVENT_BAD_CRC]);
+        print_value(" late=", c[BLE_EVENT_LATE]);
+        print_value(" decision_us=", peak[i]);
         print_text("\r\n");
       }
     }
@@ -545,7 +534,6 @@ int main(void) {
 
   halInit();
   chSysInit();
-  radioInit();
 #if defined(RADIO_NUS)
   bsioObjectInit(&serial, &RADIO_UART, rxq, sizeof rxq, txq, sizeof txq);
   if (drvStart(&serial, NULL) != HAL_RET_SUCCESS) {
@@ -559,7 +547,7 @@ int main(void) {
     chSysHalt("GATT profile");
   }
 #endif
-  drvLock(&RADIOD1);
+  drvLock(&BLERADIOD1);
 #if defined(DEMO_CH572)
   /* Select the clock before the AES self-test, preserving other gates.*/
   chSysDisable();
@@ -598,9 +586,13 @@ int main(void) {
   print_text("CH572D RT/XHAL RADIO 60 MHz software AES gate=off\r\n");
 #endif
 #else
+  /* The CH572 port checks the ID before it switches the clock.*/
+  if (CH5_CHIP_ID != 0x92U) {
+    fail("FAIL chip ID\r\n");
+  }
   print_text("CH592F RT/XHAL RADIO 60 MHz\r\n");
 #endif
-  if (drvStart(&RADIOD1, NULL) != HAL_RET_SUCCESS) {
+  if (drvStart(&BLERADIOD1, &radio_config) != HAL_RET_SUCCESS) {
     fail("FAIL RF start\r\n");
   }
   run();

@@ -34,6 +34,13 @@
    zero keeps all of it in SRAM.*/
 #define CH5_SIO_COMPACT_FROM                60000000U
 
+#define CH5_BLE_RADIO_USE_RADIO1            TRUE
+#define CH5_BLE_RADIO_USE_LE_2M             FALSE
+
+/* Starts the radio operations with code in flash, takes less SRAM.*/
+#define CH5_BLE_RADIO_COMPACT               TRUE
+
+#define CH5_IRQ_RADIO_PRIORITY              3
 #define CH5_IRQ_UART_PRIORITY               5
 #define CH5_IRQ_GPIO_PRIORITY               6
 #define QINGKE_ST_IRQ_PRIORITY              4

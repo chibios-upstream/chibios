@@ -4,7 +4,6 @@
  */
 #include "nus_link.h"
 #include "ble_ll_access.h"
-#include "ble_packet_xhal.h"
 #include "ble_l2cap.h"
 #include <string.h>
 
@@ -13,27 +12,20 @@ static const uint8_t directed[] = {
             0x24, 0xC8, 0x91, 0x5A, 0x72, 0xD6
 };
 
-radio_plan_t nusAdvertise(void) {
-  radio_plan_t p = {
-    .op = RADIO_TX_RX, .channel = NUS_ADV_CHANNEL,
-    .access = 0x8E89BED6U, .crc = 0x555555U, .timeout_us = 2000U,
-    .tx = directed, .tx_size = sizeof directed
-  };
+void nusAdvertise(ble_radio_event_t *ep) {
 
-  return p;
+  bleRadioPrepareSend(ep, NUS_ADV_CHANNEL, directed, bleRadioAnswerNone);
 }
 
-bool nusConnect(nus_link_t *link, const radio_result_t *r) {
+bool nusConnect(nus_link_t *link, const ble_radio_event_t *ep) {
   /* WinSize 2, WinOffset 4, interval 6, no latency, timeout 100. */
   static const uint8_t params[] = {
     2, 4, 0, 6, 0, 0, 0, 100, 0, 0xFF, 0xFF, 0xFF, 0xFF, 0x1F
   };
-  const uint8_t *rx = r->frame;
-  uint32_t gap = r->rx_end - r->tx_end;
+  const uint8_t *rx = bleRadioRxFrame(ep);
   uint32_t aa;
 
-  if ((r->status != RADIO_RECEIVED) || (rx == NULL) || (r->length != 34U) ||
-      (gap < NUS_TICKS(470U)) || (gap > NUS_TICKS(535U)) ||
+  if ((ep->outcome != BLE_EVENT_RECEIVED) ||
       (rx[0] != 0xC5U) || (rx[1] != 34U) ||
       (memcmp(rx + 2, directed + 8, 6) != 0) ||
       (memcmp(rx + 8, directed + 2, 6) != 0) ||
@@ -49,15 +41,15 @@ bool nusConnect(nus_link_t *link, const radio_result_t *r) {
   link->ll.access = aa;
   memcpy(&link->ll.crc, rx + 18, 3);
   link->ll.hop = rx[35];
-  link->ll.last_rx = r->rx_end;
-  link->ll.anchor = r->rx_end + NUS_TICKS(NUS_INTERVAL_US);
+  link->ll.last_rx = bleRadioRxEnd(ep);
+  link->ll.anchor = link->ll.last_rx + NUS_INTERVAL_US;
   return true;
 }
 
 bool nusExpired(const nus_link_t *link, uint32_t now) {
   uint32_t limit = link->ll.pending ? NUS_SUPERVISION_US : 6U * NUS_INTERVAL_US;
 
-  return (uint32_t)(now - link->ll.last_rx) > NUS_TICKS(limit);
+  return (uint32_t)(now - link->ll.last_rx) > limit;
 }
 
 static unsigned nusCandidate(const nus_link_t *link) {
@@ -89,30 +81,25 @@ static void prepare(nus_link_t *link, const uint8_t *data, size_t count) {
   slot->prepared = true;
 }
 
-radio_plan_t nusNext(nus_link_t *link, const uint8_t *data, size_t count) {
-  radio_plan_t p;
+void nusNext(nus_link_t *link, ble_radio_event_t *ep, const uint8_t *data,
+             size_t count) {
+  ble_ll_window_t window;
 
   prepare(link, data, count);
-  p = bleRadioPlan(&link->ll, false, false);
-  p.timeout_us = link->ll.pending ? 2200U : 4000U;
   link->ll.channel = (link->ll.channel + link->ll.hop) % 37U;
-  p.channel = link->ll.channel;
-  p.arm_at = link->ll.anchor - NUS_TICKS(link->ll.pending ? 900U : 1750U);
-  p.arm_by = p.arm_at + NUS_TICKS(125U);
-  return p;
+  window.channel   = link->ll.channel;
+  window.start     = link->ll.anchor - (link->ll.pending ? 900U : 1750U);
+  window.window_us = link->ll.pending ? 1800U : 3500U;
+  bleRadioPrepareData(ep, &link->ll, &window, 4U + ATT_MTU);
 }
 
-int nusComplete(nus_link_t *link, const radio_result_t *r,
+int nusComplete(nus_link_t *link, const ble_radio_event_t *ep,
                 uint8_t data[NUS_CAPACITY]) {
-  const uint8_t *rx = r->frame;
-  uint32_t arm = link->ll.anchor - NUS_TICKS(link->ll.pending ? 900U : 1750U);
-  ble_ll_result_t result = bleRadioOutcome(r, arm);
+  const uint8_t *rx = bleRadioRxFrame(ep);
+  ble_ll_result_t result = bleRadioOutcome(ep);
   int fresh;
 
-  if (r->status == RADIO_REPLIED && r->length > 27U) {
-    return -1;
-  }
-  fresh = bleLlTrack(&link->ll, &result, NUS_TICKS(NUS_INTERVAL_US), NUS_TICKS(1U));
+  fresh = bleLlTrack(&link->ll, &result, NUS_INTERVAL_US, 1U);
 
   if (fresh <= 0) {
     return fresh;
@@ -120,6 +107,7 @@ int nusComplete(nus_link_t *link, const radio_result_t *r,
   if ((rx[0] & 3U) == 1U && rx[1] == 0U) {
     return 0;
   }
+  /* The fixture sends no control packets, one of them ends the link.*/
   if (((rx[0] & 3U) != 2U) || (rx[1] < 5U) || (rx[2] != rx[1] - 4U) ||
       (rx[3] != 0U) || (rx[4] != 4U) || (rx[5] != 0U)) {
     return -1;

@@ -94,8 +94,9 @@
  * @brief   HCLK, in Hz, from which the UART fast path is split.
  * @details At this HCLK and above only the FIFO read and the interrupt
  *          service run from SRAM, the rest of the fast path runs from
- *          flash. Below it the whole fast path runs from SRAM. Zero keeps
- *          the whole fast path in SRAM at every HCLK.
+ *          flash. That includes the callback and the thread wakeups at the
+ *          end of the interrupt service. Below it the whole fast path runs
+ *          from SRAM. Zero keeps the whole fast path in SRAM at every HCLK.
  * @note    The default is zero unless the platform provides its own.
  */
 #if !defined(CH5_SIO_COMPACT_FROM) || defined(__DOXYGEN__)

@@ -67,17 +67,17 @@ for line in output("nm", "-n", elf):
 
 if mode in ("adv", "bench", "echo", "trial", "link"):
     prefixes = ("bleGatt", "bleL2cap", "bleGap", "bleSmp", "bleChannels", "bleLl",
-                "bleRadio", "bleCrypto", "bleController", "blePeripheral", "nusAtt", "uartApp")
+                "bleCrypto", "bleController", "blePeripheral", "nusAtt", "uartApp")
     require(not any(s.startswith(prefixes) for s in symbols),
-            "Unexpected BLE host or binding in raw radio image")
+            "Unexpected BLE host or owner in raw radio image")
 if mode in ("peripheral", "secure", "secure-soak", "secure-battery", "keyboard"):
     # Allow the demo to start the owner. Only the binding drives timed exchanges.
     check_imports(("main", "hid_app" if mode == "keyboard" else "uart_app"),
                   ("bleController", "bleLl", "bleCrypto", "bleRadio", "blePeripheralNext",
                    "blePeripheralAdvertise", "blePeripheralReceive", "blePeripheralConnect",
-                   "radioSubmit", "radioCancel", "radioWaitCompletion"))
-    check_imports(("ble_radio_xhal", "ble_peripheral_xhal", "ble_owner_xhal"),
-                  ("nus", "uartApp", "sc", "SIOD", "RADIOD"))
+                   "bleradioStart", "bleradioStop", "bleradioSynchronize"))
+    check_imports(("ble_radio_xhal", "ble_packet_xhal", "ble_peripheral_xhal", "ble_owner_xhal"),
+                  ("nus", "uartApp", "sc", "SIOD", "BLERADIOD"))
     require(not ({"nusNext", "nusConnect", "nusComplete"} & symbols.keys()),
             "Directed test peer linked into general BLE peripheral")
     # Inspect all protocol code, including sections discarded from the final ELF.
@@ -167,11 +167,22 @@ for base, entry in [(0, "__port_irq_entry"), (symbols["_irq_vectors"], "Vector54
     target, = struct.unpack_from("<I", image, base + 4 * 21)
     require(target == symbols[entry], "IRQ21 does not dispatch to " + entry)
 
-# Clock changes affect flash fetch timing on both targets. The radio can
-# access its SRAM state and return to XHAL once the last phase has ended.
+# Clock changes affect flash fetch timing on both targets. The radio driver
+# only leaves its SRAM code and state to wake the owner after the operation.
 require(0x20000000 <= symbols["switch_clock"] < sram_end, "switch_clock outside SRAM")
 check_ram_references("hal_lld")
-check_ram_references("radio_lld", ("RADIOD1", "radioCompleteISR"))
+check_ram_references("hal_ble_radio_lld", ("BLERADIOD1", "__port_isr_locked", "chThdResumeI"))
+# The reply callbacks have 25 us on the CH57x and 45 us on the CH592F.
+callbacks = ("bleRadioAnswerNone", "bleRadioAnswerScan", "bleRadioAnswerData")
+for func in callbacks:
+    require(0x20000000 <= symbols.get(func, 0x20000000) < sram_end, func + " outside SRAM")
+require(any(func in symbols for func in callbacks), "Missing reply callback")
+require(0x20000000 <= symbols["ble_radio_lld_get_time"] < sram_end, "Radio clock outside SRAM")
+check_ram_references("ble_radio_xhal", ("ble_radio_lld_get_time",))
+if mode in ("bench", "trial"):
+    for name in ("answer_peer", "demo_peer"):
+        require(0x20000000 <= symbols.get(name, 0) < sram_end, name + " missing or outside SRAM")
+    check_ram_references("main", ("bleRadioAnswerNone", "bleRadioAnswerScan", "demo_peer"))
 
 print("PASS IRQ21 dispatch and RAM references,", len(image),
       "bytes image,", symbols["__heap_end__"] - symbols["__heap_base__"],

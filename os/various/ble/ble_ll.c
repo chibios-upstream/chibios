@@ -118,7 +118,7 @@ ble_ll_window_t bleLlNext(ble_ll_connection_t *b, ble_ll_link_t *l,
                           uint32_t ticks_us) {
   uint16_t event = (uint16_t)l->events;
   ble_ll_window_t window;
-  unsigned drift, lead;
+  unsigned lead, limit;
 
   if (b->new_map && (b->map_instant == event)) {
     install_map(b, b->next_map);
@@ -131,18 +131,18 @@ ble_ll_window_t bleLlNext(ble_ll_connection_t *b, ble_ll_link_t *l,
     b->new_time = false;
   }
   window.channel = channel(b, l);
-  /* Allow 600 ppm of relative clock drift, bounded by the radio watchdog. */
-  drift = (l->anchor - l->last_rx) / ((ticks_us * 1000000U) / 600U);
-  if (drift > 6000U) {
-    drift = 6000U;
+  /* Allow 600 ppm of relative clock drift. The other 700 microseconds are for
+     the time error of the radio and for a central that is not on time. Beyond
+     half the interval less T_IFS the windows would overlap and each would lose
+     its beginning to the one before. */
+  lead = BLE_LL_WINDOW_LEAD_US +
+         (l->anchor - l->last_rx) / ((ticks_us * 1000000U) / 600U);
+  limit = b->timing.interval * 625U - 150U;
+  if (lead > limit) {
+    lead = limit;
   }
-  lead = 700U + drift;
-  window.arm_at = l->anchor - lead * ticks_us;
-  window.arm_by = window.arm_at + 200U * ticks_us;
-  window.timeout_us = b->window_us + 2U * lead + 500U;
-  if (window.timeout_us > 16000U) {
-    window.timeout_us = 16000U;
-  }
+  window.start = l->anchor - lead * ticks_us;
+  window.window_us = b->window_us + 2U * lead;
   return window;
 }
 
@@ -249,7 +249,6 @@ int bleLlTrack(ble_ll_link_t *link, const ble_ll_result_t *r,
                uint32_t interval, uint32_t ticks_us) {
   const uint8_t *rx = r->frame;
   unsigned sn, requested;
-  uint32_t delay = r->arm_delay;
 
   if ((r->outcome == BLE_LL_REPLIED) &&
       (!rx || (r->length != rx[1]) || (r->length > 31U) ||
@@ -261,9 +260,6 @@ int bleLlTrack(ble_ll_link_t *link, const ble_ll_result_t *r,
   if (r->outcome == BLE_LL_LATE) {
     link->late++;
     return 0;
-  }
-  if (delay > link->max_arm_ticks) {
-    link->max_arm_ticks = delay;
   }
   if (r->outcome != BLE_LL_REPLIED) {
     if (r->outcome == BLE_LL_BAD_CRC) {
