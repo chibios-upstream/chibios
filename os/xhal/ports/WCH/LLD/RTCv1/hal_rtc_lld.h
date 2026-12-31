@@ -56,8 +56,9 @@
 
 /**
  * @brief   Alarm specification from a time in seconds since the UNIX epoch.
- * @note    This driver uses @p rtc_alarm_t for the value of the alarm
- *          register: the alarm is an absolute time, it does not repeat.
+ * @note    This driver uses @p rtc_alarm_t for the value of the seconds
+ *          counter that triggers the alarm. It is an absolute time, it does
+ *          not repeat and it must be later than the current time.
  */
 #define RTC_ALARM(sec)                      ((uint32_t)((sec) - CH32_RTC_EPOCH))
 

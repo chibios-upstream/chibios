@@ -33,6 +33,14 @@
 /*===========================================================================*/
 
 /**
+ * @brief   RTC clock cycles kept free for a write before the second ends.
+ * @note    This is the minimum. A write takes up to two cycles and must not
+ *          end together with the second, one more cycle can pass before it
+ *          starts.
+ */
+#define RTC_WRITE_CYCLES                    4U
+
+/**
  * @brief   Flags cleared by writing zero, writing one has no effect.
  */
 #define RTC_CTLRL_W0C_MASK                  (RTC_CTLRL_SECF | RTC_CTLRL_ALRF | \
@@ -70,7 +78,7 @@ static const hal_rtc_config_t rtc_default_config = {
 
 /**
  * @brief   Enters a critical zone where the registers can be written.
- * @details A write takes some RTC clock cycles to complete, about 100uS
+ * @details A write takes up to two RTC clock cycles to complete, about 60uS
  *          with a 32kHz clock, and the next one must not start before.
  *          The wait is done here, for the previous write, and outside of
  *          the critical zone unless the caller is already in one.
@@ -118,27 +126,33 @@ static void rtc_exit_config(hal_rtc_driver_c *rtcp) {
 
 /**
  * @brief   Reads the counter and the prescaler as a consistent pair.
+ * @note    The prescaler is reloaded one RTC clock cycle before the counter
+ *          is incremented. A pair read in that cycle is one second behind,
+ *          it is read again until the cycle is over.
  *
  * @param[in] rtcp      pointer to the @p hal_rtc_driver_c object
+ * @param[in] prer      prescaler reload value, zero accepts any pair
  * @param[out] divp     remaining prescaler counts
  * @return              The counter value.
  *
  * @notapi
  */
-static uint32_t rtc_read_counter(hal_rtc_driver_c *rtcp, uint32_t *divp) {
+static uint32_t rtc_read_counter(hal_rtc_driver_c *rtcp, uint32_t prer,
+                                 uint32_t *divp) {
   uint32_t cnt, div, divh;
-  syssts_t sts;
-
-  sts = chSysGetStatusAndLockX();
 
   do {
-    cnt  = (rtcp->rtc->CNTH << 16) | rtcp->rtc->CNTL;
-    divh = rtcp->rtc->DIVH;
-    div  = (divh << 16) | rtcp->rtc->DIVL;
-  } while ((divh != rtcp->rtc->DIVH) ||
-           (cnt != ((rtcp->rtc->CNTH << 16) | rtcp->rtc->CNTL)));
+    syssts_t sts = chSysGetStatusAndLockX();
 
-  chSysRestoreStatusX(sts);
+    do {
+      cnt  = (rtcp->rtc->CNTH << 16) | rtcp->rtc->CNTL;
+      divh = rtcp->rtc->DIVH;
+      div  = (divh << 16) | rtcp->rtc->DIVL;
+    } while ((divh != rtcp->rtc->DIVH) ||
+             (cnt != ((rtcp->rtc->CNTH << 16) | rtcp->rtc->CNTL)));
+
+    chSysRestoreStatusX(sts);
+  } while ((div == prer) && (prer != 0U));
 
   *divp = div;
 
@@ -158,15 +172,18 @@ static uint32_t rtc_read_counter(hal_rtc_driver_c *rtcp, uint32_t *divp) {
  */
 void rtc_lld_serve_interrupt(hal_rtc_driver_c *rtcp) {
   uint32_t flags;
+  syssts_t sts;
 
-  /* Only the enabled sources are served and acknowledged.*/
+  /* Only the enabled sources are served and acknowledged. The flags cannot
+     be cleared while a write is in progress, its end is waited for.*/
+  sts   = rtc_lock_writable(rtcp);
   flags = rtcp->rtc->CTLRL & rtcp->rtc->CTLRH &
           (RTC_CTLRL_SECF | RTC_CTLRL_ALRF | RTC_CTLRL_OWF);
   rtcp->rtc->CTLRL = RTC_CTLRL_W0C_MASK & ~flags;
+  chSysRestoreStatusX(sts);
 
   if ((flags & RTC_CTLRL_ALRF) != 0U) {
-    syssts_t sts = chSysGetStatusAndLockX();
-
+    sts = chSysGetStatusAndLockX();
     rtcp->events |= RTC_FLAGS_ALARM_A;
     chSysRestoreStatusX(sts);
 
@@ -194,8 +211,8 @@ void rtc_lld_init(void) {
 /**
  * @brief   Activates the RTC peripheral.
  * @note    The clock source is selected by the platform clock setup. The
- *          time and the alarm are retained if the backup domain is
- *          already initialized.
+ *          time is retained if the backup domain is already initialized,
+ *          the alarm is disabled and must be set again.
  *
  * @param[in] rtcp      pointer to the @p hal_rtc_driver_c object
  * @return              The operation result.
@@ -326,7 +343,12 @@ void rtc_lld_set_callback(hal_rtc_driver_c *rtcp, drv_cb_t cb) {
 /**
  * @brief   Sets the current date and time.
  * @note    The counter has a resolution of one second, the milliseconds
- *          fraction is ignored. The daylight saving flag is not stored.
+ *          fraction is ignored, the new second starts with the write. The
+ *          daylight saving flag is not stored.
+ * @note    The alarm stays enabled. It triggers when the new time gets to it,
+ *          also if it has already triggered.
+ * @note    For one RTC clock cycle during this function an interrupt handler
+ *          or another thread can read the new second with the old fraction.
  *
  * @param[in] rtcp      pointer to the @p hal_rtc_driver_c object
  * @param[in] timespec  pointer to the date and time
@@ -336,8 +358,9 @@ void rtc_lld_set_callback(hal_rtc_driver_c *rtcp, drv_cb_t cb) {
  */
 msg_t rtc_lld_set_datetime(hal_rtc_driver_c *rtcp,
                            const rtc_datetime_t *timespec) {
+  const hal_rtc_config_t *cfg = (const hal_rtc_config_t *)rtcp->config;
   rtc_time64_t tv;
-  uint32_t cnt;
+  uint32_t cnt, div;
   syssts_t sts;
   msg_t msg;
 
@@ -351,22 +374,40 @@ msg_t rtc_lld_set_datetime(hal_rtc_driver_c *rtcp,
   }
   cnt = (uint32_t)tv.tv_sec;
 
-  sts = rtc_lock_writable(rtcp);
+  /* A write ending together with the current second would be incremented,
+     the last RTC clock cycles of a second are avoided. This is not possible
+     if the prescaler is too small.*/
+  while (true) {
+    sts = rtc_lock_writable(rtcp);
+    (void)rtc_read_counter(rtcp, 0U, &div);
+    if ((div >= RTC_WRITE_CYCLES) || (cfg->prer < (2U * RTC_WRITE_CYCLES))) {
+      break;
+    }
+    chSysRestoreStatusX(sts);
+  }
   rtc_enter_config(rtcp);
   rtcp->rtc->CNTH = cnt >> 16;
   rtcp->rtc->CNTL = cnt & 0xFFFFU;
   rtc_exit_config(rtcp);
   chSysRestoreStatusX(sts);
 
-  /* The new time is readable when the write is over.*/
+  /* The new time is readable when the write is over and the prescaler is
+     reloaded, this happens with the next RTC clock cycle.*/
   sts = rtc_lock_writable(rtcp);
   chSysRestoreStatusX(sts);
+  if (cfg->prer != 0U) {
+    div = rtcp->rtc->DIVL;
+    while (rtcp->rtc->DIVL == div) {
+    }
+  }
 
   return HAL_RET_SUCCESS;
 }
 
 /**
  * @brief   Gets the current date and time.
+ * @note    At the end of a second the function waits up to one RTC clock
+ *          cycle.
  *
  * @param[in] rtcp      pointer to the @p hal_rtc_driver_c object
  * @param[out] timespec pointer to the date and time
@@ -379,7 +420,8 @@ msg_t rtc_lld_get_datetime(hal_rtc_driver_c *rtcp, rtc_datetime_t *timespec) {
   rtc_time64_t tv;
   uint32_t div;
 
-  tv.tv_sec  = (int64_t)rtc_read_counter(rtcp, &div) + CH32_RTC_EPOCH;
+  tv.tv_sec  = (int64_t)rtc_read_counter(rtcp, cfg->prer, &div) +
+               CH32_RTC_EPOCH;
   tv.tv_nsec = 0U;
   if (div <= cfg->prer) {
     tv.tv_nsec = (((cfg->prer - div) * 1000U) / (cfg->prer + 1U)) * 1000000U;
@@ -392,6 +434,12 @@ msg_t rtc_lld_get_datetime(hal_rtc_driver_c *rtcp, rtc_datetime_t *timespec) {
  * @brief   Sets an alarm.
  * @details The alarm triggers when the counter gets to the value of the
  *          field @p alrmr, see @p RTC_ALARM().
+ * @note    An alarm that is not later than the current time does not trigger.
+ *          The setting takes some RTC clock cycles, an alarm for the next
+ *          second can be missed if that second starts in the meantime.
+ * @note    The time must not be set by an interrupt handler or by another
+ *          thread during this function, the old alarm could be taken for the
+ *          new one.
  *
  * @param[in] rtcp      pointer to the @p hal_rtc_driver_c object
  * @param[in] alarm     alarm index
@@ -403,6 +451,7 @@ msg_t rtc_lld_get_datetime(hal_rtc_driver_c *rtcp, rtc_datetime_t *timespec) {
 msg_t rtc_lld_set_alarm(hal_rtc_driver_c *rtcp,
                         rtcalarm_t alarm,
                         const rtc_alarm_t *alarmspec) {
+  uint32_t reg, before, div;
   syssts_t sts;
 
   if (alarm >= (rtcalarm_t)RTC_ALARMS) {
@@ -413,18 +462,28 @@ msg_t rtc_lld_set_alarm(hal_rtc_driver_c *rtcp,
   sts = rtc_lock_writable(rtcp);
   rtcp->rtc->CTLRH = 0U;
   if (alarmspec != NULL) {
+    /* Contrary to the manual the event comes at the end of the second in the
+       register, that is when the counter gets to the following value.*/
+    reg    = alarmspec->alrmr - 1U;
+    before = rtc_read_counter(rtcp, 0U, &div);
+
     rtc_enter_config(rtcp);
-    rtcp->rtc->ALRMH = alarmspec->alrmr >> 16;
-    rtcp->rtc->ALRML = alarmspec->alrmr & 0xFFFFU;
+    rtcp->rtc->ALRMH = reg >> 16;
+    rtcp->rtc->ALRML = reg & 0xFFFFU;
 
     /* The flag is cleared by the write that leaves the configuration mode,
-       the new value is transferred after it. Cleared later the event of an
-       alarm matching at once would be lost.*/
+       the new value is transferred after it.*/
     rtcp->rtc->CTLRL = RTC_CTLRL_W0C_MASK & ~RTC_CTLRL_ALRF;
     chSysRestoreStatusX(sts);
 
-    /* When the new value is in place.*/
+    /* Enabled when the new value is in place. The old alarm can still trigger
+       during the transfer: the flag is only good if the counter got to the
+       new alarm in the meantime.*/
     sts = rtc_lock_writable(rtcp);
+    if (((rtcp->rtc->CTLRL & RTC_CTLRL_ALRF) != 0U) &&
+        ((reg - before) >= (rtc_read_counter(rtcp, 0U, &div) - before))) {
+      rtcp->rtc->CTLRL = RTC_CTLRL_W0C_MASK & ~RTC_CTLRL_ALRF;
+    }
     rtcp->rtc->CTLRH = RTC_CTLRH_ALRIE;
     rtc_alarm = alarmspec->alrmr;
   }
@@ -435,8 +494,9 @@ msg_t rtc_lld_set_alarm(hal_rtc_driver_c *rtcp,
 
 /**
  * @brief   Gets an alarm.
- * @note    The alarm register is not readable. The returned value is the one
- *          written since the last system reset, zero if there is none.
+ * @note    The alarm register is not readable. The returned value is the last
+ *          one set since the system reset, also if the alarm is disabled. It
+ *          is zero if there is none.
  *
  * @param[in] rtcp      pointer to the @p hal_rtc_driver_c object
  * @param[in] alarm     alarm index

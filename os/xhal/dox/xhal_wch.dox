@@ -334,6 +334,10 @@
  *   default. The LSE needs `CH32_LSECLK` in `board.h`. The LSI is not accurate,
  *   use the LSE to keep the time. The interrupt priorities are 0 to 3 only, set
  *   `CH32_IRQ_RTC_PRIORITY` in `xmcuconf.h`.
+ *   `RTC_ALARM()` makes the value for `rtcSetAlarm()` from a time in seconds
+ *   since the UNIX epoch, it must be later than the current time. The alarm
+ *   triggers when that second starts. Set it again after a reset or a restart
+ *   of the driver.
  * - **UARTv1 on CH5xx** has an eight-byte FIFO with a four-byte receive
  *   trigger. `MCR` gates interrupt output. Reading `LSR` consumes error
  *   flags, so the driver saves them even when checking TX. `THRE` signals
@@ -514,6 +518,10 @@
  * - **RTC** is a 32 bits seconds counter without calendar, with one alarm.
  *   The clock is selected by `CH32_RTCSEL`. The LSI is not accurate, use the
  *   LSE to keep the time.
+ *   `RTC_ALARM()` makes the value for `rtcSetAlarm()` from a time in seconds
+ *   since the UNIX epoch, it must be later than the current time. The alarm
+ *   triggers when that second starts. Set it again after a reset or a restart
+ *   of the driver.
  * - **SPI master** divides PCLK in another way when `SPI_HSCR_HSRXEN` is set
  *   in the `hscr` field: the codes of the `BR` field give 2, 3, 4 and so on up
  *   to 9, not the powers of two of the `SPI_CTLR1_BR_DIV_xxx` names. Without
