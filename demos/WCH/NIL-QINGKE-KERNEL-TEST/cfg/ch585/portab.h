@@ -16,7 +16,7 @@
 
 /**
  * @file    portab.h
- * @brief   Application portability macros and structures, CH585.
+ * @brief   Application portability macros and structures, CH585 and CH587.
  */
 
 #ifndef PORTAB_H

@@ -48,8 +48,8 @@
 /* The table below ends at one of the vector counts of the supported
    devices.*/
 #if (RISCV_NUM_INTERRUPTS != 36) && (RISCV_NUM_INTERRUPTS != 40) &&         \
-    (RISCV_NUM_INTERRUPTS != 55) && (RISCV_NUM_INTERRUPTS != 85) &&         \
-    (RISCV_NUM_INTERRUPTS != 104)
+    (RISCV_NUM_INTERRUPTS != 46) && (RISCV_NUM_INTERRUPTS != 55) &&         \
+    (RISCV_NUM_INTERRUPTS != 85) && (RISCV_NUM_INTERRUPTS != 104)
 #error "unsupported RISCV_NUM_INTERRUPTS value"
 #endif
 
@@ -210,7 +210,10 @@ void (* const _irq_vectors[RISCV_NUM_INTERRUPTS])(void) = {
 #endif
 #if RISCV_NUM_INTERRUPTS > 40
   VectorA0,       VectorA4,       VectorA8,       VectorAC,        /* 40-43 */
-  VectorB0,       VectorB4,       VectorB8,       VectorBC,        /* 44-47 */
+  VectorB0,       VectorB4,                                        /* 44-45 */
+#endif
+#if RISCV_NUM_INTERRUPTS > 46
+                                  VectorB8,       VectorBC,        /* 46-47 */
   VectorC0,       VectorC4,       VectorC8,       VectorCC,        /* 48-51 */
   VectorD0,       VectorD4,       VectorD8,                        /* 52-54 */
 #endif

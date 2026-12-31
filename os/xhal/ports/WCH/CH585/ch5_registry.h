@@ -16,7 +16,7 @@
 
 /**
  * @file    CH585/ch5_registry.h
- * @brief   CH585M package capabilities.
+ * @brief   CH585M and CH587W package capabilities.
  *
  * @addtogroup HAL
  * @{
@@ -25,8 +25,13 @@
 #ifndef CH5_REGISTRY_H
 #define CH5_REGISTRY_H
 
-#if !defined(CH585M)
-#error "Select the CH585M package in board.h"
+#if defined(CH585M) == defined(CH587W)
+#error "Select exactly one of CH585M and CH587W in board.h"
+#elif defined(CH587W)
+/* The CH586 has the same ID.*/
+#define CH5_EXPECTED_ID             0x89U
+#else
+#define CH5_EXPECTED_ID             0x93U
 #endif
 
 /*===========================================================================*/
@@ -34,27 +39,41 @@
 /*===========================================================================*/
 
 /**
- * @name    CH585M capabilities
+ * @name    CH585M and CH587W capabilities
  * @{
  */
 /* GPIO attributes. Masks of the pads bonded out in the package.*/
 #define CH5_GPIOA_MASK              0x00FFFFU
 #define CH5_GPIOB_MASK              0xFFFFFFU
+#if defined(CH587W)
+#define CH5_GPIOC_MASK              0x03FFFFU
+#endif
 #define CH5_GPIO_HAS_SET            TRUE
-/* The CH585 has edge polarity in OUT but no EDGE_TYPE registers.
+/* The CH585 has edge polarity in OUT but no EDGE_TYPE registers. Those of
+   the CH587 are not used, the driver works in the same way on both.
    Keep the default interrupt routing for PB8 and PB9.*/
 #define CH5_GPIO_SOFT_EDGES         TRUE
 #define CH5_GPIOB_IRQ_MASK          0x00FFFFU
 
-/* UART attributes.*/
+/* UART attributes. The FIFOs of the other units have 8 bytes.*/
 #define CH5_HAS_UART0               TRUE
 #define CH5_HAS_UART1               TRUE
 #define CH5_HAS_UART2               TRUE
 #define CH5_HAS_UART3               TRUE
+#if defined(CH587W)
+#define CH5_UART0_FIFO_SIZE         32U
+#else
+#define CH5_UART0_FIFO_SIZE         8U
+#endif
 
 /* Radio attributes. The type selects the register layout and the settings,
-   the base address is the one of the memory that the radio can access.*/
+   the base address is the one of the memory that the radio can access. The
+   driver has no settings for the CH587.*/
+#if defined(CH587W)
+#define CH5_HAS_RADIO               FALSE
+#else
 #define CH5_HAS_RADIO               TRUE
+#endif
 #define CH5_RADIO_TYPE              585U
 #define CH5_RADIO_RAM_BASE          0x20000000U
 /** @} */
