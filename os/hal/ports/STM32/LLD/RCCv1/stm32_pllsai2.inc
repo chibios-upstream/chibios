@@ -369,7 +369,7 @@ __STATIC_INLINE void pllsai2_deinit(void) {
 #if STM32_RCC_HAS_PLLSAI2
 #if STM32_ACTIVATE_PLLSAI2
   /* PLLSAI2 de-activation.*/
-  RCC->PLLSAI2CFGR &= ~RCC_CR_PLLSAI2ON;
+  RCC->CR &= ~RCC_CR_PLLSAI2ON;
 #endif
 #endif
 }
