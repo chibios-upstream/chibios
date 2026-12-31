@@ -93,6 +93,12 @@ const halclkcfg_t hal_clkcfg_default = {
 #if STM32_ACTIVATE_PLL
                         | RCC_CR_PLLON
 #endif
+#if STM32_ACTIVATE_PLLSAI1
+                        | RCC_CR_PLLSAI1ON
+#endif
+#if STM32_ACTIVATE_PLLSAI2
+                        | RCC_CR_PLLSAI2ON
+#endif
                         ,
   .rcc_cfgr             = STM32_MCOPRE  | STM32_MCOSEL |
                           STM32_PPRE2   | STM32_PPRE1  |
