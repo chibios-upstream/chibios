@@ -56,7 +56,8 @@
 
 /**
  * @brief   Time limit of a page program operation, in microseconds.
- * @note    The datasheet maximum is 2.5ms.
+ * @note    The datasheet maximum is 2.5ms on the CH32V205 and 2.0ms on the
+ *          CH32X035.
  */
 #if !defined(CH32_EFL_PROGRAM_TIMEOUT_US) || defined(__DOXYGEN__)
 #define CH32_EFL_PROGRAM_TIMEOUT_US         25000U
@@ -64,7 +65,8 @@
 
 /**
  * @brief   Time limit of a sector erase operation, in microseconds.
- * @note    The datasheet maximum is 7.5ms.
+ * @note    The datasheet maximum is 7.5ms on the CH32V205 and 3.3ms on the
+ *          CH32X035.
  */
 #if !defined(CH32_EFL_ERASE_TIMEOUT_US) || defined(__DOXYGEN__)
 #define CH32_EFL_ERASE_TIMEOUT_US           75000U

@@ -18,12 +18,18 @@
  * @file    EFLv1/hal_efl_lld.c
  * @brief   CH32 Embedded Flash subsystem low level driver source.
  * @details The main memory is programmed in 256 bytes pages through the
- *          fast programming buffer and erased in 2kB sectors with the
- *          standard page erase, as described in the reference manual,
- *          sections 27.4.3 and 27.4.5. The operations run from RAM with
- *          the interrupts disabled, the fast ones of the advanced mode
- *          included: what the core does when it fetches from the flash
- *          while the controller is busy is not documented.
+ *          fast programming buffer and erased with the standard page
+ *          erase, in 2kB sectors on the CH32V205 (reference manual
+ *          sections 27.4.3 and 27.4.5) and in 1kB sectors on the CH32X035
+ *          and CH32X033 (reference manual sections 20.4.3 and 20.4.5).
+ *          The operations run from RAM with the interrupts disabled, the
+ *          fast ones of the advanced mode included: what the core does
+ *          when it fetches from the flash while the controller is busy is
+ *          not documented.
+ * @note    The section numbers in this file are those of the CH32V205
+ *          reference manual. The procedures of the CH32X035 manual are the
+ *          same (chapter 20), its status register also has the boot area
+ *          selection, which the driver leaves as it is.
  * @note    The memory of a read protected part cannot be programmed or
  *          erased by code in RAM (reference manual section 27.2.2), the
  *          driver does not start on such a part.
@@ -36,7 +42,8 @@
  *          application using this driver links with
  *          @p --no-warn-rwx-segments.
  * @note    The fast 256 bytes erase and the block erase of the control
- *          register bit 23 are not used.
+ *          register bit 23, 64kB on the CH32V205 and 32kB on the CH32X035,
+ *          are not used.
  *
  * @addtogroup HAL_EFL
  * @{
@@ -62,10 +69,17 @@
 #define CH32_EFL_RES_TIMEOUT                1U
 #define CH32_EFL_RES_WRPRT                  2U
 
+/* Block erase bit of FLASH_CTLR, bit 23 named after the block size.*/
+#if defined(FLASH_CTLR_BER64) || defined(__DOXYGEN__)
+#define CH32_EFL_CTLR_BER                   FLASH_CTLR_BER64
+#else
+#define CH32_EFL_CTLR_BER                   FLASH_CTLR_BER32
+#endif
+
 /* Operation bits of FLASH_CTLR, all cleared outside of an operation.*/
 #define CH32_EFL_CTLR_OPS                                                   \
   (FLASH_CTLR_PER | FLASH_CTLR_MER | FLASH_CTLR_OBER | FLASH_CTLR_FTPG |    \
-   FLASH_CTLR_FTER | FLASH_CTLR_BER64)
+   FLASH_CTLR_FTER | CH32_EFL_CTLR_BER)
 
 /* Status acknowledge: EOP and WRPRTERR are cleared by writing one,
    FWAKE_FLAG is cleared by writing zero and is left unchanged by the one
@@ -74,6 +88,13 @@
   (FLASH_STATR_EOP | FLASH_STATR_WRPRTERR | FLASH_STATR_FWAKE_FLAG)
 #define CH32_EFL_STATR_CLEAR_EOP                                            \
   (FLASH_STATR_EOP | FLASH_STATR_FWAKE_FLAG)
+
+/* Boot area selection and its lock, writable bits of FLASH_STATR on the
+   CH32X035 (its reference manual, section 20.3.4).*/
+#if defined(FLASH_STATR_BOOT_MODE)
+#define CH32_EFL_STATR_KEEP                                                 \
+  (FLASH_STATR_BOOT_MODE | FLASH_STATR_BOOT_LOCK)
+#endif
 
 /* Time limits in counts of the platform counter, which runs on HCLK,
    rounded up. Constant expressions, computed by the compiler.*/
@@ -166,6 +187,24 @@ uint32_t ch32_efl_wait_idle(FLASH_TypeDef *flash, uint32_t start,
 }
 
 /**
+ * @brief   Acknowledges status flags.
+ * @note    Inlined in the RAM sequences. Called with the interrupts
+ *          disabled, nothing changes the boot area selection between the
+ *          read and the write.
+ *
+ * @param[in] flash     pointer to the flash controller
+ * @param[in] flags     value to be written to the flags
+ */
+static inline __attribute__((always_inline))
+void ch32_efl_clear_status(FLASH_TypeDef *flash, uint32_t flags) {
+
+#if defined(CH32_EFL_STATR_KEEP)
+  flags |= flash->STATR & CH32_EFL_STATR_KEEP;
+#endif
+  flash->STATR = flags;
+}
+
+/**
  * @brief   Checks and acknowledges the operation status.
  * @note    Inlined in the RAM sequences.
  *
@@ -177,7 +216,7 @@ static inline __attribute__((always_inline))
 uint32_t ch32_efl_end_status(FLASH_TypeDef *flash) {
   uint32_t statr = flash->STATR;
 
-  flash->STATR = CH32_EFL_STATR_CLEAR;
+  ch32_efl_clear_status(flash, CH32_EFL_STATR_CLEAR);
 
   return (statr & FLASH_STATR_WRPRTERR) != 0U ? CH32_EFL_RES_WRPRT :
                                                  CH32_EFL_RES_OK;
@@ -204,18 +243,19 @@ static uint32_t ch32_efl_ram_program_page(FLASH_TypeDef *flash,
   uint32_t mstatus, start, res;
   unsigned i;
 
-  __asm__ volatile ("csrrci %0, mstatus, 8" : "=r" (mstatus) : : "memory");
+  __asm__ volatile ("csrrci %0, mstatus, 8" __QINGKE_MASK_FENCE
+                    : "=r" (mstatus) : : "memory");
   start = (uint32_t)HAL_LLD_GET_CNT_VALUE();
 
   /* No operation in progress, then the fast programming mode.*/
   res = ch32_efl_wait_idle(flash, start, limit);
-  flash->STATR = CH32_EFL_STATR_CLEAR;
+  ch32_efl_clear_status(flash, CH32_EFL_STATR_CLEAR);
   flash->CTLR |= FLASH_CTLR_FTPG;
 
   /* Clearing the buffer.*/
   flash->CTLR |= FLASH_CTLR_BUFRST;
   res |= ch32_efl_wait_idle(flash, start, limit);
-  flash->STATR = CH32_EFL_STATR_CLEAR_EOP;
+  ch32_efl_clear_status(flash, CH32_EFL_STATR_CLEAR_EOP);
 
   /* Loading the buffer, one word at a time at consecutive addresses.*/
   for (i = 0U; i < CH32_EFL_PAGE_WORDS; i++) {
@@ -257,11 +297,12 @@ static uint32_t ch32_efl_ram_erase_sector(FLASH_TypeDef *flash,
                                           uint32_t limit) {
   uint32_t mstatus, start, res;
 
-  __asm__ volatile ("csrrci %0, mstatus, 8" : "=r" (mstatus) : : "memory");
+  __asm__ volatile ("csrrci %0, mstatus, 8" __QINGKE_MASK_FENCE
+                    : "=r" (mstatus) : : "memory");
   start = (uint32_t)HAL_LLD_GET_CNT_VALUE();
 
   res = ch32_efl_wait_idle(flash, start, limit);
-  flash->STATR = CH32_EFL_STATR_CLEAR;
+  ch32_efl_clear_status(flash, CH32_EFL_STATR_CLEAR);
   flash->CTLR |= FLASH_CTLR_PER;
   flash->ADDR = address;
   flash->CTLR |= FLASH_CTLR_STRT;
@@ -328,20 +369,23 @@ void efl_lld_init(void) {
  * @details Makes sure that the HSI runs, the controller needs it to
  *          program and erase, then unlocks the controller and the fast
  *          programming mode. The HSI is left on when the driver stops, as
- *          the reference manual recommends (section 3.3.2). Each unlock
- *          sequence is only written to a locked layer: a wrong sequence
- *          locks the layer until the next reset.
+ *          the reference manual recommends (section 3.3.2). Nothing is
+ *          done for the HSI on the devices where it is the only system
+ *          clock source. Each unlock sequence is only written to a
+ *          locked layer: a wrong sequence locks the layer until the next
+ *          reset.
  *
  * @param[in,out] self          Pointer to an EFL driver instance.
  * @return                      The operation status.
  * @retval HAL_RET_SUCCESS      if the controller is ready.
  * @retval HAL_RET_HW_FAILURE   if the memory is read protected, if the HSI
  *                              is in its low power mode or does not start,
- *                              if an operation started elsewhere does not
+ *                              where it can be switched off, if an
+ *                              operation started elsewhere does not
  *                              complete or if the controller could not be
- *                              unlocked. In the first three cases the lock
- *                              bits are left as they were found, in the
- *                              last one the controller is left locked.
+ *                              unlocked. The controller is left locked in
+ *                              the last case, the lock bits are left as
+ *                              they were found in the others.
  *
  * @notapi
  */
@@ -356,6 +400,7 @@ msg_t efl_lld_start(hal_efl_driver_c *self) {
     return HAL_RET_HW_FAILURE;
   }
 
+#if CH32_HSI_ALWAYS_ON == FALSE
   /* The controller needs the HSI to program and erase (reference manual
      section 27.2.2). The platform leaves it on and out of its 1MHz low
      power mode, which the driver does not support. The clock control
@@ -370,6 +415,7 @@ msg_t efl_lld_start(hal_efl_driver_c *self) {
                           CH32_CFG_OSCILLATORS_STARTUP_TIME, NULL)) {
     return HAL_RET_HW_FAILURE;
   }
+#endif
 
   /* The controller can only be busy because of an operation started
      elsewhere, by a debugger for example, it is left alone.*/
@@ -380,9 +426,11 @@ msg_t efl_lld_start(hal_efl_driver_c *self) {
 
   /* Each unlock sequence is two consecutive writes, nothing runs between
      them, fast interrupts included. The fast programming mode is only
-     unlocked after the controller.*/
+     unlocked after the controller. The status flags are acknowledged here
+     for the same protection.*/
   sts = chSysGetStatusAndLockX();
-  __asm__ volatile ("csrrci %0, mstatus, 8" : "=r" (mstatus) : : "memory");
+  __asm__ volatile ("csrrci %0, mstatus, 8" __QINGKE_MASK_FENCE
+                    : "=r" (mstatus) : : "memory");
   if ((flash->CTLR & FLASH_CTLR_LOCK) != 0U) {
     flash->KEYR = CH32_FLASH_KEY1;
     flash->KEYR = CH32_FLASH_KEY2;
@@ -392,6 +440,7 @@ msg_t efl_lld_start(hal_efl_driver_c *self) {
     flash->MODEKEYR = CH32_FLASH_KEY1;
     flash->MODEKEYR = CH32_FLASH_KEY2;
   }
+  ch32_efl_clear_status(flash, CH32_EFL_STATR_CLEAR);
   if ((mstatus & 8U) != 0U) {
     __asm__ volatile ("csrsi mstatus, 8" : : : "memory");
   }
@@ -406,7 +455,6 @@ msg_t efl_lld_start(hal_efl_driver_c *self) {
   }
 
   flash->CTLR &= ~(CH32_EFL_CTLR_OPS | FLASH_CTLR_EOPIE | FLASH_CTLR_ERRIE);
-  flash->STATR = CH32_EFL_STATR_CLEAR;
 
   return HAL_RET_SUCCESS;
 }
@@ -416,9 +464,10 @@ msg_t efl_lld_start(hal_efl_driver_c *self) {
  * @details Locks the fast programming mode and the controller.
  * @note    The driver is handed over and taken back with the controller
  *          idle. The wait for an operation started elsewhere, by a debugger
- *          for example, runs from the flash: the core stalls on its fetch
- *          until the operation ends, so the erase time limit can only
- *          expire if the loop runs without a fetch. A controller still busy
+ *          for example, runs from the flash. The core of the CH32V205 was
+ *          measured to stall on its fetch until the operation ends, so the
+ *          erase time limit can only expire if the loop runs without a
+ *          fetch; the CH32X035 was not measured. A controller still busy
  *          then is left as it is, unlocked.
  *
  * @param[in,out] self          Pointer to an EFL driver instance.
@@ -483,9 +532,11 @@ flash_error_t efl_lld_read(hal_efl_driver_c *self, flash_offset_t offset,
  *          memory unchanged.
  * @note    Each page is programmed with the interrupts disabled: the
  *          buffer reset and the 64 word loads, then the page program, up to
- *          2.5ms (datasheet maximum, 2.0ms typical). 2.15ms per page in all
- *          on a CH32V205 at 144MHz. The time limit marks an operation that
- *          lasts longer, the interrupts stay disabled until it ends.
+ *          2.5ms on the CH32V205 and 2.0ms on the CH32X035 (datasheet
+ *          maximum). Measured, a page takes 2.15ms in all on a CH32V205 at
+ *          144MHz and 1.85ms on a CH32X035 at 48MHz. The time limit marks
+ *          an operation that lasts longer, the interrupts stay disabled
+ *          until it ends.
  * @note    A page image of 256 bytes is built on the caller's stack.
  *
  * @param[in,out] self          Pointer to an EFL driver instance.
@@ -600,10 +651,11 @@ flash_error_t efl_lld_start_erase_all(hal_efl_driver_c *self) {
 /**
  * @brief   Starts a sector erase operation.
  * @note    The erase completes inside this call, with the interrupts
- *          disabled for the sector erase, up to 7.5ms (datasheet maximum,
- *          6.3ms typical), 6.6ms on a CH32V205 at 144MHz. The time limit
- *          marks an operation that lasts longer, the interrupts stay
- *          disabled until it ends.
+ *          disabled for the sector erase, up to 7.5ms on the CH32V205 and
+ *          3.3ms on the CH32X035 (datasheet maximum). Measured, the call
+ *          takes 6.6ms on a CH32V205 at 144MHz and 3.35ms on a CH32X035 at
+ *          48MHz. The time limit marks an operation that lasts longer, the
+ *          interrupts stay disabled until it ends.
  *          The base class keeps the driver in the erase state until the
  *          following @p flashQueryErase().
  *
