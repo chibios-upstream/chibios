@@ -34,23 +34,22 @@
 
 /*
  * HAL driver system settings.
- * 8MHz crystal, PLL x18, 144MHz system clock, 72MHz peripheral buses.
  */
 #define CH32_NO_INIT                        FALSE
 #define CH32_HSE_ENABLED                    TRUE
 #define CH32_SW                             CH32_SW_PLL
 #define CH32_PLLSRC                         CH32_PLLSRC_HSE
 #define CH32_PLLPRE_VALUE                   1
-#if !defined(CH32_PLLMUL_VALUE)
 #define CH32_PLLMUL_VALUE                   18
-#endif
 #define CH32_HPRE                           CH32_HPRE_DIV1
 #define CH32_PPRE1                          CH32_PPRE1_DIV2
 #define CH32_PPRE2                          CH32_PPRE2_DIV2
 #define CH32_FLASH_PREFETCH                 TRUE
+#define CH32_PCLK_MAX                       144000000U
+#define CH32_CFG_OSCILLATORS_STARTUP_TIME   20000U
 
 /*
- * USBHS PLL settings, 8MHz reference from the crystal.
+ * USBHS PLL settings.
  */
 #define CH32_USBHSPLLSRC                    CH32_USBHSPLLSRC_HSE
 #define CH32_USBHSPLLDIV_VALUE              1
@@ -59,6 +58,13 @@
  * IRQ system settings.
  */
 #define CH32_IRQ_USART1_PRIORITY            3
+#define CH32_IRQ_USART2_PRIORITY            3
+#define CH32_IRQ_USART3_PRIORITY            3
+#define CH32_IRQ_USART4_PRIORITY            3
+#define CH32_IRQ_USART5_PRIORITY            3
+#define CH32_IRQ_USART6_PRIORITY            3
+#define CH32_IRQ_USART7_PRIORITY            3
+#define CH32_IRQ_USART8_PRIORITY            3
 #define CH32_IRQ_USBHS_PRIORITY             2
 
 /*
@@ -81,9 +87,7 @@
 /*
  * EFL driver system settings.
  */
-#if !defined(CH32_EFL_REWRITABLE)
 #define CH32_EFL_REWRITABLE                 FALSE
-#endif
 #define CH32_EFL_PROGRAM_TIMEOUT_US         25000U
 #define CH32_EFL_ERASE_TIMEOUT_US           75000U
 
@@ -91,12 +95,8 @@
  * USB driver system settings.
  */
 #define CH32_USB_USE_USBHS                  FALSE
-#if !defined(CH32_USB_USBHS_HIGH_SPEED)
 #define CH32_USB_USBHS_HIGH_SPEED           TRUE
-#endif
-#if !defined(CH32_USB_USBHS_BUFFERS_SIZE)
 #define CH32_USB_USBHS_BUFFERS_SIZE         1536U
-#endif
 #define CH32_USB_USBHS_SOF_INTERRUPT        FALSE
 #define CH32_USB_USBHS_NAK_STATISTICS       TRUE
 

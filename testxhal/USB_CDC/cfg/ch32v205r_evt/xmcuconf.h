@@ -85,6 +85,13 @@
 #define CH32_SIO_USE_USART8                 FALSE
 
 /*
+ * EFL driver system settings.
+ */
+#define CH32_EFL_REWRITABLE                 FALSE
+#define CH32_EFL_PROGRAM_TIMEOUT_US         25000U
+#define CH32_EFL_ERASE_TIMEOUT_US           75000U
+
+/*
  * USB driver system settings.
  */
 #define CH32_USB_USE_USBHS                  TRUE
