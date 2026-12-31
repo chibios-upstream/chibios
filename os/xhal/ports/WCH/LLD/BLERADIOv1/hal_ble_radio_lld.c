@@ -288,7 +288,9 @@
 /* Without LL1_AUTO the end of the only frame.*/
 #define LL2_TX_DONE             (1U << 1)
 
-/* LL20, transceiver modes.*/
+/* LL20, transceiver modes. On a CH572 or CH587 LL20_ON reads zero after a
+   packet, until the engine turns the transmitter on for the reply.*/
+#define LL20_ON                 (1U << 3)
 #define LL20_IDLE               0x30000U
 #define LL20_RX                 0x30158U
 #define LL20_TX                 0x30258U
@@ -921,18 +923,18 @@ static RADIO_RAM bool radio_serve_packet(hal_ble_radio_driver_c *radiop,
   }
 
 #if CH5_RADIO_TYPE == 587U
-  /* This engine does not drop a late reply, it sends it later than it must.
-     LL20 reads 0x30250 after the packet and LL20_TX from the moment when the
-     engine turns the transmitter on. This interrupt was late as well then.*/
-  if (LL(20) == LL20_TX) {
+  /* This engine does not drop a late reply, it sends it later than it must. It
+     is too late if the transmitter is on already. The time above cannot tell,
+     the delay of this interrupt is not in it.*/
+  if ((LL(20) & LL20_ON) != 0U) {
     *stsp = BLE_RADIO_STATUS_LATE;
     return true;
   }
 #endif
 
   /* The engine sends the frame at its own time after the packet. If this
-     interrupt was late as well then it can still drop the frame, except on a
-     CH587. The watchdog ends the operation then.*/
+     interrupt was late as well then it can still drop the frame and the
+     watchdog ends the operation. A CH572 or CH587 does not drop it.*/
   radiop->exchange = next;
   radiop->step     = BLE_RADIO_LLD_REPLY;
   LL(30) = (uint32_t)(uintptr_t)next->tx;
@@ -990,8 +992,8 @@ static RADIO_RAM bool radio_serve_watchdog(hal_ble_radio_driver_c *radiop,
                                            ble_radio_status_t *stsp) {
 
   if (radiop->step != BLE_RADIO_LLD_RX) {
-    /* The engine drops a reply that is released too late, except on a CH587.
-       The first frame has no such limit.*/
+    /* The engine drops a reply that is released too late, except on a CH572
+       or CH587. The first frame has no such limit.*/
     *stsp = radiop->step == BLE_RADIO_LLD_REPLY ? BLE_RADIO_STATUS_LATE :
                                               BLE_RADIO_STATUS_FAILURE;
     return true;
@@ -1610,7 +1612,7 @@ RADIO_RAM void ble_radio_lld_serve_interrupt(hal_ble_radio_driver_c *radiop) {
   }
   else {
     /* The engine is not in the direction that the driver expects. It received
-       again if it dropped a reply, a CH587 does not drop one.*/
+       again if it dropped a reply, a CH572 or CH587 does not drop one.*/
     if (radiop->step == BLE_RADIO_LLD_REPLY) {
       status = BLE_RADIO_STATUS_LATE;
     }
