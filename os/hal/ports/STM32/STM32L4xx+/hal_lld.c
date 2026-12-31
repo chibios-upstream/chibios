@@ -671,6 +671,14 @@ static bool hal_lld_clock_raw_switch(const halclkcfg_t *ccp) {
     hsi48_enable();
   }
 
+  /* All PLLs must be off while their settings are changed, note, they could
+     be still running if the clock source was already MSI.*/
+  RCC->CR &= ~(RCC_CR_PLLON | RCC_CR_PLLSAI1ON | RCC_CR_PLLSAI2ON);
+  while ((RCC->CR & (RCC_CR_PLLRDY | RCC_CR_PLLSAI1RDY |
+                     RCC_CR_PLLSAI2RDY)) != 0U) {
+    /* Waiting for PLLs to shut down.*/
+  }
+
   /* PLLs setup.*/
   RCC->PLLCFGR     = ccp->rcc_pllcfgr;
   RCC->PLLSAI1CFGR = ccp->rcc_pllsai1cfgr;
