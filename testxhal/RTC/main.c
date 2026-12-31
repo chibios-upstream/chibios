@@ -158,6 +158,19 @@ static void rtc_alarm_test(void) {
     test_assert(retries < 50U);
   }
 
+#if defined(PORTAB_ENCODE_ALARM)
+  {
+    rtc_datetime_t eventtime;
+
+    /* The event is seen in the second of the alarm.*/
+    msg = rtcGetDateTime(&RTCD1, &eventtime);
+    test_assert(msg == HAL_RET_SUCCESS);
+    datetime_add_seconds(&basetime, RTC_TEST_ALARM_A_SECONDS);
+    test_assert((eventtime.millisecond / 1000U) ==
+                (basetime.millisecond / 1000U));
+  }
+#endif
+
 #if RTC_ALARMS > 1
   while ((flags & RTC_FLAGS_ALARM_B) == 0U) {
     chThdSleepMilliseconds(200);
