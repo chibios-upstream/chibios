@@ -464,11 +464,13 @@ void sio_lld_init(void) {
   sioObjectInit(&SIOD9);
   SIOD9.usart       = USART9;
   SIOD9.clock       = CH32_USART9_CLOCK;
+  SIOD9.irq         = CH32_USART9_NUMBER;
 #endif
 #if CH32_SIO_USE_USART10 == TRUE
   sioObjectInit(&SIOD10);
   SIOD10.usart      = USART10;
   SIOD10.clock      = CH32_USART10_CLOCK;
+  SIOD10.irq        = CH32_USART10_NUMBER;
 #endif
 }
 
