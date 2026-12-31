@@ -36,7 +36,6 @@
 #if NUS_SOAK
 #include "nus_pattern.h"
 #endif
-static hal_buffered_sio_c serial;
 #if defined(NUS_SECURE) && defined(DEMO_CH572)
 /* One HID diagnostic line group fits without blocking the event owner.*/
 static uint8_t rxq[SC_QUEUE_SIZE], txq[256];
@@ -45,9 +44,94 @@ static uint8_t rxq[SC_QUEUE_SIZE], txq[512];
 #else
 static uint8_t rxq[512], txq[512];
 #endif
-#define CONSOLE (&serial.chn)
+
+/* Interrupts do not nest on this port, a long UART handler makes the replies
+   of the radio late. The one of hal_buffered_sio_c moves single octets until
+   the FIFOs are empty and full. On a CH570D that took up to 978us in one piece,
+   a link under load at 7.5ms lost 7 to 24% of its events and the UART lost
+   octets. This one moves a block in each direction, 80 to 153us. It is still
+   more than the radio driver allows for. With a check for late replies in the
+   driver as well the same link lost 1.7 to 4.4% of its events.*/
+#define SERIAL_BURST 8U
+static input_queue_t rx_queue;
+static output_queue_t tx_queue;
+/* Octets out of the queue that the FIFO has not taken yet.*/
+static uint8_t tx_data[SERIAL_BURST];
+static size_t tx_next, tx_left;
+
+static void serial_callback(void *ip) {
+  hal_sio_driver_c *siop = ip;
+  uint8_t data[SERIAL_BURST];
+  size_t n;
+
+  chSysLockFromISR();
+  /* Always read, the receive interrupt stays off until then. What does not
+     fit into the queue is lost.*/
+  n = sioAsyncReadX(siop, data, sizeof data);
+  if (n != 0U) {
+    (void)qWriteI(&rx_queue.q_queue, data, n);
+    chThdDequeueNextI(&rx_queue.q_waiting, MSG_OK);
+  }
+  if ((sioGetEnableFlagsX(siop) & SIO_EV_TX_NOTFULL) != 0U) {
+    if (tx_left == 0U) {
+      tx_next = 0U;
+      tx_left = qReadI(&tx_queue.q_queue, tx_data, sizeof tx_data);
+    }
+    if (tx_left == 0U) {
+      sioClearEnableFlagsX(siop, SIO_EV_TX_NOTFULL);
+    }
+    else {
+      n = sioAsyncWriteX(siop, tx_data + tx_next, tx_left);
+      tx_next += n;
+      tx_left -= n;
+      chThdDequeueNextI(&tx_queue.q_waiting, MSG_OK);
+    }
+  }
+  chSysUnlockFromISR();
+}
+
+/* The caller holds the system lock, the handler fills the FIFO.*/
+static void serial_notify(io_queue_t *qp) {
+
+  (void)qp;
+  sioSetEnableFlagsX(&RADIO_UART, SIO_EV_TX_NOTFULL);
+}
+
+static msg_t serial_start(void) {
+  msg_t msg;
+
+  iqObjectInit(&rx_queue, rxq, sizeof rxq, NULL, NULL);
+  oqObjectInit(&tx_queue, txq, sizeof txq, serial_notify, NULL);
+  msg = drvStart(&RADIO_UART, NULL);
+  if (msg == HAL_RET_SUCCESS) {
+    drvSetCallbackX(&RADIO_UART, serial_callback);
+    sioWriteEnableFlags(&RADIO_UART, SIO_EV_RX_NOTEMPTY);
+  }
+  return msg;
+}
+
+static inline size_t serial_read(uint8_t *data, size_t n,
+                                 sysinterval_t timeout) {
+
+  return iqReadTimeout(&rx_queue, data, n, timeout);
+}
+
+static inline size_t serial_write(const uint8_t *data, size_t n,
+                                  sysinterval_t timeout) {
+
+  return oqWriteTimeout(&tx_queue, data, n, timeout);
+}
 #else
-#define CONSOLE (&RADIO_UART.chn)
+static inline msg_t serial_start(void) {
+
+  return drvStart(&RADIO_UART, NULL);
+}
+
+static inline size_t serial_write(const uint8_t *data, size_t n,
+                                  sysinterval_t timeout) {
+
+  return chnWriteTimeout(&RADIO_UART.chn, data, n, timeout);
+}
 #endif
 
 /* The bench needs no range. NUS_0DBM is a paired bench experiment only.*/
@@ -67,10 +151,9 @@ static void print_text(const char *s) {
 #else
   size_t remaining = strlen(s);
 
-  /* SIO accepts only the bytes that fit in the FIFO on each call. */
+  /* Each call takes only the bytes that fit. */
   while (remaining != 0U) {
-    size_t sent = chnWriteTimeout(CONSOLE, (const uint8_t *)s,
-                                  remaining, TIME_MS2I(50));
+    size_t sent = serial_write((const uint8_t *)s, remaining, TIME_MS2I(50));
 
     if (sent == 0U) {
       return;
@@ -110,7 +193,7 @@ void scValue(const char *name, uint32_t value) {
 
 size_t scRead(uint8_t *data, size_t count, bool wait) {
 
-  return chnReadTimeout(CONSOLE, data, count, wait ? TIME_MS2I(1000U) : TIME_IMMEDIATE);
+  return serial_read(data, count, wait ? TIME_MS2I(1000U) : TIME_IMMEDIATE);
 }
 #endif
 
@@ -301,7 +384,7 @@ static size_t uart_read(void *io, uint8_t out[NUS_CAPACITY]) {
 
   (void)io;
 #if defined(SC_SOAK)
-  have += chnReadTimeout(CONSOLE, record + have, sizeof record - have, TIME_IMMEDIATE);
+  have += serial_read(record + have, sizeof record - have, TIME_IMMEDIATE);
   if (have < sizeof record) {
     return 0U;
   }
@@ -309,14 +392,14 @@ static size_t uart_read(void *io, uint8_t out[NUS_CAPACITY]) {
   have = 0U;
   return sizeof record;
 #else
-  return chnReadTimeout(CONSOLE, out, NUS_CAPACITY, TIME_IMMEDIATE);
+  return serial_read(out, NUS_CAPACITY, TIME_IMMEDIATE);
 #endif
 }
 
 static bool uart_write(void *io, const uint8_t *data, size_t n) {
 
   (void)io;
-  return chnWriteTimeout(CONSOLE, data, n, TIME_IMMEDIATE) == n;
+  return serial_write(data, n, TIME_IMMEDIATE) == n;
 }
 
 static void uart_reset(void *io) {
@@ -385,7 +468,7 @@ static void run(void) {
           count = NUS_BYTES;
         }
 #else
-        count = chnReadTimeout(CONSOLE, out, sizeof out, TIME_IMMEDIATE);
+        count = serial_read(out, sizeof out, TIME_IMMEDIATE);
 #endif
       }
       nusNext(&link, &event, out, count);
@@ -425,7 +508,7 @@ static void run(void) {
       }
 #else
       if ((n > 0) &&
-          (chnWriteTimeout(CONSOLE, in, (size_t)n, TIME_IMMEDIATE) != (size_t)n)) {
+          (serial_write(in, (size_t)n, TIME_IMMEDIATE) != (size_t)n)) {
         fail("UART queue overflow");
       }
 #endif
@@ -534,12 +617,7 @@ int main(void) {
 
   halInit();
   chSysInit();
-#if defined(RADIO_NUS)
-  bsioObjectInit(&serial, &RADIO_UART, rxq, sizeof rxq, txq, sizeof txq);
-  if (drvStart(&serial, NULL) != HAL_RET_SUCCESS) {
-#else
-  if (drvStart(&RADIO_UART, NULL) != HAL_RET_SUCCESS) {
-#endif
+  if (serial_start() != HAL_RET_SUCCESS) {
     chSysHalt("UART");
   }
 #if defined(RADIO_NUS) && !defined(BLE_KEYBOARD)

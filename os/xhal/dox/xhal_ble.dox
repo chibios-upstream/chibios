@@ -558,11 +558,14 @@
  * layer. @p ble_packet_xhal.h translates between it and the controller.
  * Portable BLE code does not include either header.
  *
- * In @p main.c, the application starts buffered SIO,
- * locks and starts @p BLERADIOD1 and calls blePeripheralRun(). The thread
- * executes application callbacks and waits for the end of each operation.
- * The agreement worker returns its result to that thread. Keep callbacks
- * bounded. No interrupt invokes GATT, SMP or the application key handler.
+ * In @p main.c, the application starts the SIO driver with a short callback
+ * and two queues, locks and starts @p BLERADIOD1 and calls
+ * blePeripheralRun(). It does not use the buffered SIO class: interrupts do
+ * not nest, and the handler of that class held off the radio for up to a
+ * millisecond. The thread executes application callbacks and waits for the
+ * end of each operation. The agreement worker returns its result to that
+ * thread. Keep callbacks bounded. No interrupt invokes GATT, SMP or the
+ * application key handler.
  *
  * The board adapters live in the CH592F radio demo directory. The CH572D
  * Makefile reuses those sources with its own board, linker script, startup
@@ -822,7 +825,7 @@
  * the four-byte RX threshold. A short tail can trigger a receive
  * timeout after four frame times. The reader samples line status
  * before reading a byte so an error remains associated with that
- * frame. The hardware FIFO and buffered SIO queues are separate.
+ * frame. The hardware FIFO and the queues of the demo are separate.
  * A larger queue cannot help while interrupts are masked.
  *
  * On CH572D the byte at 0x4000100D gates AES. Bit 1 set disables the
@@ -900,8 +903,8 @@
  *
  * Boot, pairing and disconnect can trigger a flash commit. The paired
  * link defers subscription writes until disconnect. Pause wired traffic
- * until the next ready indication. The binary stream does not report
- * buffered SIO overflow. Verify byte counts at both endpoints.
+ * until the next ready indication. The binary stream does not report an
+ * overflow of the queues. Verify byte counts at both endpoints.
  *
  * On a reported hardware failure the peripheral owner closes the link.
  * The application stops the radio, waits 20 ms and restarts advertising

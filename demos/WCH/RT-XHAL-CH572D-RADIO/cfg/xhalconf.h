@@ -167,7 +167,7 @@
 #define SIO_DEFAULT_BITRATE                 115200
 #define SIO_USE_SYNCHRONIZATION             TRUE
 #define SIO_USE_STREAMS_INTERFACE           SIO_USE_SYNCHRONIZATION
-#define SIO_USE_BUFFERING                   TRUE
+#define SIO_USE_BUFFERING                   FALSE
 #define SIO_USE_CONFIGURATIONS              FALSE
 
 /*===========================================================================*/
