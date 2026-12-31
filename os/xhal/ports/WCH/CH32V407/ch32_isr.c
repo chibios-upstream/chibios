@@ -47,6 +47,7 @@
 #include "ch32_can.inc"
 #include "ch32_eth.inc"
 #include "ch32_exti.inc"
+#include "ch32_rtc.inc"
 #include "ch32_tim.inc"
 #include "ch32_usart.inc"
 
@@ -64,6 +65,7 @@ void irqInit(void) {
   ch32_can_irq_init();
   ch32_eth_irq_init();
   ch32_exti_irq_init();
+  ch32_rtc_irq_init();
   ch32_tim_irq_init();
   ch32_usart_irq_init();
 }
@@ -78,6 +80,7 @@ void irqDeinit(void) {
   ch32_can_irq_deinit();
   ch32_eth_irq_deinit();
   ch32_exti_irq_deinit();
+  ch32_rtc_irq_deinit();
   ch32_tim_irq_deinit();
   ch32_usart_irq_deinit();
 }
