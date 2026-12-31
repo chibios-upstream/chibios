@@ -960,6 +960,13 @@
 /* Port-specific settings (override port settings defaulted in chcore.h).    */
 /*===========================================================================*/
 
+/* The default of 160 is for builds without optimization and with the debug
+   options. This demo is built with -Os and without them, there the calls
+   after an interrupt take 80 bytes. The switch context adds 64 bytes to this
+   value. The SRAM of the CH572 has no room for the default in the keyboard
+   with software AES.*/
+#define PORT_INT_REQUIRED_STACK             128
+
 #endif  /* CHCONF_H */
 
 /** @} */

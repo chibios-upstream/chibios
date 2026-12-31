@@ -34,12 +34,14 @@
  * @{
  */
 /* GPIO attributes. The ports exist on all the packages, the number of pads
-   bonded out depends on the package.*/
+   bonded out depends on the package. Each pad has an alternate function
+   selector in the AFIO block.*/
 #define CH32_HAS_GPIOA                      TRUE
 #define CH32_HAS_GPIOB                      TRUE
 #define CH32_HAS_GPIOC                      TRUE
 #define CH32_HAS_GPIOD                      TRUE
 #define CH32_HAS_GPIOE                      TRUE
+#define CH32_GPIO_HAS_AFR                   TRUE
 
 /* USART attributes. USART1 is on the PB2 bus, all the others on PB1.*/
 #define CH32_HAS_USART1                     TRUE
@@ -58,10 +60,27 @@
 #define CH32_USART7_CLOCK                   CH32_PCLK1
 #define CH32_HAS_USART8                     TRUE
 #define CH32_USART8_CLOCK                   CH32_PCLK1
+#define CH32_HAS_USART9                     FALSE
+#define CH32_HAS_USART10                    FALSE
+
+/* DMA attributes. There is no request multiplexer, each peripheral request is
+   wired to one channel, all the requests of a channel are in OR. Some
+   requests can be moved to another channel in the EXTEND_CTR1 register.*/
+#define CH32_DMA_HAS_EXTEM                  FALSE
+#define CH32_DMA1_NUM_CHANNELS              8
+#define CH32_DMA2_NUM_CHANNELS              8
+
+/* CAN attributes. The limits of the time segment 2 and of the jump width are
+   those of the register fields.*/
+#define CH32_HAS_CAN1                       TRUE
+#define CH32_CAN_MAX_FILTERS                14
+#define CH32_CAN_MAX_TS2                    16
+#define CH32_CAN_MAX_SJW                    16
 
 /* USB attributes. The high speed controller, which also operates at full
    speed, is on PB6 (D+) and PB7 (D-).*/
 #define CH32_HAS_USBHS                      TRUE
+#define CH32_USBHS_BASE                     USBHS_BASE
 /** @} */
 
 #endif /* CH32_REGISTRY_H */

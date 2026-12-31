@@ -704,7 +704,8 @@
  * The radio driver and the BLE keyboard with software AES only just fit in
  * 12 KiB. The radio demo sets @p CH5_BLE_RADIO_COMPACT, which starts the
  * operations from flash. The interrupt path of the driver and the reply
- * callbacks stay in SRAM.
+ * callbacks stay in SRAM. The demo also keeps @p PORT_INT_REQUIRED_STACK
+ * at 128 bytes, the larger default is for builds without optimization.
  *
  * The CH57x radio build sets CORECFGR to 0x2D at reset. This adds
  * ROM_LOOP_ACC to the normal 0x25 startup value and preserves interrupt
@@ -792,9 +793,10 @@
  * @p hal_st_lld.c advances compare on the original tick grid and
  * serves the elapsed ticks. The CH592F 64-bit path resynchronizes
  * after a lag of at least 2^30 cycles, losing intervening ticks.
- * The CH572D uses signed low-word intervals. Keep stalls well within
- * half a wrap. Catching up the kernel time cannot reopen a missed
- * radio window or recover bytes lost from the UART FIFO.
+ * The CH572D has a 32-bit counter, its handler serves the missed ticks
+ * modulo one counter wrap of 2^32 cycles. Catching up the kernel time
+ * cannot reopen a missed radio window or recover bytes lost from the
+ * UART FIFO.
  *
  * @subsection ble_aux_hw GPIO, UART and AES
  *
