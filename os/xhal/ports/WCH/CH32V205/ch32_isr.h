@@ -90,6 +90,12 @@
 #define CH32_CAN1_SCE_NUMBER                38U
 
 /*
+ * RTC unit.
+ */
+#define CH32_RTC_HANDLER                    Vector4C
+#define CH32_RTC_NUMBER                     19U
+
+/*
  * TIM units.
  */
 #define CH32_TIM1_BRK_HANDLER               VectorA0
