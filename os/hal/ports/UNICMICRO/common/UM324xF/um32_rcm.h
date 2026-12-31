@@ -16,7 +16,7 @@
 
 /**
  * @file    common/UM324xF/um32_rcm.h
- * @brief   UM324xF RCM peripheral clock and reset helpers shared by HAL/XHAL.
+ * @brief   UM324xF RCM peripheral clock and reset helpers.
  * @note    Callers must hold a system critical section when sharing RCM bus
  *          registers across concurrent threads or ISRs.
  *

@@ -59,8 +59,12 @@
 #define ST_NUMBER                           UM32_TIM2_NUMBER
 #define ST_CLOCK_SRC                        UM32_TIMCLK1
 #define ST_ENABLE_CLOCK()                   do {                            \
-                                              rcmEnableTIM2();              \
-                                              rcmResetTIM2();               \
+                                              RCM->APB1CKENR |=             \
+                                                RCM_APB1CKENR_TIM2EN;       \
+                                              RCM->APB1RSTR |=              \
+                                                RCM_APB1RSTR_TIM2RST;       \
+                                              RCM->APB1RSTR &=              \
+                                                ~RCM_APB1RSTR_TIM2RST;      \
                                             } while (false)
 
 #elif UM32_ST_USE_TIMER == 3
@@ -77,8 +81,12 @@
 #define ST_NUMBER                           UM32_TIM3_NUMBER
 #define ST_CLOCK_SRC                        UM32_TIMCLK1
 #define ST_ENABLE_CLOCK()                   do {                            \
-                                              rcmEnableTIM3();              \
-                                              rcmResetTIM3();               \
+                                              RCM->APB1CKENR |=             \
+                                                RCM_APB1CKENR_TIM3EN;       \
+                                              RCM->APB1RSTR |=              \
+                                                RCM_APB1RSTR_TIM3RST;       \
+                                              RCM->APB1RSTR &=              \
+                                                ~RCM_APB1RSTR_TIM3RST;      \
                                             } while (false)
 
 #elif UM32_ST_USE_TIMER == 4
@@ -95,8 +103,12 @@
 #define ST_NUMBER                           UM32_TIM4_NUMBER
 #define ST_CLOCK_SRC                        UM32_TIMCLK1
 #define ST_ENABLE_CLOCK()                   do {                            \
-                                              rcmEnableTIM4();              \
-                                              rcmResetTIM4();               \
+                                              RCM->APB1CKENR |=             \
+                                                RCM_APB1CKENR_TIM4EN;       \
+                                              RCM->APB1RSTR |=              \
+                                                RCM_APB1RSTR_TIM4RST;       \
+                                              RCM->APB1RSTR &=              \
+                                                ~RCM_APB1RSTR_TIM4RST;      \
                                             } while (false)
 
 #elif UM32_ST_USE_TIMER == 5
@@ -113,8 +125,12 @@
 #define ST_NUMBER                           UM32_TIM5_NUMBER
 #define ST_CLOCK_SRC                        UM32_TIMCLK1
 #define ST_ENABLE_CLOCK()                   do {                            \
-                                              rcmEnableTIM5();              \
-                                              rcmResetTIM5();               \
+                                              RCM->APB1CKENR |=             \
+                                                RCM_APB1CKENR_TIM5EN;       \
+                                              RCM->APB1RSTR |=              \
+                                                RCM_APB1RSTR_TIM5RST;       \
+                                              RCM->APB1RSTR &=              \
+                                                ~RCM_APB1RSTR_TIM5RST;      \
                                             } while (false)
 
 #else

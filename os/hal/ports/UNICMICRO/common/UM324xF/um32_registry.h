@@ -16,7 +16,7 @@
 
 /**
  * @file    common/UM324xF/um32_registry.h
- * @brief   UM324xF capabilities registry shared by HAL and XHAL.
+ * @brief   UM324xF capabilities registry.
  *
  * @addtogroup HAL
  * @{

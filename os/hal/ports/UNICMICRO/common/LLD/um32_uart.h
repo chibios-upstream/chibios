@@ -16,7 +16,7 @@
 
 /**
  * @file    common/LLD/um32_uart.h
- * @brief   UM324xF DesignWare 16550 FIFO UART helpers shared by HAL and XHAL.
+ * @brief   UM324xF DesignWare 16550 FIFO UART low-level helpers.
  *
  * @addtogroup SIO
  * @{

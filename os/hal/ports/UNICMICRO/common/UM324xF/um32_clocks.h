@@ -16,7 +16,7 @@
 
 /**
  * @file    common/UM324xF/um32_clocks.h
- * @brief   UM324xF clock-tree definitions and checks shared by HAL and XHAL.
+ * @brief   UM324xF clock-tree definitions and checks.
  *
  * @addtogroup HAL
  * @{

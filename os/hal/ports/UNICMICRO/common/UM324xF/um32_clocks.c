@@ -16,7 +16,7 @@
 
 /**
  * @file    common/UM324xF/um32_clocks.c
- * @brief   UM324xF RCM, PLL0 and Flash cache initialization shared by HAL/XHAL.
+ * @brief   UM324xF RCM, PLL0 and Flash cache initialization.
  *
  * @addtogroup HAL
  * @{

@@ -16,7 +16,7 @@
 
 /**
  * @file    common/UM324xF/um32_vectors.h
- * @brief   UM324xF interrupt vector names and IRQ numbers shared by HAL/XHAL.
+ * @brief   UM324xF interrupt vector names and IRQ numbers.
  *
  * @addtogroup HAL
  * @{

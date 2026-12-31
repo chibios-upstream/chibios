@@ -36,6 +36,13 @@
 /* Receive data events, served through the one-shot RX interrupt.*/
 #define RX_EVENTS                   (SIO_EV_RX_NOTEMPTY | SIO_EV_RX_IDLE)
 
+/* DesignWare busy-detect and character-timeout interrupt IDs in IIR[3:0].*/
+#define UART_IIR_IID_BUSY           0x07U
+#define UART_IIR_IID_TIMEOUT        0x0CU
+
+/* Allowed MCR user configuration bits (auto RTS/CTS flow control).*/
+#define UART_MCR_CFG_MASK           (UART_MCR_AFCE | UART_MCR_RTS)
+
 /*===========================================================================*/
 /* Driver exported variables.                                                */
 /*===========================================================================*/
@@ -219,21 +226,6 @@ static inline bool needs_tx_check(SIODriver *siop) {
 }
 
 /**
- * @brief   Returns whether receive activity must run the idle check timer.
- *
- * @param[in] siop      pointer to the @p SIODriver object
- * @return              @p true if idle detection is enabled or awaited.
- */
-static inline bool needs_rx_idle(SIODriver *siop) {
-  bool requested = (siop->enabled & SIO_EV_RX_IDLE) != 0U;
-
-#if SIO_USE_SYNCHRONIZATION == TRUE
-  requested = requested || (siop->sync_rxidle != NULL);
-#endif
-  return requested;
-}
-
-/**
  * @brief   Updates the UART interrupt enables.
  * @details Data interrupts are one-shot. A read or write arms the
  *          corresponding source again. @p UART_IER_ETBEI (THRE) also starts
@@ -243,14 +235,13 @@ static inline bool needs_rx_idle(SIODriver *siop) {
  * @param[in] siop      pointer to the @p SIODriver object
  */
 static void set_irqs(SIODriver *siop) {
-  sioevents_t active = siop->enabled | waited_events(siop);
   sioevents_t armed = siop->enabled & ~siop->delivered;
   uint32_t ier = 0U;
 
-  if ((active & RX_ERRORS) != 0U) {
+  if ((siop->enabled & RX_ERRORS) != 0U) {
     ier |= UART_IER_ELSI;
   }
-  if (((active & RX_EVENTS) != 0U) && !siop->rx_seen) {
+  if (((siop->enabled & RX_EVENTS) != 0U) && !siop->rx_seen) {
     ier |= UART_IER_ERBFI;
   }
   if (((armed & SIO_EV_TX_NOTFULL) != 0U) || needs_tx_check(siop)) {
@@ -342,7 +333,7 @@ static void rx_activity(SIODriver *siop) {
 
   rx_end_idle(siop);
   siop->rxcount = (uint8_t)siop->uart->RFL;
-  if (needs_rx_idle(siop)) {
+  if ((siop->enabled & SIO_EV_RX_IDLE) != 0U) {
     chVTSetI(&siop->rxvt, siop->idle_delay, rx_check, siop);
   }
 }
@@ -362,7 +353,7 @@ static void rx_track(SIODriver *siop, bool grew) {
   if (grew) {
     rx_activity(siop);
   }
-  else if (needs_rx_idle(siop) &&
+  else if (((siop->enabled & SIO_EV_RX_IDLE) != 0U) &&
            (siop->rx_burst || !sio_lld_is_rx_empty(siop)) &&
            !chVTIsArmedI(&siop->rxvt)) {
     chVTSetI(&siop->rxvt, siop->idle_delay, rx_check, siop);
@@ -639,7 +630,9 @@ void sio_lld_stop(SIODriver *siop) {
  * @notapi
  */
 const SIOConfig *sio_lld_setcfg(SIODriver *siop, const SIOConfig *config) {
-  uint32_t baud, intdiv, frac, ticks, extra;
+  UART_TypeDef *u = siop->uart;
+  uint32_t baud, num, scaled_div, intdiv, frac, ticks, extra;
+  uint64_t actual_num, target_num, error;
   syssts_t sts;
 
   if (config == NULL) {
@@ -647,8 +640,25 @@ const SIOConfig *sio_lld_setcfg(SIODriver *siop, const SIOConfig *config) {
   }
 
   baud = config->baud;
-  if (!um32_uart_calc_divisor(siop->clock, baud, config->lcr, config->mcr,
-                              &intdiv, &frac)) {
+  if ((baud == 0U) || (baud > (siop->clock / 16U)) ||
+      (config->lcr > 0x3FU) || ((config->mcr & ~UART_MCR_CFG_MASK) != 0U)) {
+    return NULL;
+  }
+
+  /* Baud = clock / (16 * (intdiv + frac / 64)) = (4 * clock) / scaled_div.*/
+  num = 4U * siop->clock;
+  scaled_div = (num + (baud / 2U)) / baud;
+  intdiv = scaled_div >> 6U;
+  frac = scaled_div & 0x3FU;
+  if ((intdiv == 0U) || (intdiv > 0xFFFFU)) {
+    return NULL;
+  }
+
+  actual_num = (uint64_t)scaled_div * (uint64_t)baud;
+  target_num = (uint64_t)num;
+  error = actual_num > target_num ? actual_num - target_num
+                                  : target_num - actual_num;
+  if ((error * 40ULL) > actual_num) {
     return NULL;
   }
 
@@ -664,7 +674,24 @@ const SIOConfig *sio_lld_setcfg(SIODriver *siop, const SIOConfig *config) {
 
   sts = chSysGetStatusAndLockX();
   reset_uart(siop);
-  um32_uart_setup_hw(siop->uart, intdiv, frac, config->lcr, config->mcr);
+
+  /* Isolate external RX via internal loopback while programming LCR/divisor.*/
+  u->MCR = UART_MCR_LB;
+  u->DLF = frac;
+  u->LCR = UART_LCR_DLAB;
+  u->DLL = intdiv & 0xFFU;
+  u->DLH = (intdiv >> 8U) & 0xFFU;
+  u->LCR = config->lcr;
+  (void)u->USR;
+  /* Coalesce RX interrupts at 4 characters (UART_FCR_RT_0); short tails
+     raise the character-timeout interrupt (IID 0x0C) after four frame
+     times even below the FIFO threshold. Flushing RFIFOR does not clear a
+     pending timeout, so read the empty RBR once before leaving loopback.*/
+  u->FCR = UART_FCR_FIFOE | UART_FCR_RT_0 |
+           UART_FCR_RFIFOR | UART_FCR_XFIFOR;
+  (void)u->RBR;
+  u->MCR = config->mcr & UART_MCR_CFG_MASK;
+  (void)u->LSR;
   siop->idle_delay = (sysinterval_t)ticks;
   set_irqs(siop);
   chSysRestoreStatusX(sts);
@@ -717,7 +744,7 @@ void sio_lld_update_enable_flags(SIODriver *siop) {
   syssts_t sts = chSysGetStatusAndLockX();
 
   siop->delivered &= siop->enabled;
-  if (!needs_rx_idle(siop)) {
+  if ((siop->enabled & SIO_EV_RX_IDLE) == 0U) {
     chVTResetI(&siop->rxvt);
   }
   else {
@@ -785,40 +812,7 @@ bool sio_lld_is_rx_idle(SIODriver *siop) {
   bool idle = *idlep;
   uint8_t level = (uint8_t)siop->uart->RFL;
 
-  if (idle && (level == count) && *idlep && (*countp == count)) {
-    return true;
-  }
-#if SIO_USE_SYNCHRONIZATION == TRUE
-  if ((siop->enabled & SIO_EV_RX_IDLE) == 0U) {
-    syssts_t sts = chSysGetStatusAndLockX();
-
-    /* The caller may install sync_rxidle before releasing its outer lock.
-       Arm idle tracking for an active or buffered burst and unmask RX
-       status/data interrupts so a future burst can start the idle timer.*/
-    level = (uint8_t)siop->uart->RFL;
-    if (siop->rx_idle && (level == siop->rxcount)) {
-      chSysRestoreStatusX(sts);
-      return true;
-    }
-    if (level != siop->rxcount) {
-      rx_end_idle(siop);
-      siop->rxcount = level;
-      chVTSetI(&siop->rxvt, siop->idle_delay, rx_check, siop);
-    }
-    else if ((siop->rx_burst || !sio_lld_is_rx_empty(siop)) &&
-             !chVTIsArmedI(&siop->rxvt)) {
-      chVTSetI(&siop->rxvt, siop->idle_delay, rx_check, siop);
-    }
-    if (!siop->rx_seen) {
-      siop->uart->IER |= UART_IER_ERBFI | UART_IER_ELSI;
-    }
-    else {
-      siop->uart->IER |= UART_IER_ELSI;
-    }
-    chSysRestoreStatusX(sts);
-  }
-#endif
-  return false;
+  return idle && (level == count) && *idlep && (*countp == count);
 }
 
 /**
@@ -1058,7 +1052,7 @@ void sio_lld_serve_interrupt(SIODriver *siop) {
      busy-detect IID 0x07). Sample all sources, including any event saved
      by a concurrent X-class status query, before rearming interrupts.*/
   iir = siop->uart->IIR;
-  if ((iir & UART_IIR_IID) == UM32_UART_IIR_IID_BUSY) {
+  if ((iir & UART_IIR_IID) == UART_IIR_IID_BUSY) {
     (void)siop->uart->USR;
   }
 
@@ -1077,7 +1071,7 @@ void sio_lld_serve_interrupt(SIODriver *siop) {
     siop->rx_seen = true;
     events = siop->latched | SIO_EV_RX_NOTEMPTY;
   }
-  else if ((iir & UART_IIR_IID) == UM32_UART_IIR_IID_TIMEOUT) {
+  else if ((iir & UART_IIR_IID) == UART_IIR_IID_TIMEOUT) {
     /* DesignWare character-timeout (IID 0x0C) with an empty RX FIFO is only
        cleared by reading RBR.*/
     (void)siop->uart->RBR;
@@ -1120,13 +1114,6 @@ void sio_lld_serve_interrupt(SIODriver *siop) {
   if ((wakeups & SIO_EV_TX_END) != 0U) {
     __sio_wakeup_txend(siop);
   }
-#if SIO_USE_SYNCHRONIZATION == TRUE
-  if (rx_errors || ((wakeups & SIO_EV_RX_IDLE) != 0U)) {
-    chSysLockFromISR();
-    set_irqs(siop);
-    chSysUnlockFromISR();
-  }
-#endif
   if (events != 0U) {
     __sio_callback(siop);
   }

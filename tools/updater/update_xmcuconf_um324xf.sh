@@ -1,6 +1,6 @@
 #!/bin/bash
 # Run from tools/updater as required by conf.fmpp.
-set -euo pipefail
+set -e
 if [ "$#" -eq 2 ] && [ "$1" = rootpath ]; then
   find "$2" -name xmcuconf.h -print0 | while IFS= read -r -d '' file; do
     bash "$0" "$file"
@@ -9,16 +9,7 @@ elif [ "$#" -eq 1 ]; then
   [ -r "$1" ] || exit 1
   grep -q '__UM324XF_XMCUCONF__' "$1" || exit 0
   echo "Processing: $1"
-  awk '{
-    line = $0
-    while (sub(/\\[[:space:]]*$/, "", line) && (getline nextline > 0)) {
-      sep = (nextline ~ /^[[:space:]]/) && (line !~ /[[:space:]]$/) ? " " : ""
-      sub(/^[[:space:]]+/, "", nextline)
-      line = line sep nextline
-    }
-    $0 = line
-  }
-  $1 == "#define" && NF >= 3 {
+  awk '$1 == "#define" && NF >= 3 {
     name = $2
     sub(/^[[:space:]]*#define[[:space:]]+[^[:space:]]+[[:space:]]+/, "")
     print name "=" $0

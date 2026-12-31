@@ -16,7 +16,7 @@
 
 /**
  * @file    common/LLD/um32_gpio.h
- * @brief   UM324xF GPIO and EXTI low-level helpers shared by HAL and XHAL.
+ * @brief   UM324xF GPIO and EXTI low-level helpers.
  *
  * @addtogroup PAL
  * @{
