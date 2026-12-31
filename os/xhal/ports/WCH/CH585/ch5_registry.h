@@ -68,13 +68,14 @@
 
 /* Radio attributes. The type selects the register layout and the settings,
    the base address is the one of the memory that the radio can access. The
-   driver has no settings for the CH587.*/
-#if defined(CH587W)
-#define CH5_HAS_RADIO               FALSE
-#else
+   CH587 has the baseband registers of the CH572 and the transceiver
+   registers of the CH585.*/
 #define CH5_HAS_RADIO               TRUE
-#endif
+#if defined(CH587W)
+#define CH5_RADIO_TYPE              587U
+#else
 #define CH5_RADIO_TYPE              585U
+#endif
 #define CH5_RADIO_RAM_BASE          0x20000000U
 /** @} */
 
