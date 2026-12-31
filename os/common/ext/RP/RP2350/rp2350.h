@@ -1793,6 +1793,34 @@ typedef struct {
   __IO uint32_t         STREAM_CTR;         /* 0x18 */
   __I  uint32_t         STREAM_FIFO;        /* 0x1C */
 } XIP_CTRL_TypeDef;
+
+/**
+ * @brief   TRNG register block.
+ * @note    See RP2350 Datasheet 12.12.5 TRNG List of Registers, the RNG_ and
+ *          TRNG_ prefixes of the register names are omitted.
+ */
+typedef struct {
+  __I  uint32_t         resvd000[64];       /* 0x000 */
+  __IO uint32_t         IMR;                /* 0x100 */
+  __I  uint32_t         ISR;                /* 0x104 */
+  __IO uint32_t         ICR;                /* 0x108 */
+  __IO uint32_t         CONFIG;             /* 0x10C */
+  __I  uint32_t         VALID;              /* 0x110 */
+  __I  uint32_t         EHR_DATA[6];        /* 0x114 */
+  __IO uint32_t         RND_SOURCE_ENABLE;  /* 0x12C */
+  __IO uint32_t         SAMPLE_CNT1;        /* 0x130 */
+  __IO uint32_t         AUTOCORR_STATISTIC; /* 0x134 */
+  __IO uint32_t         DEBUG_CONTROL;      /* 0x138 */
+  __I  uint32_t         resvd13C;           /* 0x13C */
+  __IO uint32_t         SW_RESET;           /* 0x140 */
+  __I  uint32_t         resvd144[28];       /* 0x144 */
+  __IO uint32_t         DEBUG_EN_INPUT;     /* 0x1B4 */
+  __I  uint32_t         BUSY;               /* 0x1B8 */
+  __IO uint32_t         RST_BITS_COUNTER;   /* 0x1BC */
+  __I  uint32_t         VERSION;            /* 0x1C0 */
+  __I  uint32_t         resvd1C4[7];        /* 0x1C4 */
+  __I  uint32_t         BIST_CNTR[3];       /* 0x1E0 */
+} TRNG_TypeDef;
 /** @} */
 
 /**
@@ -1891,6 +1919,7 @@ typedef struct {
 #define TICKS                             ((TICKS_TypeDef *)      __TICKS_BASE)
 #define XIP_CTRL                          ((XIP_CTRL_TypeDef *)   __XIP_CTRL_BASE)
 #define QMI                               ((QMI_TypeDef *)        __QMI_BASE)
+#define TRNG                              ((TRNG_TypeDef *)       __TRNG_BASE)
 /** @} */
 
 /**
@@ -2727,6 +2756,92 @@ typedef struct {
 #define TICKS_CTRL_ENABLE                 (1U << 0)
 #define TICKS_CTRL_RUNNING                (1U << 1)
 #define TICKS_DIV(n)                      ((n) << 0)
+/** @} */
+
+/**
+ * @name    TRNG bits definitions
+ * @note    See RP2350 Datasheet 12.12.5 TRNG List of Registers
+ * @{
+ */
+#define TRNG_IMR_VN_ERR_MASK_Pos          3U
+#define TRNG_IMR_VN_ERR_MASK_Msk          (1U << TRNG_IMR_VN_ERR_MASK_Pos)
+#define TRNG_IMR_VN_ERR_MASK              TRNG_IMR_VN_ERR_MASK_Msk
+#define TRNG_IMR_CRNGT_ERR_MASK_Pos       2U
+#define TRNG_IMR_CRNGT_ERR_MASK_Msk       (1U << TRNG_IMR_CRNGT_ERR_MASK_Pos)
+#define TRNG_IMR_CRNGT_ERR_MASK           TRNG_IMR_CRNGT_ERR_MASK_Msk
+#define TRNG_IMR_AUTOCORR_ERR_MASK_Pos    1U
+#define TRNG_IMR_AUTOCORR_ERR_MASK_Msk    (1U << TRNG_IMR_AUTOCORR_ERR_MASK_Pos)
+#define TRNG_IMR_AUTOCORR_ERR_MASK        TRNG_IMR_AUTOCORR_ERR_MASK_Msk
+#define TRNG_IMR_EHR_VALID_MASK_Pos       0U
+#define TRNG_IMR_EHR_VALID_MASK_Msk       (1U << TRNG_IMR_EHR_VALID_MASK_Pos)
+#define TRNG_IMR_EHR_VALID_MASK           TRNG_IMR_EHR_VALID_MASK_Msk
+
+#define TRNG_ISR_VN_ERR_Pos               3U
+#define TRNG_ISR_VN_ERR_Msk               (1U << TRNG_ISR_VN_ERR_Pos)
+#define TRNG_ISR_VN_ERR                   TRNG_ISR_VN_ERR_Msk
+#define TRNG_ISR_CRNGT_ERR_Pos            2U
+#define TRNG_ISR_CRNGT_ERR_Msk            (1U << TRNG_ISR_CRNGT_ERR_Pos)
+#define TRNG_ISR_CRNGT_ERR                TRNG_ISR_CRNGT_ERR_Msk
+#define TRNG_ISR_AUTOCORR_ERR_Pos         1U
+#define TRNG_ISR_AUTOCORR_ERR_Msk         (1U << TRNG_ISR_AUTOCORR_ERR_Pos)
+#define TRNG_ISR_AUTOCORR_ERR             TRNG_ISR_AUTOCORR_ERR_Msk
+#define TRNG_ISR_EHR_VALID_Pos            0U
+#define TRNG_ISR_EHR_VALID_Msk            (1U << TRNG_ISR_EHR_VALID_Pos)
+#define TRNG_ISR_EHR_VALID                TRNG_ISR_EHR_VALID_Msk
+
+#define TRNG_ICR_VN_ERR_Pos               3U
+#define TRNG_ICR_VN_ERR_Msk               (1U << TRNG_ICR_VN_ERR_Pos)
+#define TRNG_ICR_VN_ERR                   TRNG_ICR_VN_ERR_Msk
+#define TRNG_ICR_CRNGT_ERR_Pos            2U
+#define TRNG_ICR_CRNGT_ERR_Msk            (1U << TRNG_ICR_CRNGT_ERR_Pos)
+#define TRNG_ICR_CRNGT_ERR                TRNG_ICR_CRNGT_ERR_Msk
+#define TRNG_ICR_AUTOCORR_ERR_Pos         1U
+#define TRNG_ICR_AUTOCORR_ERR_Msk         (1U << TRNG_ICR_AUTOCORR_ERR_Pos)
+#define TRNG_ICR_AUTOCORR_ERR             TRNG_ICR_AUTOCORR_ERR_Msk
+#define TRNG_ICR_EHR_VALID_Pos            0U
+#define TRNG_ICR_EHR_VALID_Msk            (1U << TRNG_ICR_EHR_VALID_Pos)
+#define TRNG_ICR_EHR_VALID                TRNG_ICR_EHR_VALID_Msk
+
+#define TRNG_CONFIG_RND_SRC_SEL_Pos       0U
+#define TRNG_CONFIG_RND_SRC_SEL_Msk       (3U << TRNG_CONFIG_RND_SRC_SEL_Pos)
+#define TRNG_CONFIG_RND_SRC_SEL(n)        ((n) << TRNG_CONFIG_RND_SRC_SEL_Pos)
+
+#define TRNG_VALID_EHR_VALID_Pos          0U
+#define TRNG_VALID_EHR_VALID_Msk          (1U << TRNG_VALID_EHR_VALID_Pos)
+#define TRNG_VALID_EHR_VALID              TRNG_VALID_EHR_VALID_Msk
+
+#define TRNG_RND_SOURCE_ENABLE_EN_Pos     0U
+#define TRNG_RND_SOURCE_ENABLE_EN_Msk     (1U << TRNG_RND_SOURCE_ENABLE_EN_Pos)
+#define TRNG_RND_SOURCE_ENABLE_EN         TRNG_RND_SOURCE_ENABLE_EN_Msk
+
+#define TRNG_AUTOCORR_STATISTIC_FAILS_Pos 14U
+#define TRNG_AUTOCORR_STATISTIC_FAILS_Msk (0xFFU << TRNG_AUTOCORR_STATISTIC_FAILS_Pos)
+#define TRNG_AUTOCORR_STATISTIC_FAILS(n)  ((n) << TRNG_AUTOCORR_STATISTIC_FAILS_Pos)
+#define TRNG_AUTOCORR_STATISTIC_TRYS_Pos  0U
+#define TRNG_AUTOCORR_STATISTIC_TRYS_Msk  (0x3FFFU << TRNG_AUTOCORR_STATISTIC_TRYS_Pos)
+#define TRNG_AUTOCORR_STATISTIC_TRYS(n)   ((n) << TRNG_AUTOCORR_STATISTIC_TRYS_Pos)
+
+#define TRNG_DEBUG_CONTROL_AUTOCORR_BYPASS_Pos 3U
+#define TRNG_DEBUG_CONTROL_AUTOCORR_BYPASS_Msk (1U << TRNG_DEBUG_CONTROL_AUTOCORR_BYPASS_Pos)
+#define TRNG_DEBUG_CONTROL_AUTOCORR_BYPASS TRNG_DEBUG_CONTROL_AUTOCORR_BYPASS_Msk
+#define TRNG_DEBUG_CONTROL_CRNGT_BYPASS_Pos 2U
+#define TRNG_DEBUG_CONTROL_CRNGT_BYPASS_Msk (1U << TRNG_DEBUG_CONTROL_CRNGT_BYPASS_Pos)
+#define TRNG_DEBUG_CONTROL_CRNGT_BYPASS   TRNG_DEBUG_CONTROL_CRNGT_BYPASS_Msk
+#define TRNG_DEBUG_CONTROL_VNC_BYPASS_Pos 1U
+#define TRNG_DEBUG_CONTROL_VNC_BYPASS_Msk (1U << TRNG_DEBUG_CONTROL_VNC_BYPASS_Pos)
+#define TRNG_DEBUG_CONTROL_VNC_BYPASS     TRNG_DEBUG_CONTROL_VNC_BYPASS_Msk
+
+#define TRNG_SW_RESET_SW_RESET_Pos        0U
+#define TRNG_SW_RESET_SW_RESET_Msk        (1U << TRNG_SW_RESET_SW_RESET_Pos)
+#define TRNG_SW_RESET_SW_RESET            TRNG_SW_RESET_SW_RESET_Msk
+
+#define TRNG_BUSY_BUSY_Pos                0U
+#define TRNG_BUSY_BUSY_Msk                (1U << TRNG_BUSY_BUSY_Pos)
+#define TRNG_BUSY_BUSY                    TRNG_BUSY_BUSY_Msk
+
+#define TRNG_RST_BITS_COUNTER_RST_Pos     0U
+#define TRNG_RST_BITS_COUNTER_RST_Msk     (1U << TRNG_RST_BITS_COUNTER_RST_Pos)
+#define TRNG_RST_BITS_COUNTER_RST         TRNG_RST_BITS_COUNTER_RST_Msk
 /** @} */
 
 /**
