@@ -76,6 +76,7 @@
 #define CH32_IRQ_TIM8_UP_PRIORITY           6
 #define CH32_IRQ_TIM8_CC_PRIORITY           6
 #define CH32_IRQ_CAN1_PRIORITY              6
+#define CH32_IRQ_ETH_PRIORITY               6
 #define CH32_IRQ_USART1_PRIORITY            6
 #define CH32_IRQ_USART2_PRIORITY            6
 #define CH32_IRQ_USART3_PRIORITY            6
@@ -86,12 +87,26 @@
 #define CH32_IRQ_USART8_PRIORITY            6
 #define CH32_IRQ_USART9_PRIORITY            6
 #define CH32_IRQ_USART10_PRIORITY           6
+#define CH32_IRQ_SPI1_PRIORITY              6
+#define CH32_IRQ_SPI2_PRIORITY              6
+#define CH32_IRQ_SPI3_PRIORITY              6
+#define CH32_IRQ_USBHS_PRIORITY             5
 
 /*
  * CAN driver system settings.
  */
 #define CH32_CAN_REPORT_ALL_ERRORS          FALSE
 #define CH32_CAN_USE_CAN1                   TRUE
+
+/*
+ * ETH driver system settings.
+ */
+#define CH32_ETH_TRANSMIT_BUFFERS           2
+#define CH32_ETH_RECEIVE_BUFFERS            4
+#define CH32_ETH_BUFFERS_SIZE               1524
+#define CH32_ETH_IP_CHECKSUM_OFFLOAD        0
+#define CH32_ETH_ETH1_DEFAULT_MAC_ADDRESS   {0xAA, 0x55, 0x13, 0x37, 0x01, 0x10}
+#define CH32_ETH_PHY_LINK_TYPE              MAC_LINK_DYNAMIC
 
 /*
  * GPT driver system settings.
@@ -106,9 +121,29 @@
 #define CH32_GPT_USE_TIM8                   FALSE
 
 /*
+ * ICU driver system settings.
+ */
+#define CH32_ICU_USE_TIM1                   FALSE
+#define CH32_ICU_USE_TIM2                   FALSE
+#define CH32_ICU_USE_TIM3                   FALSE
+#define CH32_ICU_USE_TIM4                   FALSE
+#define CH32_ICU_USE_TIM5                   FALSE
+#define CH32_ICU_USE_TIM8                   FALSE
+
+/*
  * ST driver system settings.
  */
 #define QINGKE_ST_IRQ_PRIORITY              5
+
+/*
+ * PWM driver system settings.
+ */
+#define CH32_PWM_USE_TIM1                   FALSE
+#define CH32_PWM_USE_TIM2                   FALSE
+#define CH32_PWM_USE_TIM3                   FALSE
+#define CH32_PWM_USE_TIM4                   FALSE
+#define CH32_PWM_USE_TIM5                   FALSE
+#define CH32_PWM_USE_TIM8                   FALSE
 
 /*
  * SIO driver system settings.
@@ -125,9 +160,30 @@
 #define CH32_SIO_USE_USART10                FALSE
 
 /*
+ * SPI driver system settings.
+ */
+#define CH32_SPI_USE_SPI1                   FALSE
+#define CH32_SPI_USE_SPI2                   FALSE
+#define CH32_SPI_USE_SPI3                   FALSE
+#define CH32_SPI_SPI1_DMA_PRIORITY          1
+#define CH32_SPI_SPI2_DMA_PRIORITY          1
+#define CH32_SPI_SPI3_DMA_PRIORITY          1
+#define CH32_SPI_SELECT_MODE                CH32_SPI_SELECT_MODE_LINE
+#define CH32_SPI_DMA_ERROR_HOOK(spip)       chSysHalt("DMA failure")
+
+/*
  * TRNG driver system settings.
  */
 #define CH32_TRNG_USE_RNG1                  FALSE
+
+/*
+ * USB driver system settings.
+ */
+#define CH32_USB_USE_USBHS                  FALSE
+#define CH32_USB_USBHS_HIGH_SPEED           FALSE
+#define CH32_USB_USBHS_BUFFERS_SIZE         1536U
+#define CH32_USB_USBHS_SOF_INTERRUPT        TRUE
+#define CH32_USB_USBHS_NAK_STATISTICS       FALSE
 
 /*
  * WDG driver system settings.
