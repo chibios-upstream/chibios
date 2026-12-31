@@ -45,35 +45,7 @@
 /* UM324xF GPIO ports have no hardware open-drain output stage.*/
 #undef PAL_MODE_OUTPUT_OPENDRAIN
 
-/**
- * @name    UM32-specific I/O mode flags
- * @{
- */
-#define PAL_UM32_MODE_MASK              (3U << 0U)
-#define PAL_UM32_MODE_INPUT             (0U << 0U)
-#define PAL_UM32_MODE_OUTPUT            (1U << 0U)
-#define PAL_UM32_MODE_ALTERNATE         (2U << 0U)
-#define PAL_UM32_MODE_ANALOG            (3U << 0U)
-
-#define PAL_UM32_PUPDR_MASK             (3U << 2U)
-#define PAL_UM32_PUPDR_FLOATING         (0U << 2U)
-#define PAL_UM32_PUPDR_PULLUP           (1U << 2U)
-#define PAL_UM32_PUPDR_PULLDOWN         (2U << 2U)
-
-#define PAL_UM32_SR_MASK                (1U << 4U)
-#define PAL_UM32_SR_FAST                (0U << 4U)
-#define PAL_UM32_SR_SLOW                (1U << 4U)
-
-#define PAL_UM32_DS_MASK                (3U << 5U)
-#define PAL_UM32_DS_2MA                 (0U << 5U)
-#define PAL_UM32_DS_4MA                 (1U << 5U)
-#define PAL_UM32_DS_8MA                 (2U << 5U)
-#define PAL_UM32_DS_12MA                (3U << 5U)
-
-#define PAL_UM32_ALTERNATE_MASK         (15U << 7U)
-#define PAL_UM32_ALTERNATE(n)           (((uint32_t)(n) & 15U) << 7U)
-
-#define PAL_UM32_VALID_MASK             0x07FFU
+#include "um32_gpio.h"
 
 /**
  * @brief   Alternate function.
@@ -83,7 +55,6 @@
 #define PAL_MODE_ALTERNATE(n)           (PAL_UM32_MODE_ALTERNATE |          \
                                          PAL_UM32_DS_8MA |                  \
                                          PAL_UM32_ALTERNATE(n))
-/** @} */
 
 /**
  * @name    Standard I/O mode flags

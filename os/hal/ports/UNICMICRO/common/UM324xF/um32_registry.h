@@ -15,8 +15,8 @@
 */
 
 /**
- * @file    UM324xF/um32_registry.h
- * @brief   UM324xF capabilities registry.
+ * @file    common/UM324xF/um32_registry.h
+ * @brief   UM324xF capabilities registry shared by HAL and XHAL.
  *
  * @addtogroup HAL
  * @{
@@ -28,6 +28,8 @@
 #if !defined(UM3241F) && !defined(UM3247F) && !defined(__DOXYGEN__)
 #error "UM324xF device not specified (define UM3241F or UM3247F in board.h)"
 #endif
+
+#include "um324xf.h"
 
 /*===========================================================================*/
 /* Platform capabilities.                                                    */

@@ -21,8 +21,8 @@
  *          baud rate divisor). The UART has no shift-register-empty
  *          interrupt, so transmission completion is checked after TX FIFO
  *          empty at system tick resolution.
- * @note    With @p SIO_EV_RX_IDLE enabled, observed FIFO activity starts
- *          a virtual timer for 48 bit times rounded up to ticks plus
+ * @note    With @p SIO_EV_RX_IDLE enabled or awaited, observed FIFO activity
+ *          starts a virtual timer for 48 bit times rounded up to ticks plus
  *          one tick. The driver infers idle from FIFO activity; a full
  *          FIFO cannot show further growth. Read the pad for line level.
  *
@@ -39,26 +39,7 @@
 /* Driver constants.                                                         */
 /*===========================================================================*/
 
-/**
- * @name    UART LCR line format helpers
- * @{
- */
-#define UM32_UART_LCR_WL5                   0x00U
-#define UM32_UART_LCR_WL6                   UART_LCR_DLS_0
-#define UM32_UART_LCR_WL7                   UART_LCR_DLS_1
-#define UM32_UART_LCR_WL8                   UART_LCR_DLS
-
-#define UM32_UART_LCR_STOP1                 0x00U
-#define UM32_UART_LCR_STOP2                 UART_LCR_STOP
-
-#define UM32_UART_LCR_PARITY_NONE           0x00U
-#define UM32_UART_LCR_PARITY_ODD            UART_LCR_PEN
-#define UM32_UART_LCR_PARITY_EVEN           (UART_LCR_PEN | UART_LCR_EPS)
-
-#define UM32_UART_LCR_8N1                   (UM32_UART_LCR_WL8 |            \
-                                             UM32_UART_LCR_STOP1 |          \
-                                             UM32_UART_LCR_PARITY_NONE)
-/** @} */
+#include "um32_uart.h"
 
 /*===========================================================================*/
 /* Driver pre-compile time settings.                                         */

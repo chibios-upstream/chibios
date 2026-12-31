@@ -1,11 +1,14 @@
 # Required platform files.
 PLATFORMSRC := $(CHIBIOS)/os/xhal/ports/common/ARMCMx/nvic.c \
+               $(CHIBIOS)/os/hal/ports/UNICMICRO/common/UM324xF/um32_clocks.c \
                $(CHIBIOS)/os/xhal/ports/UNICMICRO/UM324xF/um32_isr.c \
                $(CHIBIOS)/os/xhal/ports/UNICMICRO/UM324xF/hal_lld.c
 
 # Required include directories.
 PLATFORMINC := $(CHIBIOS)/os/xhal/ports/common/ARMCMx \
-               $(CHIBIOS)/os/xhal/ports/UNICMICRO/UM324xF
+               $(CHIBIOS)/os/xhal/ports/UNICMICRO/UM324xF \
+               $(CHIBIOS)/os/hal/ports/UNICMICRO/common/UM324xF \
+               $(CHIBIOS)/os/hal/ports/UNICMICRO/common/LLD
 
 # Optional platform files.
 ifeq ($(USE_SMART_BUILD),yes)
