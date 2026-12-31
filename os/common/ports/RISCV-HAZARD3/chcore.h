@@ -708,8 +708,19 @@ static inline void port_unlock_from_isr(void) {
  *          the MIE bit in mstatus.
  */
 static inline void port_disable(void) {
+#if CH_CFG_SMP_MODE == TRUE
+  syssts_t sts = __port_get_irq_status();
+#endif
+
   __port_clear_mstatus(MSTATUS_MIE);
   __asm__ volatile ("" : : : "memory");
+#if CH_CFG_SMP_MODE == TRUE
+  /* Masked already means that the state is known already, it can be a
+     critical section when halting.*/
+  if (__port_irq_enabled(sts)) {
+    __port_irq_masked.core[port_get_core_id()] = true;
+  }
+#endif
 }
 
 /**
@@ -719,8 +730,7 @@ static inline void port_disable(void) {
  *          masking is not implemented on this port.
  */
 static inline void port_suspend(void) {
-  __port_clear_mstatus(MSTATUS_MIE);
-  __asm__ volatile ("" : : : "memory");
+  port_disable();
 }
 
 /**
@@ -729,6 +739,9 @@ static inline void port_suspend(void) {
  *          the MIE bit in mstatus.
  */
 static inline void port_enable(void) {
+#if CH_CFG_SMP_MODE == TRUE
+  __port_irq_masked.core[port_get_core_id()] = false;
+#endif
   __asm__ volatile ("" : : : "memory");
   __port_set_mstatus(MSTATUS_MIE);
 }

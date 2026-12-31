@@ -1284,7 +1284,15 @@ __STATIC_FORCEINLINE void port_disable(void) {
  */
 __STATIC_FORCEINLINE void port_suspend(void) {
 
+#if CH_CFG_SMP_MODE == TRUE
+  /* Masked already means that the state is known already.*/
+  if (__port_irq_enabled(__port_get_irq_status())) {
+    __set_BASEPRI(CORTEX_BASEPRI_KERNEL);
+    __port_irq_masked.core[port_get_core_id()] = true;
+  }
+#else
   __set_BASEPRI(CORTEX_BASEPRI_KERNEL);
+#endif
   __enable_irq();
 }
 
@@ -1294,6 +1302,9 @@ __STATIC_FORCEINLINE void port_suspend(void) {
  */
 __STATIC_FORCEINLINE void port_enable(void) {
 
+#if CH_CFG_SMP_MODE == TRUE
+  __port_irq_masked.core[port_get_core_id()] = false;
+#endif
   __set_BASEPRI(CORTEX_BASEPRI_DISABLED);
   __enable_irq();
 }

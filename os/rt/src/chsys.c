@@ -115,6 +115,16 @@ const os_instance_config_t ch_core1_cfg = {
 /* Module local types.                                                       */
 /*===========================================================================*/
 
+/* The masked state check makes chSysGetStatusAndLockX() and
+   chSysRestoreStatusX() too large for being inlined by link time optimization
+   without a hint. The functions are still externally visible, the prototypes
+   in chsys.h are not inline.*/
+#if defined(port_is_masked) || defined(__DOXYGEN__)
+#define SYS_INLINE_X                        inline
+#else
+#define SYS_INLINE_X
+#endif
+
 /*===========================================================================*/
 /* Module local variables.                                                   */
 /*===========================================================================*/
@@ -122,6 +132,110 @@ const os_instance_config_t ch_core1_cfg = {
 /*===========================================================================*/
 /* Module local functions.                                                   */
 /*===========================================================================*/
+
+#if (CH_PORT_SUPPORTS_RECURSIVE_LOCKS == TRUE) || defined(__DOXYGEN__)
+/**
+ * @brief   Enters a critical zone from thread or ISR context.
+ */
+static void __sys_lock_any(void) {
+
+  if (port_is_isr_context()) {
+    chSysLockFromISR();
+  }
+  else {
+    chSysLock();
+  }
+}
+
+#if defined(port_is_disabled) || defined(__DOXYGEN__)
+/**
+ * @brief   Releases the kernel lock with all interrupts disabled.
+ * @details The reschedule has to wait for @p chSysEnable().
+ */
+static CC_NO_INLINE void __sys_unlock_disabled(void) {
+
+  if (firstprio(&currcore->rlist.pqueue) > chThdGetSelfX()->hdr.pqueue.prio) {
+    __dbg_remote_resched_set(currcore);
+    port_pend_reschedule();
+  }
+  __dbg_check_unlock();
+  __stats_stop_measure_crit_thd();
+  port_unlock();
+}
+#endif
+
+/**
+ * @brief   Leaves a critical zone from thread or ISR context.
+ * @details A reschedule is performed if required and possible.
+ */
+static void __sys_unlock_any(void) {
+
+  if (port_is_isr_context()) {
+    chSysUnlockFromISR();
+  }
+#if defined(port_is_disabled)
+  else if (unlikely(port_is_disabled())) {
+    __sys_unlock_disabled();
+  }
+#endif
+  else {
+    chSchRescheduleS();
+    chSysUnlock();
+  }
+}
+
+#if defined(port_is_masked) || defined(__DOXYGEN__)
+/**
+ * @brief   Takes the kernel lock if not owned, interrupts are already masked.
+ * @note    Not inlined, it is a rare case and must not add code to the normal
+ *          path of the callers.
+ *
+ * @param[in] sts       the current status word
+ * @return              The status word for @p chSysRestoreStatusX().
+ */
+static CC_NO_INLINE syssts_t __sys_lock_masked(syssts_t sts) {
+
+  /* Just a nested call, it is another core that is in the masked state.*/
+  if (!port_is_masked()) {
+    return sts;
+  }
+
+  sts = port_lock_masked(sts);
+  if (port_is_isr_context()) {
+    __stats_start_measure_crit_isr();
+    __dbg_check_lock_from_isr();
+  }
+  else {
+    __stats_start_measure_crit_thd();
+    __dbg_check_lock();
+  }
+
+  return sts;
+}
+
+/**
+ * @brief   Releases the kernel lock leaving interrupts masked.
+ * @details The reschedule has to wait for @p chSysEnable().
+ */
+static CC_NO_INLINE void __sys_unlock_masked(void) {
+  bool resched = firstprio(&currcore->rlist.pqueue) >
+                 chThdGetSelfX()->hdr.pqueue.prio;
+
+  if (resched) {
+    __dbg_remote_resched_set(currcore);
+  }
+  if (port_is_isr_context()) {
+    __dbg_check_unlock_from_isr();
+    __stats_stop_measure_crit_isr();
+  }
+  else {
+    __dbg_check_unlock();
+    __stats_stop_measure_crit_thd();
+  }
+  port_unlock_masked(resched);
+}
+#endif /* defined(port_is_masked) */
+#endif /* CH_PORT_SUPPORTS_RECURSIVE_LOCKS == TRUE */
 
 /*===========================================================================*/
 /* Module exported functions.                                                */
@@ -208,6 +322,9 @@ void chSysHalt(const char *reason) {
   os_instance_t *oip;
 
   port_disable();
+#if defined(port_is_masked)
+  port_clear_masked();
+#endif
   oip = currcore;
 
   /* Logging the event.*/
@@ -303,17 +420,19 @@ void chSysTimerHandlerI(void) {
  *
  * @xclass
  */
-syssts_t chSysGetStatusAndLockX(void) {
+SYS_INLINE_X syssts_t chSysGetStatusAndLockX(void) {
 
   syssts_t sts = port_get_lock_status();
   if (!port_is_locked(sts)) {
-    if (port_is_isr_context()) {
-      chSysLockFromISR();
-    }
-    else {
-      chSysLock();
-    }
+    __sys_lock_any();
   }
+#if defined(port_is_masked)
+  else if (port_is_any_masked()) {
+    /* Interrupts masked using chSysDisable() or chSysSuspend(), the kernel
+       lock is not owned and has to be taken.*/
+    sts = __sys_lock_masked(sts);
+  }
+#endif
   return sts;
 }
 
@@ -321,6 +440,8 @@ syssts_t chSysGetStatusAndLockX(void) {
  * @brief   Restores the specified execution status and leaves a critical zone.
  * @note    A call to @p chSchRescheduleS() is automatically performed
  *          if exiting the critical zone and if not in ISR context.
+ * @note    In SMP mode, if interrupts were masked before entering the critical
+ *          zone then the reschedule is performed after @p chSysEnable().
  * @note    This function is only available if the underlying port supports
  *          @p port_get_lock_status() and @p port_is_locked().
  *
@@ -328,17 +449,16 @@ syssts_t chSysGetStatusAndLockX(void) {
  *
  * @xclass
  */
-void chSysRestoreStatusX(syssts_t sts) {
+SYS_INLINE_X void chSysRestoreStatusX(syssts_t sts) {
 
   if (!port_is_locked(sts)) {
-    if (port_is_isr_context()) {
-      chSysUnlockFromISR();
-    }
-    else {
-      chSchRescheduleS();
-      chSysUnlock();
-    }
+    __sys_unlock_any();
   }
+#if defined(port_is_masked)
+  else if ((sts & (syssts_t)PORT_LOCK_STATUS_MASKED) != (syssts_t)0) {
+    __sys_unlock_masked();
+  }
+#endif
 }
 #endif /* CH_PORT_SUPPORTS_RECURSIVE_LOCKS == TRUE */
 
