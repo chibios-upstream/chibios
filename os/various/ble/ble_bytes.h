@@ -25,6 +25,8 @@
 #ifndef BLE_BYTES_H
 #define BLE_BYTES_H
 
+#include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /*===========================================================================*/
@@ -67,6 +69,50 @@
 static inline uint16_t bleGet16(const uint8_t *p) {
 
   return (uint16_t)(p[0] | ((uint16_t)p[1] << 8));
+}
+
+/**
+ * @brief   Clears a buffer that held a secret.
+ * @details The compiler cannot leave the stores out, not even if the buffer
+ *          is not used any more.
+ *
+ * @param[out] p        pointer to the buffer
+ * @param[in] n         number of octets
+ *
+ * @xclass
+ */
+static inline void bleWipe(void *p, size_t n) {
+  volatile uint8_t *bp = (volatile uint8_t *)p;
+
+  while (n > 0U) {
+    *bp++ = 0U;
+    n--;
+  }
+}
+
+/**
+ * @brief   Compares two buffers in constant time.
+ * @details The time does not depend on the place or the number of the
+ *          differences.
+ *
+ * @param[in] ap        pointer to the first buffer
+ * @param[in] bp        pointer to the second buffer
+ * @param[in] n         number of octets
+ * @return              The result of the comparison.
+ * @retval true         If the buffers are equal.
+ * @retval false        If the buffers differ.
+ *
+ * @xclass
+ */
+static inline bool bleSame(const uint8_t *ap, const uint8_t *bp, size_t n) {
+  volatile uint8_t diff = 0U;
+
+  while (n > 0U) {
+    diff |= (uint8_t)(*ap++ ^ *bp++);
+    n--;
+  }
+
+  return diff == 0U;
 }
 
 #endif /* BLE_BYTES_H */

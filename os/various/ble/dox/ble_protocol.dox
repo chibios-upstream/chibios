@@ -84,5 +84,32 @@
  * @ref HAL_BLE_RADIO. It can wrap at any time. The time of a packet is the
  * time of its start, as the radio class reports it.
  *
+ * @section ble_crypto_1 Cryptography
+ * Encrypted connections and pairing need three modules: @p ble_aes.h has the
+ * type of an AES-128 block encryption and an implementation of it in software,
+ * @p ble_ccm.h encrypts and authenticates packets, and @p ble_drbg.h computes
+ * random numbers from a secret seed.
+ *
+ * Call their functions from threads, not from interrupt handlers. A packet
+ * needs up to seven blocks, and a block in software takes about 10000
+ * instructions on an RV32 core, other interrupts would have to wait too long.
+ * Calls for the same generator must not overlap.
+ *
+ * The packets and the random numbers get the block encryption as a
+ * @p ble_aes_t object, bleAesEncrypt() or a function that uses a peripheral. It
+ * encrypts one block with the key of the call and returns when the result is in
+ * the buffer, which can be the one of the input. If it returns @p false the
+ * packet is not encrypted or decrypted, and the generator needs a new seed. If
+ * threads share the peripheral the function has to lock it.
+ *
+ * With a slow flash memory a build can run the software from RAM. It defines
+ * @p BLE_AES_CODE as the attributes of the functions, see ble_aes.h.
+ *
+ * The random numbers are only as good as the seed, and a seed must never be
+ * used twice. Each start makes and stores the seed of the next one, then erases
+ * all other seeds, and only then uses the generator for other things. A device
+ * without a seed must not pair and must not encrypt. The complete rules are in
+ * ble_drbg.h.
+ *
  * @ingroup HAL_SUPPORT
  */
