@@ -226,7 +226,8 @@ typedef uint32_t iopadid_t;
 #endif
 
 /*===========================================================================*/
-/* Implementation.                                                           */
+/* Implementation, some of the following macros could be implemented as
+   functions, if so please put them in pal_lld.c.                            */
 /*===========================================================================*/
 
 /**

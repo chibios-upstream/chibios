@@ -128,7 +128,7 @@
 #endif
 
 #if ((ST_CLOCK_SRC / OSAL_ST_FREQUENCY) - 1U) > 0xFFFFU
-#error "the selected ST frequency is not obtainable because TIM prescaler limits"
+#error "selected ST frequency not obtainable because of TIM prescaler limits"
 #endif
 
 #endif /* OSAL_ST_MODE == OSAL_ST_MODE_FREERUNNING */
@@ -143,10 +143,26 @@
 #endif
 
 #if ((SYSTICK_CK / OSAL_ST_FREQUENCY) - 1U) > 0xFFFFFFU
-#error "the selected ST frequency is not obtainable because SysTick counter limits"
+#error "selected ST frequency not obtainable because of SysTick counter limits"
 #endif
 
 #endif /* OSAL_ST_MODE == OSAL_ST_MODE_PERIODIC */
+
+/*===========================================================================*/
+/* Driver exported variables.                                                */
+/*===========================================================================*/
+
+/*===========================================================================*/
+/* Driver local types.                                                       */
+/*===========================================================================*/
+
+/*===========================================================================*/
+/* Driver local variables and types.                                         */
+/*===========================================================================*/
+
+/*===========================================================================*/
+/* Driver local functions.                                                   */
+/*===========================================================================*/
 
 /*===========================================================================*/
 /* Driver interrupt handlers.                                                */
