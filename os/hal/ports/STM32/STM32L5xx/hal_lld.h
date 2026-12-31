@@ -898,6 +898,18 @@
     #error "HSI16 not enabled, required by I2C4SEL"
   #endif
 
+  /* CLK48-related checks.*/
+  #if (STM32_CLK48SEL == STM32_CLK48SEL_PLLSAI1) &&                         \
+      (STM32_PLLSAI1SRC == STM32_PLLSAI1SRC_HSI16)
+    #error "HSI16 not enabled, required by STM32_PLLSAI1SRC"
+  #endif
+
+  /* ADC-related checks.*/
+  #if (STM32_ADCSEL == STM32_ADCSEL_PLLSAI1) &&                             \
+      (STM32_PLLSAI1SRC == STM32_PLLSAI1SRC_HSI16)
+    #error "HSI16 not enabled, required by STM32_PLLSAI1SRC"
+  #endif
+
   /* LPTIM-related checks.*/
   #if (STM32_LPTIM1SEL == STM32_LPTIM1SEL_HSI16)
     #error "HSI16 not enabled, required by LPTIM1SEL"
@@ -986,6 +998,18 @@
     #error "HSE not enabled, required by STM32_RTCSEL"
   #endif
 
+  /* CLK48-related checks.*/
+  #if (STM32_CLK48SEL == STM32_CLK48SEL_PLLSAI1) &&                         \
+      (STM32_PLLSAI1SRC == STM32_PLLSAI1SRC_HSE)
+    #error "HSE not enabled, required by STM32_PLLSAI1SRC"
+  #endif
+
+  /* ADC-related checks.*/
+  #if (STM32_ADCSEL == STM32_ADCSEL_PLLSAI1) &&                             \
+      (STM32_PLLSAI1SRC == STM32_PLLSAI1SRC_HSE)
+    #error "HSE not enabled, required by STM32_PLLSAI1SRC"
+  #endif
+
 #endif /* !STM32_HSE_ENABLED */
 
 /*
@@ -1063,7 +1087,7 @@
 #elif STM32_PLLSAI1SRC == STM32_PLLSAI1SRC_HSI16
   #define STM32_PLLSAI1CLKIN        (STM32_HSI16CLK / STM32_PLLSAI1M_VALUE)
 
-#elif STM32_PLLSSAI1RC == STM32_PLLSAI1SRC_NOCLOCK
+#elif STM32_PLLSAI1SRC == STM32_PLLSAI1SRC_NOCLOCK
   #define STM32_PLLSAI1CLKIN        0
 
 #else
@@ -1137,7 +1161,6 @@
  */
 #if (STM32_SAI1SEL == STM32_SAI1SEL_PLLSAI2) ||                             \
     (STM32_SAI2SEL == STM32_SAI2SEL_PLLSAI2) ||                             \
-    (STM32_ADCSEL == STM32_ADCSEL_PLLSAI1) ||                               \
     defined(__DOXYGEN__)
 
   #if STM32_PLLSAI2CLKIN == 0
