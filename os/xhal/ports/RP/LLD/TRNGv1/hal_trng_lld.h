@@ -17,6 +17,9 @@
 /**
  * @file    TRNGv1/hal_trng_lld.h
  * @brief   RP2350 TRNG subsystem low level driver header.
+ * @note    The original RP2350 TRNG driver for ChibiOS was made for .NET
+ *          nanoFramework by Laurent Ellerbach and José Simões. This is a
+ *          separate implementation, written from the datasheet.
  *
  * @addtogroup TRNG
  * @{
