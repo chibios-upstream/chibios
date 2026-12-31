@@ -1,0 +1,568 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<module xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:noNamespaceSchemaLocation="http://www.chibios.org/xml/schema/ccode/modules.xsd"
+  name="ble_controller_interface" descr="BLE Controller Interface" editcode="false">
+  <brief>Boundary between a BLE host and a BLE controller.</brief>
+  <details><![CDATA[The operations and events have the meaning they have in the
+    Host Controller Interface of the Bluetooth Core Specification, but they are
+    function calls and not packets. A link layer in the same image implements
+    them directly. For an external controller an adapter packs and parses the
+    HCI packets.
+    <h2>Calling context</h2>
+    One thread owns the host. It makes all the calls, @p blecStart() to
+    @p blecStop() included, and all the events are delivered to it from inside
+    @p blecProcess(). No operation waits. Only @p blecevWakeupX() is called
+    from other contexts, it tells the owner that @p blecProcess() has work.
+    <h2>Late calls of blecProcess()</h2>
+    The owner should call @p blecProcess() soon after @p blecevWakeupX(). A
+    delay costs throughput, because the peer repeats what was not acknowledged.
+    Time that the host spends inside of an event is a delay too. What a
+    connection survives depends on the encryption:<br><br>
+    A connection that is not encrypted must not end because of a delay of up to
+    5 seconds, the time that a host has for the calculations of a pairing. The
+    controller answers the peer without @p blecProcess() and meets the
+    deadlines on air, like the instant of a new channel map.<br><br>
+    An encrypted connection must not end because of a delay of up to 4
+    connection intervals, a longer one can end it. The controller can need
+    @p blecProcess() to decrypt what the peer has sent, a new channel map
+    included. A connection counts as encrypted from @p blecKeyReply() on. The
+    host is not told when the central changes the interval, the shortest one is
+    7.5 ms. A host with such a connection must not do long calculations in the
+    owner thread.<br><br>
+    Neither limit holds while the receive buffers of the controller are full.
+    A controller that can have connections needs room for three packets of the
+    peer at least. That is what can arrive during the calculations: a packet of
+    the pairing, an ATT request and an L2CAP signal.
+    <h2>Commands</h2>
+    Every operation except @p blecGetInfo(), @p blecStop(), @p blecProcess()
+    and @p blecSend() is a command. An accepted command ends with one
+    @p blecevCompleted() event, unless @p blecStop() is called or the
+    controller fails first. A refused one has no event.<br><br>
+    A controller handles one command at a time. It refuses another one, except
+    @p blecStart(), with @p BLE_HCI_DISALLOWED until the command has ended,
+    which is just before its event is delivered. A controller is ready from the
+    successful end of @p blecStart() until @p blecStop() or a failure. While it
+    is not ready it refuses @p blecSend() and all the commands except
+    @p blecStart() with the same code. These two reasons come first, if there are
+    several others the returned code can be any of them.<br><br>
+    A command for a connection that closes meanwhile still ends with its
+    event, before or after @p blecevDisconnected() and with any status.
+    Inside an event other than @p blecevWakeupX() the host can call
+    @p blecSend(), @p blecGetInfo() and any command except @p blecStart(), but
+    not the other operations.<br><br>
+    After @p blecevFailed(), or if @p blecStart() was accepted and then
+    ended with an error, no other event is delivered. The host calls
+    @p blecStop() when @p blecProcess() has returned, only then it can start
+    again.<br><br>
+    There is no clock here. A host that wants to survive a controller that
+    does not answer measures the time itself and calls @p blecStop().
+    <h2>Order of the events</h2>
+    The events are delivered in the order in which things happened on air.
+    This matters for security: after a @p blecevEncryption() event that
+    enables a key, all the data delivered was received under that key, what
+    came before was not. The order in which an external controller delivers
+    data and events does not always tell this, for example if they are on
+    separate channels like those of USB, or if the flow control holds back the
+    data only. An adapter that cannot guarantee it must not offer
+    @p BLE_HCI_FEATURE_ENCRYPTION.
+    <h2>Optional operations and changes</h2>
+    All the methods must be implemented, there is no check for @p NULL. An
+    operation that a controller does not support returns
+    @p BLE_HCI_UNSUPPORTED, @p blecGetInfo() tells it in advance.
+    New methods are added after the existing ones. Existing controllers then
+    need a method that returns @p BLE_HCI_UNSUPPORTED and existing hosts one
+    that does nothing.
+    <h2>Byte order</h2>
+    Addresses, random numbers and keys are least significant octet first, as in
+    HCI packets.]]></details>
+  <imports>
+    <import>oop_base_interface.xml</import>
+  </imports>
+  <public>
+    <includes_always>
+      <include style="regular">oop_base_interface.h</include>
+    </includes_always>
+    <definitions_early>
+      <group description="HCI status and reason codes, others are possible">
+        <define name="BLE_HCI_SUCCESS" value="0x00U">
+          <brief>Accepted, or completed.</brief>
+        </define>
+        <define name="BLE_HCI_UNKNOWN_CONNECTION" value="0x02U">
+          <brief>No such connection.</brief>
+        </define>
+        <define name="BLE_HCI_HARDWARE_FAILURE" value="0x03U">
+          <brief>The controller failed.</brief>
+        </define>
+        <define name="BLE_HCI_AUTHENTICATION_FAILURE" value="0x05U">
+          <brief>Authentication failed.</brief>
+        </define>
+        <define name="BLE_HCI_KEY_MISSING" value="0x06U">
+          <brief>No key for this peer.</brief>
+        </define>
+        <define name="BLE_HCI_CONNECTION_TIMEOUT" value="0x08U">
+          <brief>Supervision timeout.</brief>
+        </define>
+        <define name="BLE_HCI_DISALLOWED" value="0x0CU">
+          <brief>Not possible now.</brief>
+        </define>
+        <define name="BLE_HCI_UNSUPPORTED" value="0x11U">
+          <brief>Not supported.</brief>
+        </define>
+        <define name="BLE_HCI_INVALID_PARAMETERS" value="0x12U">
+          <brief>Invalid parameters.</brief>
+        </define>
+        <define name="BLE_HCI_REMOTE_TERMINATED" value="0x13U">
+          <brief>Ended by the peer.</brief>
+        </define>
+        <define name="BLE_HCI_LOCAL_TERMINATED" value="0x16U">
+          <brief>Ended by @p blecDisconnect().</brief>
+        </define>
+        <define name="BLE_HCI_MIC_FAILURE" value="0x3DU">
+          <brief>Integrity check failed.</brief>
+        </define>
+      </group>
+      <group description="Address types">
+        <define name="BLE_HCI_ADDRESS_PUBLIC" value="0U">
+          <brief>Public address.</brief>
+        </define>
+        <define name="BLE_HCI_ADDRESS_RANDOM" value="1U">
+          <brief>Random address.</brief>
+        </define>
+      </group>
+      <group description="Types of legacy advertising, with the HCI values">
+        <define name="BLE_HCI_ADVERTISING_CONNECTABLE" value="0x00U">
+          <brief>Connectable and scannable.</brief>
+        </define>
+        <define name="BLE_HCI_ADVERTISING_SCANNABLE" value="0x02U">
+          <brief>Scannable, but not connectable.</brief>
+        </define>
+        <define name="BLE_HCI_ADVERTISING_NONCONNECTABLE" value="0x03U">
+          <brief>Neither connectable nor scannable.</brief>
+        </define>
+      </group>
+      <group description="Controller features">
+        <define name="BLE_HCI_FEATURE_ENCRYPTION" value="0x00000001U">
+          <brief>Link encryption.</brief>
+        </define>
+        <define name="BLE_HCI_FEATURE_PUBLIC_ADDRESS" value="0x00000002U">
+          <brief>The controller has a public address.</brief>
+        </define>
+      </group>
+    </definitions_early>
+    <types>
+      <typedef name="ble_hci_handle_t">
+        <brief>Type of a connection handle, unique among open
+          connections.</brief>
+        <note>A new connection can have the handle of one that has
+          closed.</note>
+        <basetype ctype="uint16_t" />
+      </typedef>
+      <typedef name="ble_hci_command_t">
+        <brief>Type of a command, as reported by @p blecevCompleted().</brief>
+        <enumtype>
+          <enumerator name="BLE_HCI_START">
+            <brief>@p blecStart().</brief>
+          </enumerator>
+          <enumerator name="BLE_HCI_ADVERTISE">
+            <brief>@p blecAdvertise().</brief>
+          </enumerator>
+          <enumerator name="BLE_HCI_ADVERTISE_STOP">
+            <brief>@p blecAdvertiseStop().</brief>
+          </enumerator>
+          <enumerator name="BLE_HCI_KEY_REPLY">
+            <brief>@p blecKeyReply().</brief>
+          </enumerator>
+          <enumerator name="BLE_HCI_KEY_REFUSE">
+            <brief>@p blecKeyRefuse().</brief>
+          </enumerator>
+          <enumerator name="BLE_HCI_DISCONNECT">
+            <brief>@p blecDisconnect().</brief>
+          </enumerator>
+        </enumtype>
+      </typedef>
+      <typedef name="ble_hci_address_t">
+        <brief>Type of a device address.</brief>
+        <structtype>
+          <fields>
+            <field name="type" ctype="uint8_t">
+              <brief>@p BLE_HCI_ADDRESS_PUBLIC or
+                @p BLE_HCI_ADDRESS_RANDOM.</brief>
+            </field>
+            <field name="octets" ctype="uint8_t$I$N[6]">
+              <brief>Address, least significant octet first.</brief>
+            </field>
+          </fields>
+        </structtype>
+      </typedef>
+      <typedef name="ble_hci_info_t">
+        <brief>Type of the properties of a controller.</brief>
+        <structtype>
+          <fields>
+            <field name="features" ctype="uint32_t">
+              <brief>Mask of @p BLE_HCI_FEATURE_xxx values.</brief>
+            </field>
+            <field name="address" ctype="ble_hci_address_t">
+              <brief>Public address, with
+                @p BLE_HCI_FEATURE_PUBLIC_ADDRESS.</brief>
+            </field>
+            <field name="acl_size" ctype="uint16_t">
+              <brief>Longest data that @p blecSend() accepts.</brief>
+              <note>27 or more octets if the controller can have connections. It
+                is not the size of a packet on air, a controller splits longer
+                data itself.</note>
+            </field>
+            <field name="acl_count" ctype="uint8_t">
+              <brief>Number of transmit buffers, shared by all
+                connections.</brief>
+            </field>
+            <field name="receive_size" ctype="uint16_t">
+              <brief>Longest data that @p blecevReceived() delivers.</brief>
+              <note>It is not the size of a packet on air, a controller can join
+                them. An adapter must agree on the limit with its controller or
+                split longer data.</note>
+            </field>
+            <field name="links" ctype="uint8_t">
+              <brief>Number of connections that can be open at the same
+                time.</brief>
+              <note>Zero if the controller can only advertise, @p acl_size,
+                @p acl_count and @p receive_size are zero then too. HCI has no
+                command for this number, an adapter reports the one that it is
+                configured for.</note>
+            </field>
+          </fields>
+        </structtype>
+      </typedef>
+      <typedef name="ble_hci_advertising_t">
+        <brief>Type of the parameters and data of legacy advertising.</brief>
+        <note>The data is in the format of the advertising packet payloads,
+          without the device address.</note>
+        <structtype>
+          <fields>
+            <field name="type" ctype="uint8_t">
+              <brief>One of the @p BLE_HCI_ADVERTISING_xxx values.</brief>
+            </field>
+            <field name="own" ctype="ble_hci_address_t">
+              <brief>Own address.</brief>
+              <note>The public type needs @p BLE_HCI_FEATURE_PUBLIC_ADDRESS,
+                its octets are ignored.</note>
+            </field>
+            <field name="interval_min" ctype="uint16_t">
+              <brief>Minimum interval in units of 0.625 ms, 0x0020 or
+                more.</brief>
+            </field>
+            <field name="interval_max" ctype="uint16_t">
+              <brief>Maximum interval in units of 0.625 ms, 0x4000 or less and
+                not below the minimum.</brief>
+            </field>
+            <field name="data" ctype="const uint8_t$I*">
+              <brief>Advertising data, up to 31 octets, not used if the size is
+                zero.</brief>
+            </field>
+            <field name="data_size" ctype="size_t">
+              <brief>Size of the advertising data.</brief>
+            </field>
+            <field name="response" ctype="const uint8_t$I*">
+              <brief>Scan response, up to 31 octets, not used if the size is
+                zero.</brief>
+              <note>It is also not used if the type is not scannable.</note>
+            </field>
+            <field name="response_size" ctype="size_t">
+              <brief>Size of the scan response data.</brief>
+            </field>
+          </fields>
+        </structtype>
+      </typedef>
+      <typedef name="ble_hci_connection_t">
+        <brief>Type of a new connection.</brief>
+        <note>The parameters are the initial ones. The central can change them
+          later, there is no event for it.</note>
+        <structtype>
+          <fields>
+            <field name="handle" ctype="ble_hci_handle_t">
+              <brief>Handle, valid until the @p blecevDisconnected()
+                event.</brief>
+            </field>
+            <field name="peer" ctype="ble_hci_address_t">
+              <brief>Address used by the peer.</brief>
+            </field>
+            <field name="interval" ctype="uint16_t">
+              <brief>Connection interval in units of 1.25 ms.</brief>
+            </field>
+            <field name="latency" ctype="uint16_t">
+              <brief>Number of events that the peripheral can skip.</brief>
+            </field>
+            <field name="timeout" ctype="uint16_t">
+              <brief>Supervision timeout in units of 10 ms.</brief>
+            </field>
+          </fields>
+        </structtype>
+      </typedef>
+      <interface name="ble_controller_events" namespace="blecev"
+        ancestorname="base_interface" descr="BLE controller events">
+        <brief>Events of a BLE controller, implemented by the host.</brief>
+        <details><![CDATA[The controller calls all the methods except
+          @p blecevWakeupX() from inside @p blecProcess().]]></details>
+        <note>What a pointer parameter points to is valid until the method
+          returns.</note>
+        <consts></consts>
+        <methods>
+          <method name="blecevWakeupX" shortname="wakeup" ctype="void">
+            <brief>There is work for @p blecProcess().</brief>
+            <details><![CDATA[Called at least once for anything that becomes
+              ready after @p blecStart() or the last call of @p blecProcess()
+              began, except for data that the host refused. The host must
+              remember it if the owner thread is not waiting.]]></details>
+            <note>Called from threads and regular interrupt handlers, inside or
+              outside of a lock zone and also from inside an operation, but not
+              from fast interrupt handlers. It must only signal the owner
+              thread and must not call the controller.</note>
+            <xclass />
+          </method>
+          <method name="blecevCompleted" shortname="completed" ctype="void">
+            <brief>A command ended.</brief>
+            <param name="command" ctype="ble_hci_command_t" dir="in">
+              The command.</param>
+            <param name="status" ctype="uint8_t" dir="in">
+              @p BLE_HCI_SUCCESS or an error code.</param>
+            <api />
+          </method>
+          <method name="blecevConnected" shortname="connected" ctype="void">
+            <brief>A connection is open, advertising has stopped.</brief>
+            <param name="connection" ctype="const ble_hci_connection_t *"
+              dir="in">The connection.</param>
+            <api />
+          </method>
+          <method name="blecevDisconnected" shortname="disconnected"
+            ctype="void">
+            <brief>A connection is closed.</brief>
+            <note>The transmit buffers it used are free, without
+              @p blecevSent() events. It comes after the last data of the
+              connection.</note>
+            <param name="handle" ctype="ble_hci_handle_t" dir="in">
+              Connection, no longer valid.</param>
+            <param name="reason" ctype="uint8_t" dir="in">Reason code.</param>
+            <api />
+          </method>
+          <method name="blecevReceived" shortname="received" ctype="bool">
+            <brief>Data received.</brief>
+            <details><![CDATA[If the host has no room it returns @p false. The
+              controller then keeps the data, delivers no other event and
+              offers the data again in the next call of @p blecProcess(),
+              before anything else. There is no wakeup for it, the host makes
+              this call when it has room. The peer is held back when the
+              buffers of the controller are full. An adapter has two ways to
+              pass this on to an external controller. If it stops reading its
+              transport the order is kept, but the events wait too, a
+              disconnection for example. With the flow control of HCI for
+              received data the events do not wait and can overtake the data,
+              such an adapter must not offer
+              @p BLE_HCI_FEATURE_ENCRYPTION.]]></details>
+            <note>The host must not wait for another event before it takes the
+              data, that event would not come.</note>
+            <param name="handle" ctype="ble_hci_handle_t" dir="in">
+              Connection.</param>
+            <param name="first" ctype="bool" dir="in">@p true if an L2CAP
+              packet begins here, @p false if the data continues the previous
+              one.</param>
+            <param name="data" ctype="const uint8_t *" dir="in">
+              Received data.</param>
+            <param name="size" ctype="size_t" dir="in">Size of the data, from
+              one to @p receive_size.</param>
+            <return>The data state.</return>
+            <retval value="true">If the host has taken the data.</retval>
+            <retval value="false">If the data must be offered again.</retval>
+            <api />
+          </method>
+          <method name="blecevSent" shortname="sent" ctype="void">
+            <brief>Transmit buffers are free again.</brief>
+            <note>The controller is done with the data. This does not tell that
+              the peer has received it.</note>
+            <param name="handle" ctype="ble_hci_handle_t" dir="in">
+              Connection.</param>
+            <param name="count" ctype="unsigned" dir="in">
+              Number of buffers.</param>
+            <api />
+          </method>
+          <method name="blecevKeyWanted" shortname="key_wanted" ctype="void">
+            <brief>The peer wants encryption, the controller needs the
+              key.</brief>
+            <details><![CDATA[The host answers with @p blecKeyReply() or
+              @p blecKeyRefuse(), now or later. The controller sends no data on
+              this connection until then.]]></details>
+            <param name="handle" ctype="ble_hci_handle_t" dir="in">
+              Connection.</param>
+            <param name="random" ctype="const uint8_t *" dir="in">Random number
+              sent by the peer, 8 octets.</param>
+            <param name="diversifier" ctype="uint16_t" dir="in">Diversifier sent
+              by the peer.</param>
+            <api />
+          </method>
+          <method name="blecevEncryption" shortname="encryption" ctype="void">
+            <brief>The encryption of a connection changed.</brief>
+            <note>Also for a new key on a connection that is already
+              encrypted.</note>
+            <param name="handle" ctype="ble_hci_handle_t" dir="in">
+              Connection.</param>
+            <param name="status" ctype="uint8_t" dir="in">
+              @p BLE_HCI_SUCCESS or an error code.</param>
+            <param name="enabled" ctype="bool" dir="in">@p true if the
+              connection is now encrypted.</param>
+            <api />
+          </method>
+          <method name="blecevFailed" shortname="failed" ctype="void">
+            <brief>The controller has failed or has reset itself.</brief>
+            <details><![CDATA[Connections, advertising and a pending command are
+              gone without other events. This is the last event, see the
+              commands above for what the host does next.]]></details>
+            <param name="reason" ctype="uint8_t" dir="in">Reason code.</param>
+            <api />
+          </method>
+        </methods>
+      </interface>
+      <interface name="ble_controller" namespace="blec"
+        ancestorname="base_interface" descr="BLE controller">
+        <brief>Operations of a BLE controller.</brief>
+        <details><![CDATA[A returned code other than @p BLE_HCI_SUCCESS means
+          that the operation was not accepted and has no effect.]]></details>
+        <note>Buffers passed to an operation can be reused as soon as it
+          returns.</note>
+        <consts></consts>
+        <methods>
+          <method name="blecGetInfo" shortname="get_info"
+            ctype="const ble_hci_info_t *">
+            <brief>Gets the properties of the controller.</brief>
+            <note>The contents are valid from the @p blecevCompleted() event of
+              a successful @p blecStart(), inside of it too, to
+              @p blecStop().</note>
+            <return>The properties, the pointer does not change.</return>
+            <api />
+          </method>
+          <method name="blecStart" shortname="start" ctype="uint8_t">
+            <brief>Resets the controller and prepares it.</brief>
+            <details><![CDATA[The controller must not be started already, a
+              second start is an error of the host and is not refused. If the
+              command is accepted the controller counts as started, although it
+              is not ready before the command has ended.]]></details>
+            <note>An adapter must discard everything that belongs to the time
+              before this call, like the answer to a command that
+              @p blecStop() cut off. If it cannot tell old and new apart the
+              command must end with an error.</note>
+            <param name="events" ctype="ble_controller_events_i *" dir="in">
+              Host events, must exist until @p blecStop() returns.</param>
+            <return>@p BLE_HCI_SUCCESS or an error code.</return>
+            <api />
+          </method>
+          <method name="blecStop" shortname="stop" ctype="void">
+            <brief>Stops the controller, in any state.</brief>
+            <details><![CDATA[Connections, advertising and a pending command end
+              without events. No event method is called after it returns,
+              @p blecevWakeupX() included. @p blecStart() can be called
+              again.]]></details>
+            <note>A radio in the same image is off when it returns. An external
+              controller is only told to stop, its radio can be on a little
+              longer.</note>
+            <api />
+          </method>
+          <method name="blecProcess" shortname="process" ctype="void">
+            <brief>Delivers the pending events and does the deferred
+              work.</brief>
+            <details><![CDATA[It does not wait. A controller in the same image
+              can use it for what is too slow for an interrupt, like
+              encryption. The text of the module tells how late the call can
+              be.]]></details>
+            <note>The controller must be started, the @p blecStart() command can
+              still be pending.</note>
+            <api />
+          </method>
+          <method name="blecAdvertise" shortname="advertise" ctype="uint8_t">
+            <brief>Advertises until a connection or
+              @p blecAdvertiseStop().</brief>
+            <details><![CDATA[If the type is connectable any peer can open the
+              connection, there is no filter. A host closes one that it does
+              not want with @p blecDisconnect().]]></details>
+            <note>The controller must not be advertising already.</note>
+            <param name="advertising" ctype="const ble_hci_advertising_t *"
+              dir="in">Parameters and data.</param>
+            <return>@p BLE_HCI_SUCCESS or an error code.</return>
+            <retval value="BLE_HCI_INVALID_PARAMETERS">If a value is not
+              allowed, see @p ble_hci_advertising_t.</retval>
+            <retval value="BLE_HCI_UNSUPPORTED">If the type is connectable and
+              @p links is zero in the properties.</retval>
+            <api />
+          </method>
+          <method name="blecAdvertiseStop" shortname="advertise_stop"
+            ctype="uint8_t">
+            <brief>Stops advertising.</brief>
+            <note>A connection can open at the same moment. Its
+              @p blecevConnected() event can come before or after the command
+              has completed. The command completes with success also when the
+              controller was not advertising.</note>
+            <return>@p BLE_HCI_SUCCESS or an error code.</return>
+            <api />
+          </method>
+          <method name="blecSend" shortname="send" ctype="uint8_t">
+            <brief>Sends data on a connection, using one transmit
+              buffer.</brief>
+            <details><![CDATA[The host counts the free buffers: @p acl_count
+              after the start, one less for each accepted call, more with the
+              @p blecevSent() and @p blecevDisconnected() events.]]></details>
+            <note>Data that must be protected can only be sent after a
+              @p blecevEncryption() event with success and encryption
+              enabled. Data accepted before it can go out in clear, either
+              before @p blecevKeyWanted() or, if the encryption does not start,
+              after @p blecKeyRefuse().</note>
+            <param name="handle" ctype="ble_hci_handle_t" dir="in">
+              Connection.</param>
+            <param name="first" ctype="bool" dir="in">@p true if an L2CAP
+              packet begins here, @p false if the data continues the previous
+              one.</param>
+            <param name="data" ctype="const uint8_t *" dir="in">Data to send, it
+              is copied.</param>
+            <param name="size" ctype="size_t" dir="in">Size of the data, from
+              one to @p acl_size.</param>
+            <return>@p BLE_HCI_SUCCESS or an error code.</return>
+            <retval value="BLE_HCI_DISALLOWED">If there is no free buffer or the
+              controller is not ready.</retval>
+            <retval value="BLE_HCI_INVALID_PARAMETERS">If the size is not
+              allowed.</retval>
+            <api />
+          </method>
+          <method name="blecKeyReply" shortname="key_reply" ctype="uint8_t">
+            <brief>Answers @p blecevKeyWanted() with the key.</brief>
+            <param name="handle" ctype="ble_hci_handle_t" dir="in">
+              Connection.</param>
+            <param name="key" ctype="const uint8_t *" dir="in">Long term key, 16
+              octets, least significant first.</param>
+            <return>@p BLE_HCI_SUCCESS or an error code.</return>
+            <api />
+          </method>
+          <method name="blecKeyRefuse" shortname="key_refuse" ctype="uint8_t">
+            <brief>Answers @p blecevKeyWanted() without a key.</brief>
+            <param name="handle" ctype="ble_hci_handle_t" dir="in">
+              Connection.</param>
+            <return>@p BLE_HCI_SUCCESS or an error code.</return>
+            <api />
+          </method>
+          <method name="blecDisconnect" shortname="disconnect" ctype="uint8_t">
+            <brief>Closes a connection.</brief>
+            <note>The command completes when the controller has taken the
+              request. The connection exists until the
+              @p blecevDisconnected() event, events for it can come before
+              that. If the controller cannot close it after all, it fails with
+              @p blecevFailed().</note>
+            <param name="handle" ctype="ble_hci_handle_t" dir="in">
+              Connection.</param>
+            <param name="reason" ctype="uint8_t" dir="in">Reason code for the
+              peer, one that HCI allows here: @p BLE_HCI_REMOTE_TERMINATED for a
+              normal end, @p BLE_HCI_AUTHENTICATION_FAILURE and a few
+              more.</param>
+            <return>@p BLE_HCI_SUCCESS or an error code.</return>
+            <api />
+          </method>
+        </methods>
+      </interface>
+    </types>
+    <functions></functions>
+  </public>
+  <private></private>
+</module>

@@ -1031,6 +1031,9 @@ INPUT                  = ./src \
                          ../../../os/xhal/include \
                          ../../../os/xhal/src \
                          ../../../os/xhal/templates \
+                         ../../../os/xhal/lib/complex/ble/dox \
+                         ../../../os/xhal/lib/complex/ble/include \
+                         ../../../os/xhal/lib/complex/ble/src \
                          ../../../os/xhal/lib/complex/httpd_posix_bindings \
                          ../../../os/xhal/lib/complex/httpd_vfs_bindings \
                          ../../../os/xhal/lib/complex/lwip_bindings \

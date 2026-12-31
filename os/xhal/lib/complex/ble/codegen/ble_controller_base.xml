@@ -1,0 +1,618 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<module xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:noNamespaceSchemaLocation="http://www.chibios.org/xml/schema/ccode/modules.xsd"
+  name="ble_controller_base" descr="BLE Controller Base" editcode="false">
+  <brief>Common base class for BLE controllers.</brief>
+  <details><![CDATA[This abstract class implements the controller interface and
+    the rules that are the same for all controllers: the states, one command at
+    a time, the end of the events after a failure and the checks of the
+    parameters. A derived class implements the operations and reports the events
+    with the functions of this class, never by calling the events interface
+    itself. It is also up to the derived class that a connection survives late
+    calls of @p blecProcess() as the interface demands.
+    <h2>Operations of a derived class</h2>
+    They are called after the checks and return @p BLE_HCI_SUCCESS or the
+    reason why the operation is refused. An operation never reports an event
+    itself, except the wakeup, also not when a library calls back from inside
+    of it: the event is kept for the process method. An accepted command must
+    end with @p __blecb_completed(), unless the controller is stopped or fails
+    first. The methods for the keys are only called if the properties include
+    @p BLE_HCI_FEATURE_ENCRYPTION. Without encryption the table takes
+    @p __blecb_key_reply_impl() and @p __blecb_key_refuse_impl().
+    <h2>Events of a derived class</h2>
+    They are only reported from inside the process method, except the wakeup.
+    When @p __blecb_received() returns @p false and the controller has not
+    failed the process method must return, and offer the same data again before
+    anything else when it is called the next time, also before events of other
+    connections. After a failure the functions do nothing and
+    @p __blecb_received() returns @p false.]]></details>
+  <imports>
+    <import>oop_base_object.xml</import>
+    <import>ble_controller_interface.xml</import>
+  </imports>
+  <public>
+    <includes_always>
+      <include style="regular">oop_base_object.h</include>
+      <include style="regular">ble_controller_interface.h</include>
+    </includes_always>
+    <types>
+      <typedef name="ble_controller_state_t">
+        <brief>Type of the state of a controller.</brief>
+        <enumtype>
+          <enumerator name="BLE_CONTROLLER_UNINIT" value="0">
+            <brief>Not initialized.</brief>
+          </enumerator>
+          <enumerator name="BLE_CONTROLLER_STOP" value="1">
+            <brief>Stopped.</brief>
+          </enumerator>
+          <enumerator name="BLE_CONTROLLER_STARTING" value="2">
+            <brief>The start command has not ended.</brief>
+          </enumerator>
+          <enumerator name="BLE_CONTROLLER_READY" value="3">
+            <brief>Ready.</brief>
+          </enumerator>
+          <enumerator name="BLE_CONTROLLER_FAILED" value="4">
+            <brief>Failed, it can only be stopped.</brief>
+          </enumerator>
+        </enumtype>
+      </typedef>
+      <class type="abstract" name="ble_controller_base" namespace="blecb"
+        ancestorname="base_object" descr="BLE controller base">
+        <brief>Base class of all BLE controllers.</brief>
+        <implements>
+          <if name="ble_controller">
+            <method shortname="get_info">
+              <implementation><![CDATA[
+
+chDbgCheck(self != NULL);
+
+return &self->info;]]></implementation>
+            </method>
+            <method shortname="start">
+              <implementation><![CDATA[
+uint8_t status;
+
+chDbgCheck((self != NULL) && (events != NULL));
+chDbgAssert(self->state == BLE_CONTROLLER_STOP, "invalid state");
+
+/* Wakeups are possible before the method of the derived class returns.*/
+chSysLock();
+self->events = events;
+self->state  = BLE_CONTROLLER_STARTING;
+chSysUnlock();
+
+blecb_begin(self, BLE_HCI_START);
+status = blecb_end(self, self->vmt->start(self));
+if (status != BLE_HCI_SUCCESS) {
+  chSysLock();
+  self->state  = BLE_CONTROLLER_STOP;
+  self->events = NULL;
+  chSysUnlock();
+}
+
+return status;]]></implementation>
+            </method>
+            <method shortname="stop">
+              <implementation><![CDATA[
+
+chDbgCheck(self != NULL);
+chDbgAssert(self->state != BLE_CONTROLLER_UNINIT, "invalid state");
+chDbgAssert(!self->processing, "called from an event");
+
+if (self->state != BLE_CONTROLLER_STOP) {
+  self->vmt->stop(self);
+
+  chSysLock();
+  self->state  = BLE_CONTROLLER_STOP;
+  self->events = NULL;
+  chSysUnlock();
+
+  self->busy    = false;
+  self->refused = false;
+}]]></implementation>
+            </method>
+            <method shortname="process">
+              <implementation><![CDATA[
+
+chDbgCheck(self != NULL);
+chDbgAssert((self->state == BLE_CONTROLLER_STARTING) ||
+            (self->state == BLE_CONTROLLER_READY) ||
+            (self->state == BLE_CONTROLLER_FAILED), "invalid state");
+chDbgAssert(!self->processing, "called from an event");
+
+if (self->state != BLE_CONTROLLER_FAILED) {
+  self->processing = true;
+  self->vmt->process(self);
+  self->processing = false;
+}]]></implementation>
+            </method>
+            <method shortname="advertise">
+              <implementation><![CDATA[
+
+chDbgCheck((self != NULL) && (advertising != NULL));
+chDbgCheck((advertising->data != NULL) || (advertising->data_size == 0U));
+chDbgCheck((advertising->response != NULL) ||
+           (advertising->response_size == 0U));
+
+if (!blecb_can_accept(self)) {
+  return BLE_HCI_DISALLOWED;
+}
+
+if ((advertising->data_size > 31U) || (advertising->response_size > 31U) ||
+    (advertising->interval_min < 0x0020U) ||
+    (advertising->interval_max > 0x4000U) ||
+    (advertising->interval_min > advertising->interval_max) ||
+    (advertising->own.type > BLE_HCI_ADDRESS_RANDOM)) {
+  return BLE_HCI_INVALID_PARAMETERS;
+}
+if ((advertising->type != BLE_HCI_ADVERTISING_CONNECTABLE) &&
+    (advertising->type != BLE_HCI_ADVERTISING_SCANNABLE) &&
+    (advertising->type != BLE_HCI_ADVERTISING_NONCONNECTABLE)) {
+  return BLE_HCI_INVALID_PARAMETERS;
+}
+if ((advertising->own.type == BLE_HCI_ADDRESS_PUBLIC) &&
+    ((self->info.features & BLE_HCI_FEATURE_PUBLIC_ADDRESS) == 0U)) {
+  return BLE_HCI_INVALID_PARAMETERS;
+}
+if ((advertising->type == BLE_HCI_ADVERTISING_CONNECTABLE) &&
+    (self->info.links == 0U)) {
+  return BLE_HCI_UNSUPPORTED;
+}
+
+blecb_begin(self, BLE_HCI_ADVERTISE);
+
+return blecb_end(self, self->vmt->advertise(self, advertising));]]></implementation>
+            </method>
+            <method shortname="advertise_stop">
+              <implementation><![CDATA[
+
+chDbgCheck(self != NULL);
+
+if (!blecb_can_accept(self)) {
+  return BLE_HCI_DISALLOWED;
+}
+
+blecb_begin(self, BLE_HCI_ADVERTISE_STOP);
+
+return blecb_end(self, self->vmt->advertise_stop(self));]]></implementation>
+            </method>
+            <method shortname="send">
+              <implementation><![CDATA[
+uint8_t status;
+
+chDbgCheck((self != NULL) && (data != NULL));
+
+if (self->state != BLE_CONTROLLER_READY) {
+  return BLE_HCI_DISALLOWED;
+}
+if ((size == 0U) || (size > self->info.acl_size)) {
+  return BLE_HCI_INVALID_PARAMETERS;
+}
+
+self->operating = true;
+status = self->vmt->send(self, handle, first, data, size);
+self->operating = false;
+
+return status;]]></implementation>
+            </method>
+            <method shortname="key_reply">
+              <implementation><![CDATA[
+
+chDbgCheck((self != NULL) && (key != NULL));
+
+if (!blecb_can_accept(self)) {
+  return BLE_HCI_DISALLOWED;
+}
+if ((self->info.features & BLE_HCI_FEATURE_ENCRYPTION) == 0U) {
+  return BLE_HCI_UNSUPPORTED;
+}
+
+blecb_begin(self, BLE_HCI_KEY_REPLY);
+
+return blecb_end(self, self->vmt->key_reply(self, handle, key));]]></implementation>
+            </method>
+            <method shortname="key_refuse">
+              <implementation><![CDATA[
+
+chDbgCheck(self != NULL);
+
+if (!blecb_can_accept(self)) {
+  return BLE_HCI_DISALLOWED;
+}
+if ((self->info.features & BLE_HCI_FEATURE_ENCRYPTION) == 0U) {
+  return BLE_HCI_UNSUPPORTED;
+}
+
+blecb_begin(self, BLE_HCI_KEY_REFUSE);
+
+return blecb_end(self, self->vmt->key_refuse(self, handle));]]></implementation>
+            </method>
+            <method shortname="disconnect">
+              <implementation><![CDATA[
+
+chDbgCheck(self != NULL);
+
+if (!blecb_can_accept(self)) {
+  return BLE_HCI_DISALLOWED;
+}
+
+blecb_begin(self, BLE_HCI_DISCONNECT);
+
+return blecb_end(self, self->vmt->disconnect(self, handle, reason));]]></implementation>
+            </method>
+          </if>
+        </implements>
+        <fields>
+          <field name="state" ctype="ble_controller_state_t">
+            <brief>State of the controller.</brief>
+            <note>It changes inside a lock zone, together with @p events,
+              because a wakeup can come from an interrupt or from another
+              core.</note>
+          </field>
+          <field name="command" ctype="ble_hci_command_t">
+            <brief>Command that is given or pending, if @p busy is set.</brief>
+          </field>
+          <field name="busy" ctype="bool">
+            <brief>A command is given or pending.</brief>
+          </field>
+          <field name="processing" ctype="bool">
+            <brief>The process method is running.</brief>
+          </field>
+          <field name="operating" ctype="bool">
+            <brief>An operation of the derived class is running.</brief>
+          </field>
+          <field name="refused" ctype="bool">
+            <brief>The host has refused data that must be offered again.</brief>
+          </field>
+          <field name="info" ctype="ble_hci_info_t">
+            <brief>Properties, written by the derived class.</brief>
+            <note>They must be valid before the start command ends. This class
+              clears them at the creation and does not change them later.</note>
+          </field>
+          <field name="events" ctype="ble_controller_events_i$I*">
+            <brief>Events of the host, @p NULL if stopped.</brief>
+          </field>
+        </fields>
+        <methods>
+          <objinit callsuper="true">
+            <implementation><![CDATA[
+self->state      = BLE_CONTROLLER_STOP;
+self->command    = BLE_HCI_START;
+self->busy       = false;
+self->processing = false;
+self->operating  = false;
+self->refused    = false;
+self->info       = (ble_hci_info_t) {0};
+self->events     = NULL;]]></implementation>
+          </objinit>
+          <dispose>
+            <implementation><![CDATA[
+chDbgAssert(self->state == BLE_CONTROLLER_STOP, "invalid state");
+
+self->state = BLE_CONTROLLER_UNINIT;]]></implementation>
+          </dispose>
+          <virtual>
+            <method name="__blecb_start" shortname="start" ctype="uint8_t">
+              <brief>Resets the controller and prepares it.</brief>
+              <note>If it refuses it must not have called
+                @p __blecb_wakeup_x().</note>
+              <return>@p BLE_HCI_SUCCESS or an error code.</return>
+              <notapi />
+            </method>
+            <method name="__blecb_stop" shortname="stop" ctype="void">
+              <brief>Stops the controller.</brief>
+              <note>It is not called if the controller is stopped already. What
+                was going on ends here: nothing of it can be reported after it
+                returns, also not after another start, and the interrupts that
+                call @p __blecb_wakeup_x() are off.</note>
+              <notapi />
+            </method>
+            <method name="__blecb_process" shortname="process" ctype="void">
+              <brief>Reports the pending events and does the deferred
+                work.</brief>
+              <notapi />
+            </method>
+            <method name="__blecb_advertise" shortname="advertise"
+              ctype="uint8_t">
+              <brief>Starts advertising.</brief>
+              <note>The parameters are valid. The state of the advertising is
+                not checked.</note>
+              <param name="advertising" ctype="const ble_hci_advertising_t *"
+                dir="in">Parameters and data.</param>
+              <return>@p BLE_HCI_SUCCESS or an error code.</return>
+              <notapi />
+            </method>
+            <method name="__blecb_advertise_stop" shortname="advertise_stop"
+              ctype="uint8_t">
+              <brief>Stops advertising.</brief>
+              <return>@p BLE_HCI_SUCCESS or an error code.</return>
+              <notapi />
+            </method>
+            <method name="__blecb_send" shortname="send" ctype="uint8_t">
+              <brief>Sends data on a connection, using one transmit
+                buffer.</brief>
+              <note>The size is valid. The connection and the free buffers are
+                not checked.</note>
+              <param name="handle" ctype="ble_hci_handle_t" dir="in">
+                Connection.</param>
+              <param name="first" ctype="bool" dir="in">@p true if an L2CAP
+                packet begins here.</param>
+              <param name="data" ctype="const uint8_t *" dir="in">Data to
+                send.</param>
+              <param name="size" ctype="size_t" dir="in">
+                Size of the data.</param>
+              <return>@p BLE_HCI_SUCCESS or an error code.</return>
+              <notapi />
+            </method>
+            <method name="__blecb_key_reply" shortname="key_reply"
+              ctype="uint8_t">
+              <brief>Gives the key of a connection.</brief>
+              <param name="handle" ctype="ble_hci_handle_t" dir="in">
+                Connection.</param>
+              <param name="key" ctype="const uint8_t *" dir="in">Long term key,
+                16 octets, least significant first.</param>
+              <return>@p BLE_HCI_SUCCESS or an error code.</return>
+              <retval value="BLE_HCI_UNSUPPORTED">If the derived class does not
+                implement it.</retval>
+              <notapi />
+              <implementation><![CDATA[
+
+(void)self;
+(void)handle;
+(void)key;
+
+return BLE_HCI_UNSUPPORTED;]]></implementation>
+            </method>
+            <method name="__blecb_key_refuse" shortname="key_refuse"
+              ctype="uint8_t">
+              <brief>Tells that there is no key for a connection.</brief>
+              <param name="handle" ctype="ble_hci_handle_t" dir="in">
+                Connection.</param>
+              <return>@p BLE_HCI_SUCCESS or an error code.</return>
+              <retval value="BLE_HCI_UNSUPPORTED">If the derived class does not
+                implement it.</retval>
+              <notapi />
+              <implementation><![CDATA[
+
+(void)self;
+(void)handle;
+
+return BLE_HCI_UNSUPPORTED;]]></implementation>
+            </method>
+            <method name="__blecb_disconnect" shortname="disconnect"
+              ctype="uint8_t">
+              <brief>Closes a connection.</brief>
+              <param name="handle" ctype="ble_hci_handle_t" dir="in">
+                Connection.</param>
+              <param name="reason" ctype="uint8_t" dir="in">Reason code for the
+                peer.</param>
+              <return>@p BLE_HCI_SUCCESS or an error code.</return>
+              <notapi />
+            </method>
+          </virtual>
+          <regular>
+            <method name="__blecb_wakeup_x" ctype="void">
+              <brief>Reports that there is work for the process method.</brief>
+              <note>Called from threads and regular interrupt handlers, inside
+                or outside of a lock zone, but not in the suspended and disabled
+                states. A thread that calls it inside of a lock zone must
+                reschedule before it leaves the zone. It does nothing if the
+                controller is stopped or has failed.</note>
+              <notapi />
+              <implementation><![CDATA[
+syssts_t sts;
+
+/* The lock keeps a stop or a failure on another core apart from this.*/
+sts = chSysGetStatusAndLockX();
+if ((self->state == BLE_CONTROLLER_STARTING) ||
+    (self->state == BLE_CONTROLLER_READY)) {
+  blecevWakeupX(self->events);
+}
+chSysRestoreStatusX(sts);]]></implementation>
+            </method>
+            <method name="__blecb_completed" ctype="void">
+              <brief>Reports the end of the pending command.</brief>
+              <details><![CDATA[The next command can be accepted from inside
+                this call, unless a start has ended with an error.]]></details>
+              <param name="status" ctype="uint8_t" dir="in">
+                @p BLE_HCI_SUCCESS or an error code.</param>
+              <notapi />
+              <implementation><![CDATA[
+
+chDbgAssert(self->processing && !self->operating && !self->refused,
+            "not allowed now");
+chDbgAssert(self->busy || (self->state == BLE_CONTROLLER_FAILED),
+            "no command");
+
+if (self->busy) {
+  self->busy = false;
+  if (self->command == BLE_HCI_START) {
+    chSysLock();
+    self->state = (status == BLE_HCI_SUCCESS) ? BLE_CONTROLLER_READY :
+                                                BLE_CONTROLLER_FAILED;
+    chSysUnlock();
+  }
+  blecevCompleted(self->events, self->command, status);
+}]]></implementation>
+            </method>
+            <method name="__blecb_connected" ctype="void">
+              <brief>Reports a new connection, advertising has stopped.</brief>
+              <param name="connection" ctype="const ble_hci_connection_t *"
+                dir="in">The connection.</param>
+              <notapi />
+              <implementation><![CDATA[
+
+if (blecb_can_report(self)) {
+  blecevConnected(self->events, connection);
+}]]></implementation>
+            </method>
+            <method name="__blecb_disconnected" ctype="void">
+              <brief>Reports the end of a connection.</brief>
+              <note>The transmit buffers of the connection must be free.</note>
+              <param name="handle" ctype="ble_hci_handle_t" dir="in">
+                Connection.</param>
+              <param name="reason" ctype="uint8_t" dir="in">Reason code.</param>
+              <notapi />
+              <implementation><![CDATA[
+
+if (blecb_can_report(self)) {
+  blecevDisconnected(self->events, handle, reason);
+}]]></implementation>
+            </method>
+            <method name="__blecb_received" ctype="bool">
+              <brief>Offers received data to the host.</brief>
+              <param name="handle" ctype="ble_hci_handle_t" dir="in">
+                Connection.</param>
+              <param name="first" ctype="bool" dir="in">@p true if an L2CAP
+                packet begins here.</param>
+              <param name="data" ctype="const uint8_t *" dir="in">Received
+                data.</param>
+              <param name="size" ctype="size_t" dir="in">Size of the data, from
+                one to the receive size in the properties.</param>
+              <return>The data state.</return>
+              <retval value="true">If the host has taken the data.</retval>
+              <retval value="false">If the process method must return now, and
+                offer the data again the next time.</retval>
+              <notapi />
+              <implementation><![CDATA[
+
+/* This is the only event that can follow a refusal.*/
+self->refused = false;
+if (!blecb_can_report(self)) {
+  return false;
+}
+chDbgAssert((size > 0U) && (size <= self->info.receive_size),
+            "invalid size");
+self->refused = !blecevReceived(self->events, handle, first, data, size);
+
+return !self->refused;]]></implementation>
+            </method>
+            <method name="__blecb_sent" ctype="void">
+              <brief>Reports free transmit buffers.</brief>
+              <param name="handle" ctype="ble_hci_handle_t" dir="in">
+                Connection.</param>
+              <param name="count" ctype="unsigned" dir="in">Number of
+                buffers.</param>
+              <notapi />
+              <implementation><![CDATA[
+
+if (blecb_can_report(self)) {
+  blecevSent(self->events, handle, count);
+}]]></implementation>
+            </method>
+            <method name="__blecb_key_wanted" ctype="void">
+              <brief>Reports that the peer wants encryption.</brief>
+              <param name="handle" ctype="ble_hci_handle_t" dir="in">
+                Connection.</param>
+              <param name="random" ctype="const uint8_t *" dir="in">Random
+                number sent by the peer, 8 octets.</param>
+              <param name="diversifier" ctype="uint16_t" dir="in">Diversifier
+                sent by the peer.</param>
+              <notapi />
+              <implementation><![CDATA[
+
+if (blecb_can_report(self)) {
+  blecevKeyWanted(self->events, handle, random, diversifier);
+}]]></implementation>
+            </method>
+            <method name="__blecb_encryption" ctype="void">
+              <brief>Reports a change of the encryption of a connection.</brief>
+              <param name="handle" ctype="ble_hci_handle_t" dir="in">
+                Connection.</param>
+              <param name="status" ctype="uint8_t" dir="in">
+                @p BLE_HCI_SUCCESS or an error code.</param>
+              <param name="enabled" ctype="bool" dir="in">@p true if the
+                connection is now encrypted.</param>
+              <notapi />
+              <implementation><![CDATA[
+
+if (blecb_can_report(self)) {
+  blecevEncryption(self->events, handle, status, enabled);
+}]]></implementation>
+            </method>
+            <method name="__blecb_failed" ctype="void">
+              <brief>Reports a failure, this is the last event.</brief>
+              <param name="reason" ctype="uint8_t" dir="in">Reason code.</param>
+              <notapi />
+              <implementation><![CDATA[
+
+chDbgAssert(self->processing && !self->operating && !self->refused,
+            "not allowed now");
+
+if (self->state != BLE_CONTROLLER_FAILED) {
+  chSysLock();
+  self->state = BLE_CONTROLLER_FAILED;
+  chSysUnlock();
+  self->busy = false;
+  blecevFailed(self->events, reason);
+}]]></implementation>
+            </method>
+          </regular>
+        </methods>
+      </class>
+    </types>
+  </public>
+  <private>
+    <includes>
+      <include style="regular">ch.h</include>
+      <include style="regular">ble_controller_base.h</include>
+    </includes>
+    <functions>
+      <function name="blecb_can_accept" ctype="bool">
+        <brief>Tells if a command can be accepted.</brief>
+        <param name="self" ctype="const ble_controller_base_c *" dir="in">
+          The controller.</param>
+        <return>The answer.</return>
+        <notapi />
+        <implementation><![CDATA[
+
+return (self->state == BLE_CONTROLLER_READY) && !self->busy;]]></implementation>
+      </function>
+      <function name="blecb_begin" ctype="void">
+        <brief>Reserves the controller for a command.</brief>
+        <param name="self" ctype="ble_controller_base_c *" dir="both">
+          The controller.</param>
+        <param name="command" ctype="ble_hci_command_t" dir="in">
+          The command.</param>
+        <notapi />
+        <implementation><![CDATA[
+
+self->command   = command;
+self->busy      = true;
+self->operating = true;]]></implementation>
+      </function>
+      <function name="blecb_end" ctype="uint8_t">
+        <brief>The derived class has accepted or refused the command.</brief>
+        <param name="self" ctype="ble_controller_base_c *" dir="both">
+          The controller.</param>
+        <param name="status" ctype="uint8_t" dir="in">Result of the derived
+          class.</param>
+        <return>The status.</return>
+        <notapi />
+        <implementation><![CDATA[
+
+self->operating = false;
+if (status != BLE_HCI_SUCCESS) {
+  self->busy = false;
+}
+
+return status;]]></implementation>
+      </function>
+      <function name="blecb_can_report" ctype="bool">
+        <brief>Tells if an event of a ready controller can be reported.</brief>
+        <param name="self" ctype="const ble_controller_base_c *" dir="in">
+          The controller.</param>
+        <return>The answer.</return>
+        <retval value="false">If the controller has failed.</retval>
+        <notapi />
+        <implementation><![CDATA[
+
+chDbgAssert(self->processing && !self->operating && !self->refused,
+            "not allowed now");
+chDbgAssert(self->state != BLE_CONTROLLER_STARTING, "not ready");
+
+return self->state != BLE_CONTROLLER_FAILED;]]></implementation>
+      </function>
+    </functions>
+  </private>
+</module>
