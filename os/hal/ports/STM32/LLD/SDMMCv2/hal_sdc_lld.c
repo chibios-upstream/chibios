@@ -637,6 +637,10 @@ void sdc_lld_start_clk(SDCDriver *sdcp) {
     sdc_lld_reset(sdcp);
   }
 
+  /* The error flags of a busy timeout are not cleared by the commands, the
+     first command with a long response would fail because of them.*/
+  sdcp->sdmmc->ICR = SDMMC_ICR_ALL_FLAGS;
+
   /* Initial clock setting: 400kHz, 1bit mode.*/
   sdcp->sdmmc->CLKCR  = sdc_lld_clkdiv(sdcp, 400000U);
   sdcp->sdmmc->POWER |= SDMMC_POWER_PWRCTRL_0 | SDMMC_POWER_PWRCTRL_1;

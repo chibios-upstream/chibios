@@ -521,6 +521,29 @@ void sdc_lld_set_callback(hal_sdc_driver_c *sdcp, drv_cb_t cb) {
 }
 
 void sdc_lld_start_clk(hal_sdc_driver_c *sdcp) {
+
+  /* A data path left active by a busy timeout ignores the clock setting and
+     the next transfer. All the settings are written again after the reset.*/
+  if ((sdcp->sdmmc->STA & SDMMC_STA_DPSMACT) != 0U) {
+    /* On some devices both units share a reset register.*/
+    chSysLock();
+#if STM32_SDC_USE_SDMMC1
+    if (&SDCD1 == sdcp) {
+      rccResetSDMMC1();
+    }
+#endif
+#if STM32_SDC_USE_SDMMC2
+    if (&SDCD2 == sdcp) {
+      rccResetSDMMC2();
+    }
+#endif
+    chSysUnlock();
+  }
+
+  /* The error flags of a busy timeout are not cleared by the commands, the
+     first command with a long response would fail because of them.*/
+  sdcp->sdmmc->ICR = SDMMC_ICR_ALL_FLAGS;
+
   sdcp->sdmmc->CLKCR  = sdc_lld_clkdiv(sdcp, 400000U);
   sdcp->sdmmc->POWER |= SDMMC_POWER_PWRCTRL_0 | SDMMC_POWER_PWRCTRL_1;
 
