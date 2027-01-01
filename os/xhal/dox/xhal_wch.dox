@@ -515,6 +515,11 @@
  *   to 9, not the powers of two of the `SPI_CTLR1_BR_DIV_xxx` names. Without
  *   the bit the data read at 50 MHz is wrong, at 25 MHz it is right.
  * - **SPI** divides PCLK by 256 at most, 781 kHz with a 200 MHz PCLK.
+ * - **TRNG** combines 128 words of the generator for each word of output,
+ *   because its words repeat often and depend on each other. In the tests the
+ *   result had about as many repeats as random numbers have, this is no proof
+ *   of their quality: do not make keys from them alone. A word takes about
+ *   13 us with a SYSCLK of 400 MHz, and longer with a slower one.
  * - **WDG** cannot be stopped once it is started.
  *
  * The low power modes, the window watchdog, the backup registers, the
