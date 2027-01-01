@@ -58,6 +58,20 @@
  */
 #define CH32_DMA_IS_VALID_PRIORITY(prio) (((prio) >= 0U) && ((prio) <= 3U))
 
+#if (CH32_DMA_HAS_MUX == TRUE) || defined(__DOXYGEN__)
+/**
+ * @brief   Index of a stream from its identifier, without the request.
+ */
+#define CH32_DMA_STREAM_INDEX(id)   ((id) & 0xFFU)
+
+/**
+ * @brief   Peripheral request from a stream identifier, zero if none.
+ */
+#define CH32_DMA_STREAM_REQUEST(id) ((id) >> 8U)
+#else
+#define CH32_DMA_STREAM_INDEX(id)   (id)
+#endif
+
 /**
  * @brief   Checks if a DMA stream id is within the valid range.
  *
@@ -67,7 +81,8 @@
  * @retval true         correct DMA channel.
  */
 #define CH32_DMA_IS_VALID_STREAM(id) (((id) >= 0U) &&                       \
-                                       ((id) < CH32_DMA_STREAMS))
+                                       (CH32_DMA_STREAM_INDEX(id) <         \
+                                        CH32_DMA_STREAMS))
 
 /**
  * @brief   Returns an unique numeric identifier for a DMA stream.
@@ -78,6 +93,23 @@
  */
 #define CH32_DMA_STREAM_ID(dma, stream)                                     \
   ((((dma) - 1) * CH32_DMA1_NUM_CHANNELS) + ((stream) - 1))
+
+#if (CH32_DMA_HAS_MUX == TRUE) || defined(__DOXYGEN__)
+/**
+ * @brief   Returns an unique numeric identifier for a DMA stream, together
+ *          with the peripheral request that will trigger it.
+ * @details The identifier is meant for @p dmaStreamAlloc(), which programs
+ *          the request multiplexer.
+ * @note    Only available on the devices with a request multiplexer.
+ *
+ * @param[in] dma       the DMA unit number
+ * @param[in] stream    the stream number
+ * @param[in] request   the request number in the table of the manual
+ * @return              An unique numeric stream identifier.
+ */
+#define CH32_DMA_STREAM_ID_REQ(dma, stream, request)                        \
+  (CH32_DMA_STREAM_ID(dma, stream) | ((request) << 8))
+#endif
 
 /**
  * @brief   Returns a DMA stream identifier mask.
@@ -100,7 +132,8 @@
  * @retval false        id does not belong to the mask.
  * @retval true         id belongs to the mask.
  */
-#define CH32_DMA_IS_VALID_ID(id, mask) (((1U << (id)) & (mask)))
+#define CH32_DMA_IS_VALID_ID(id, mask)                                      \
+  (((1U << CH32_DMA_STREAM_INDEX(id)) & (mask)))
 
 /**
  * @name    DMA streams identifiers
@@ -113,7 +146,8 @@
  * @return              A pointer to the ch32_dma_stream_t constant structure
  *                      associated to the DMA stream.
  */
-#define CH32_DMA_STREAM(id)         (&_ch32_dma_streams[id])
+#define CH32_DMA_STREAM(id)                                                 \
+  (&_ch32_dma_streams[CH32_DMA_STREAM_INDEX(id)])
 
 #define CH32_DMA1_STREAM1           CH32_DMA_STREAM(CH32_DMA_STREAM_ID(1, 1))
 #define CH32_DMA1_STREAM2           CH32_DMA_STREAM(CH32_DMA_STREAM_ID(1, 2))
@@ -165,10 +199,10 @@
 
 /**
  * @name    CFGR register constants
- * @note    The 64 bits sizes do not exist on all the devices. On the CH32V407
- *          a 64 bits access to the non-zero wait area of the flash only works
- *          on chips whose fifth digit from the end of the lot number is above
- *          zero.
+ * @note    The 64 bits and 256 bits sizes only exist on some devices. On the
+ *          CH32V407 a 64 bits access to the non-zero wait area of the flash
+ *          only works on chips whose fifth digit from the end of the lot number
+ *          is above zero.
  * @{
  */
 #define CH32_DMA_CFGR_RESET_VALUE   0x00000000U
@@ -190,12 +224,18 @@
 #if defined(DMA_CH_CFGR_PSIZE_Bits64) || defined(__DOXYGEN__)
 #define CH32_DMA_CR_PSIZE_DWORD     DMA_CH_CFGR_PSIZE_Bits64
 #endif
+#if defined(DMA_CH_CFGR_PSIZE_Bits256) || defined(__DOXYGEN__)
+#define CH32_DMA_CR_PSIZE_256BITS   DMA_CH_CFGR_PSIZE_Bits256
+#endif
 #define CH32_DMA_CR_MSIZE_MASK      DMA_CH_CFGR_MSIZE
 #define CH32_DMA_CR_MSIZE_BYTE      (0U << DMA_CH_CFGR_MSIZE_Pos)
 #define CH32_DMA_CR_MSIZE_HWORD     (1U << DMA_CH_CFGR_MSIZE_Pos)
 #define CH32_DMA_CR_MSIZE_WORD      (2U << DMA_CH_CFGR_MSIZE_Pos)
 #if defined(DMA_CH_CFGR_MSIZE_Bits64) || defined(__DOXYGEN__)
 #define CH32_DMA_CR_MSIZE_DWORD     DMA_CH_CFGR_MSIZE_Bits64
+#endif
+#if defined(DMA_CH_CFGR_MSIZE_Bits256) || defined(__DOXYGEN__)
+#define CH32_DMA_CR_MSIZE_256BITS   DMA_CH_CFGR_MSIZE_Bits256
 #endif
 #define CH32_DMA_CR_SIZE_MASK       (CH32_DMA_CR_PSIZE_MASK |               \
                                      CH32_DMA_CR_MSIZE_MASK)
@@ -230,6 +270,14 @@
 
 #if !defined(CH32_DMA_HAS_EXTEM)
 #error "CH32_DMA_HAS_EXTEM not defined in registry"
+#endif
+
+#if !defined(CH32_DMA_HAS_MUX)
+#error "CH32_DMA_HAS_MUX not defined in registry"
+#endif
+
+#if !defined(CH32_HAS_DUAL_CORE)
+#error "CH32_HAS_DUAL_CORE not defined in registry"
 #endif
 
 #if CH32_DMA_HAS_EXTEM == TRUE
@@ -465,6 +513,9 @@ extern "C" {
                                           void *param);
   void dmaStreamFreeI(const ch32_dma_stream_t *dmastp);
   void dmaStreamFree(const ch32_dma_stream_t *dmastp);
+#if CH32_DMA_HAS_MUX == TRUE
+  void dmaStreamSetRequest(const ch32_dma_stream_t *dmastp, uint32_t request);
+#endif
   void dmaServeInterrupt(const ch32_dma_stream_t *dmastp);
 #ifdef __cplusplus
 }

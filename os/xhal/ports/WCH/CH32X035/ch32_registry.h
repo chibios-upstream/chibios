@@ -33,6 +33,9 @@
  * @name    CH32X035 capabilities
  * @{
  */
+/* Cores attributes.*/
+#define CH32_HAS_DUAL_CORE                  FALSE
+
 /* GPIO attributes. Ports of 24 pads, the number of pads bonded out
    depends on the package.*/
 #define CH32_HAS_GPIOA                      TRUE
@@ -86,6 +89,7 @@
 /* DMA attributes. There is no request multiplexer, each peripheral request is
    wired to one channel, all the requests of a channel are in OR.*/
 #define CH32_DMA_HAS_EXTEM                  FALSE
+#define CH32_DMA_HAS_MUX                    FALSE
 #define CH32_DMA1_NUM_CHANNELS              8
 #define CH32_DMA2_NUM_CHANNELS              0
 
