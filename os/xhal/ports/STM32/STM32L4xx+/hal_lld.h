@@ -1221,6 +1221,11 @@
 #error "HSI16 not enabled, required by STM32_SW and STM32_PLLSRC"
 #endif
 
+#if (STM32_CLK48SEL == STM32_CLK48SEL_PLL) &&                               \
+    (STM32_PLLSRC == STM32_PLLSRC_HSI16)
+#error "HSI16 not enabled, required by STM32_CLK48SEL"
+#endif
+
 /* NOTE: Missing checks on the HSI16 pre-muxes, it is also required for newer
    L4 devices.*/
 
@@ -1240,6 +1245,11 @@
      (STM32_SAI2SEL == STM32_SAI2SEL_PLLSAI2)) &&                           \
     (STM32_PLLSRC == STM32_PLLSRC_HSI16)
 #error "HSI16 not enabled, required by STM32_SAI2SEL"
+#endif
+
+#if (STM32_SDMMCSEL == STM32_SDMMCSEL_PLLSAI3CLK) &&                        \
+    (STM32_PLLSRC == STM32_PLLSRC_HSI16)
+#error "HSI16 not enabled, required by STM32_SDMMCSEL"
 #endif
 
 #if (STM32_USART1SEL == STM32_USART1SEL_HSI16)
@@ -1272,6 +1282,16 @@
 #endif
 #if (STM32_I2C4SEL == STM32_I2C4SEL_HSI16)
 #error "HSI16 not enabled, required by I2C4SEL"
+#endif
+
+#if (STM32_CLK48SEL == STM32_CLK48SEL_PLLSAI1) &&                           \
+    (STM32_PLLSRC == STM32_PLLSRC_HSI16)
+#error "HSI16 not enabled, required by STM32_CLK48SEL"
+#endif
+
+#if (STM32_ADCSEL == STM32_ADCSEL_PLLSAI1) &&                               \
+    (STM32_PLLSRC == STM32_PLLSRC_HSI16)
+#error "HSI16 not enabled, required by STM32_ADCSEL"
 #endif
 
 #if (STM32_LPTIM1SEL == STM32_LPTIM1SEL_HSI16)
@@ -1313,6 +1333,11 @@
     #error "HSE not enabled, required by STM32_SW and STM32_PLLSRC"
   #endif
 
+  #if (STM32_CLK48SEL == STM32_CLK48SEL_PLL) &&                             \
+      (STM32_PLLSRC == STM32_PLLSRC_HSE)
+    #error "HSE not enabled, required by STM32_CLK48SEL"
+  #endif
+
   #if (STM32_MCOSEL == STM32_MCOSEL_HSE) ||                                 \
       ((STM32_MCOSEL == STM32_MCOSEL_PLLRCLK) &&                            \
        (STM32_PLLSRC == STM32_PLLSRC_HSE))
@@ -1331,8 +1356,23 @@
     #error "HSE not enabled, required by STM32_SAI2SEL"
   #endif
 
+  #if (STM32_SDMMCSEL == STM32_SDMMCSEL_PLLSAI3CLK) &&                      \
+      (STM32_PLLSRC == STM32_PLLSRC_HSE)
+    #error "HSE not enabled, required by STM32_SDMMCSEL"
+  #endif
+
   #if STM32_RTCSEL == STM32_RTCSEL_HSEDIV
     #error "HSE not enabled, required by STM32_RTCSEL"
+  #endif
+
+  #if (STM32_CLK48SEL == STM32_CLK48SEL_PLLSAI1) &&                         \
+      (STM32_PLLSRC == STM32_PLLSRC_HSE)
+    #error "HSE not enabled, required by STM32_CLK48SEL"
+  #endif
+
+  #if (STM32_ADCSEL == STM32_ADCSEL_PLLSAI1) &&                             \
+      (STM32_PLLSRC == STM32_PLLSRC_HSE)
+    #error "HSE not enabled, required by STM32_ADCSEL"
   #endif
 
 #endif /* !STM32_HSE_ENABLED */
@@ -1410,11 +1450,12 @@
 /*
  * PLL enable check.
  */
-#if (STM32_HSI48_ENABLED && (STM32_CLK48SEL == STM32_CLK48SEL_PLL)) ||      \
+#if (STM32_CLK48SEL == STM32_CLK48SEL_PLL) ||                               \
     (STM32_SW == STM32_SW_PLL) ||                                           \
     (STM32_MCOSEL == STM32_MCOSEL_PLLRCLK) ||                               \
     (STM32_SAI1SEL == STM32_SAI1SEL_PLL) ||                                 \
     (STM32_SAI2SEL == STM32_SAI2SEL_PLL) ||                                 \
+    (STM32_SDMMCSEL == STM32_SDMMCSEL_PLLSAI3CLK) ||                        \
     defined(__DOXYGEN__)
 /**
  * @brief   PLL activation flag.
@@ -1430,6 +1471,7 @@
  */
 #if (STM32_SAI1SEL == STM32_SAI1SEL_PLL) ||                                 \
     (STM32_SAI2SEL == STM32_SAI2SEL_PLL) ||                                 \
+    (STM32_SDMMCSEL == STM32_SDMMCSEL_PLLSAI3CLK) ||                        \
     defined(__DOXYGEN__)
 #define STM32_PLLPEN                (1 << 16)
 
@@ -2117,11 +2159,13 @@
 
 /**
  * @brief   Voltage boost settings.
+ * @note    The R1MODE bit selects the range 1 normal mode, it must be zero for
+ *          the boost mode.
  */
 #if STM32_PWR_BOOST || defined(__DOXYGEN__)
-#define STM32_CR5BITS               PWR_CR5_R1MODE
-#else
 #define STM32_CR5BITS               0U
+#else
+#define STM32_CR5BITS               PWR_CR5_R1MODE
 #endif
 
 /**
