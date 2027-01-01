@@ -24,6 +24,8 @@
  *          AFIO block. On the other devices the remapping fields of the AFIO
  *          block move whole peripherals: that is a board matter, see
  *          @p PCFR1 and @p PCFR2.
+ *          Where @p CH32_GPIO_HAS_SPEED is @p TRUE the output speed is not in
+ *          the configuration bits, it has its own register.
  *          The pad events use the EXTI lines 0 to 15. A line serves the pads
  *          of the same number of all the ports, one port at a time.
  *
@@ -67,12 +69,22 @@
 #define PAL_CH32_OTYPE_PUSHPULL         (0U << 2U)
 #define PAL_CH32_OTYPE_OPENDRAIN        (1U << 2U)
 
-/* The values are those of the MODE field of the pad configuration, zero
-   selects the highest speed.*/
+/* Zero selects the highest speed on all the devices.*/
 #define PAL_CH32_OSPEED_MASK            (3U << 3U)
 #define PAL_CH32_OSPEED_HIGHEST         (0U << 3U)
+#if (CH32_GPIO_HAS_SPEED == TRUE) || defined(__DOXYGEN__)
+/* Maximum frequency of the output, in MHz.*/
+#define PAL_CH32_OSPEED_180M            (0U << 3U)
+#define PAL_CH32_OSPEED_100M            (1U << 3U)
+#define PAL_CH32_OSPEED_50M             (2U << 3U)
+#define PAL_CH32_OSPEED_10M             (3U << 3U)
+#define PAL_CH32_OSPEED_MID             PAL_CH32_OSPEED_50M
+#define PAL_CH32_OSPEED_LOWEST          PAL_CH32_OSPEED_10M
+#else
+/* The values are those of the MODE field of the pad configuration.*/
 #define PAL_CH32_OSPEED_MID             (1U << 3U)
 #define PAL_CH32_OSPEED_LOWEST          (2U << 3U)
+#endif
 
 #define PAL_CH32_PUPDR_MASK             (3U << 5U)
 #define PAL_CH32_PUPDR_FLOATING         (0U << 5U)
@@ -86,7 +98,8 @@
 /**
  * @brief   Alternate function output, push-pull.
  *
- * @param[in] n         alternate function selector, 0..7
+ * @param[in] n         alternate function selector, the range depends on the
+ *                      device
  */
 #define PAL_MODE_ALTERNATE(n)           (PAL_CH32_MODE_ALTERNATE |          \
                                          PAL_CH32_OTYPE_PUSHPULL |          \
@@ -95,7 +108,8 @@
 /**
  * @brief   Alternate function output, open drain.
  *
- * @param[in] n         alternate function selector, 0..7
+ * @param[in] n         alternate function selector, the range depends on the
+ *                      device
  */
 #define PAL_MODE_ALTERNATE_OPENDRAIN(n) (PAL_CH32_MODE_ALTERNATE |          \
                                          PAL_CH32_OTYPE_OPENDRAIN |         \
@@ -108,7 +122,8 @@
  *          this mode with @p PAL_CH32_PUPDR_PULLUP or
  *          @p PAL_CH32_PUPDR_PULLDOWN.
  *
- * @param[in] n         alternate function selector, 0..7
+ * @param[in] n         alternate function selector, the range depends on the
+ *                      device
  */
 #define PAL_MODE_ALTERNATE_INPUT(n)     (PAL_CH32_MODE_INPUT |              \
                                          PAL_CH32_ALTERNATE(n))
@@ -281,8 +296,20 @@ typedef uint32_t iopadid_t;
 #error "CH32_GPIO_HAS_AFR not defined in registry"
 #endif
 
+#if !defined(CH32_GPIO_HAS_SPEED)
+#error "CH32_GPIO_HAS_SPEED not defined in registry"
+#endif
+
+#if !defined(CH32_EXTI_LINES_PER_CR)
+#error "CH32_EXTI_LINES_PER_CR not defined in registry"
+#endif
+
+#if !defined(CH32_HAS_DUAL_CORE)
+#error "CH32_HAS_DUAL_CORE not defined in registry"
+#endif
+
 #if ((PAL_USE_CALLBACKS == TRUE) || (PAL_USE_WAIT == TRUE)) &&              \
-    !defined(CH32_EXTI0_HANDLER)
+    !defined(CH32_EXTI0_HANDLER) && !defined(CH32_EXTI0_7_HANDLER)
 #error "PAL events are not supported on this device"
 #endif
 
@@ -323,6 +350,13 @@ typedef uint32_t iopadid_t;
  */
 #if CH32_HAS_GPIOE || defined(__DOXYGEN__)
 #define IOPORT5         GPIOE
+#endif
+
+/**
+ * @brief   GPIO port F identifier.
+ */
+#if (defined(CH32_HAS_GPIOF) && CH32_HAS_GPIOF) || defined(__DOXYGEN__)
+#define IOPORT6         GPIOF
 #endif
 
 /*===========================================================================*/

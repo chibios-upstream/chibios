@@ -33,6 +33,9 @@
  * @name    CH32X035 capabilities
  * @{
  */
+/* Cores attributes.*/
+#define CH32_HAS_DUAL_CORE                  FALSE
+
 /* GPIO attributes. Ports of 24 pads, the number of pads bonded out
    depends on the package.*/
 #define CH32_HAS_GPIOA                      TRUE

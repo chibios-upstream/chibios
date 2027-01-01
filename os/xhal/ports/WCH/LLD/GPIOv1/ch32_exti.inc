@@ -17,6 +17,8 @@
 /**
  * @file    GPIOv1/ch32_exti.inc
  * @brief   Shared EXTI handlers of the GPIO lines.
+ * @note    The lines have seven vectors or, on the devices that define
+ *          @p CH32_EXTI0_7_HANDLER, two vectors of eight lines each.
  *
  * @addtogroup CH32_EXTI_HANDLERS
  * @{
@@ -41,6 +43,20 @@
 /*===========================================================================*/
 
 #if CH32_EXTI_GPIO_IRQ_USED
+#if defined(CH32_EXTI0_7_HANDLER)
+#if !defined(CH32_IRQ_EXTI0_7_PRIORITY)
+#error "CH32_IRQ_EXTI0_7_PRIORITY not defined in xmcuconf.h"
+#endif
+#if !CH_IRQ_IS_VALID_KERNEL_PRIORITY(CH32_IRQ_EXTI0_7_PRIORITY)
+#error "Invalid IRQ priority assigned to CH32_IRQ_EXTI0_7_PRIORITY"
+#endif
+#if !defined(CH32_IRQ_EXTI8_15_PRIORITY)
+#error "CH32_IRQ_EXTI8_15_PRIORITY not defined in xmcuconf.h"
+#endif
+#if !CH_IRQ_IS_VALID_KERNEL_PRIORITY(CH32_IRQ_EXTI8_15_PRIORITY)
+#error "Invalid IRQ priority assigned to CH32_IRQ_EXTI8_15_PRIORITY"
+#endif
+#else /* Seven vectors.*/
 #if !defined(CH32_IRQ_EXTI0_PRIORITY)
 #error "CH32_IRQ_EXTI0_PRIORITY not defined in xmcuconf.h"
 #endif
@@ -89,6 +105,7 @@
 #if !CH_IRQ_IS_VALID_KERNEL_PRIORITY(CH32_IRQ_EXTI10_15_PRIORITY)
 #error "Invalid IRQ priority assigned to CH32_IRQ_EXTI10_15_PRIORITY"
 #endif
+#endif /* Seven vectors.*/
 #endif
 
 /*===========================================================================*/
@@ -98,6 +115,10 @@
 static inline void ch32_exti_irq_init(void) {
 
 #if CH32_EXTI_GPIO_IRQ_USED
+#if defined(CH32_EXTI0_7_HANDLER)
+  pficEnableVector(CH32_EXTI0_7_NUMBER, CH32_IRQ_EXTI0_7_PRIORITY);
+  pficEnableVector(CH32_EXTI8_15_NUMBER, CH32_IRQ_EXTI8_15_PRIORITY);
+#else
   pficEnableVector(CH32_EXTI0_NUMBER, CH32_IRQ_EXTI0_PRIORITY);
   pficEnableVector(CH32_EXTI1_NUMBER, CH32_IRQ_EXTI1_PRIORITY);
   pficEnableVector(CH32_EXTI2_NUMBER, CH32_IRQ_EXTI2_PRIORITY);
@@ -106,11 +127,16 @@ static inline void ch32_exti_irq_init(void) {
   pficEnableVector(CH32_EXTI5_9_NUMBER, CH32_IRQ_EXTI5_9_PRIORITY);
   pficEnableVector(CH32_EXTI10_15_NUMBER, CH32_IRQ_EXTI10_15_PRIORITY);
 #endif
+#endif
 }
 
 static inline void ch32_exti_irq_deinit(void) {
 
 #if CH32_EXTI_GPIO_IRQ_USED
+#if defined(CH32_EXTI0_7_HANDLER)
+  pficDisableVector(CH32_EXTI0_7_NUMBER);
+  pficDisableVector(CH32_EXTI8_15_NUMBER);
+#else
   pficDisableVector(CH32_EXTI0_NUMBER);
   pficDisableVector(CH32_EXTI1_NUMBER);
   pficDisableVector(CH32_EXTI2_NUMBER);
@@ -119,6 +145,7 @@ static inline void ch32_exti_irq_deinit(void) {
   pficDisableVector(CH32_EXTI5_9_NUMBER);
   pficDisableVector(CH32_EXTI10_15_NUMBER);
 #endif
+#endif
 }
 
 /*===========================================================================*/
@@ -126,6 +153,37 @@ static inline void ch32_exti_irq_deinit(void) {
 /*===========================================================================*/
 
 #if CH32_EXTI_GPIO_IRQ_USED || defined(__DOXYGEN__)
+#if defined(CH32_EXTI0_7_HANDLER) || defined(__DOXYGEN__)
+/**
+ * @brief   EXTI lines 0 to 7 interrupt handler.
+ *
+ * @isr
+ */
+CH_IRQ_HANDLER(CH32_EXTI0_7_HANDLER) {
+
+  CH_IRQ_PROLOGUE();
+
+  _pal_lld_serve_interrupt(0x00FFU);
+
+  CH_IRQ_EPILOGUE();
+}
+
+/**
+ * @brief   EXTI lines 8 to 15 interrupt handler.
+ *
+ * @isr
+ */
+CH_IRQ_HANDLER(CH32_EXTI8_15_HANDLER) {
+
+  CH_IRQ_PROLOGUE();
+
+  _pal_lld_serve_interrupt(0xFF00U);
+
+  CH_IRQ_EPILOGUE();
+}
+#endif /* Two vectors.*/
+
+#if !defined(CH32_EXTI0_7_HANDLER) || defined(__DOXYGEN__)
 /**
  * @brief   EXTI line 0 interrupt handler.
  *
@@ -223,6 +281,7 @@ CH_IRQ_HANDLER(CH32_EXTI10_15_HANDLER) {
 
   CH_IRQ_EPILOGUE();
 }
+#endif /* Seven vectors.*/
 #endif
 
 /** @} */
