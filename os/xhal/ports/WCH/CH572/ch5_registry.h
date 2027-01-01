@@ -48,6 +48,11 @@
    whose bit does not read back.*/
 #define CH5_GPIO_SOFT_EDGES         FALSE
 
+/* Embedded flash attributes. The part has no data flash.*/
+#define CH5_HAS_EFL                 TRUE
+#define CH5_CODE_FLASH_SIZE         (240U * 1024U)
+#define CH5_HAS_DATA_FLASH          FALSE
+
 /* UART attributes.*/
 #define CH5_HAS_UART0               FALSE
 #define CH5_HAS_UART1               TRUE

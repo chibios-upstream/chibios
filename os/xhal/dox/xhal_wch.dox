@@ -356,6 +356,19 @@
  *   in a read can hold SDA low, then every transfer returns `HAL_RET_HW_BUSY`.
  *   Stop the driver, make SCL an output and clock it up to nine times until SDA
  *   is high, then set the pads back and start the driver.
+ * - **EFLv2 on CH592, CH572 and CH570** drives the code flash as EFLD1 and
+ *   the data flash of the CH592 as EFLD2. Sectors have 4 KiB. The CPU sees
+ *   the memory through a scrambler: an erased word reads 0xF3F9BDA9 through
+ *   a pointer. By default the driver works on the cells, where an erased
+ *   byte is 0xFF. MFS needs this view, and a pointer does not show its
+ *   data. Start EFLD1 with the `mapped` option to write a firmware image:
+ *   words are then programmed once, as the CPU reads them. Commands run from
+ *   `.ramtext` with all interrupts disabled. A sector erase takes 18 ms on
+ *   the CH592 and 2.5 ms on the CH572 and CH570, a page 1.8 ms. Meanwhile
+ *   the UART loses what exceeds its FIFO and the radio misses its events.
+ *   On the CH592 a write of a part of a page takes 2.2 ms and rewrites the
+ *   whole page. Link with `--no-warn-rwx-segments` and reserve the sectors
+ *   for data in the linker script. `testxhal/EFL-MFS` checks all this.
  * - **UARTv1 on CH5xx** has an eight-byte FIFO with a four-byte receive
  *   trigger. `MCR` gates interrupt output. Reading `LSR` consumes error
  *   flags, so the driver saves them even when checking TX. `THRE` signals
