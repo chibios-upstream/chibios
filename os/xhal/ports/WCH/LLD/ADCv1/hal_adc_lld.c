@@ -75,8 +75,9 @@
 /* Stabilization time after a power up, in microseconds.*/
 #define ADC_STABILIZATION_TIME              1U
 
-/* Settling time of a trigger source before it is enabled, in microseconds.*/
-#define ADC_TRIGGER_SETTLING_TIME           1U
+/* Settling time of a trigger source before it is enabled, in microseconds, at
+   least three ADC clocks.*/
+#define ADC_TRIGGER_SETTLING_TIME           (1U + (2999999U / CH32_ADCCLK))
 
 /* DMA counter reads that are enough for a pending request to be served.*/
 #define ADC_FLUSH_READS                     32U
