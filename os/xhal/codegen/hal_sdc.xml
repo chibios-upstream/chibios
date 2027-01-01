@@ -774,7 +774,7 @@ if ((startblk >= self->capacity) || (n > (self->capacity - startblk))) {
 }
 
 self->errors = SDC_NO_ERROR;
-#if STM32_SDC_SDMMC_UNALIGNED_SUPPORT
+#if SDC_LLD_UNALIGNED_SUPPORT == TRUE
 if ((((uintptr_t)buf) & 3U) != 0U) {
   while (n > 0U) {
     if (sdc_sync_read_aligned(self, startblk, self->buf, 1U)) {
@@ -819,7 +819,7 @@ if ((startblk >= self->capacity) || (n > (self->capacity - startblk))) {
 }
 
 self->errors = SDC_NO_ERROR;
-#if STM32_SDC_SDMMC_UNALIGNED_SUPPORT
+#if SDC_LLD_UNALIGNED_SUPPORT == TRUE
 if ((((uintptr_t)buf) & 3U) != 0U) {
   while (n > 0U) {
     memcpy(self->buf, buf, MMCSD_BLOCK_SIZE);
@@ -1062,15 +1062,6 @@ sdc_lld_set_callback(self, cb);]]></implementation>
           </override>
         </methods>
       </class>
-      <verbatim><![CDATA[
-#if !defined(__DOXYGEN__)
-#if STM32_SDC_USE_SDMMC1
-extern hal_sdc_driver_c SDCD1;
-#endif
-#if STM32_SDC_USE_SDMMC2
-extern hal_sdc_driver_c SDCD2;
-#endif
-#endif]]></verbatim>
     </types>
     <functions>
       <function name="sdcInit" ctype="void">
@@ -1184,7 +1175,7 @@ chDbgCheck((data != NULL) && (end >= start) && ((end - start) < 32U));
 startidx = start / 32U;
 startoff = start % 32U;
 endidx   = end / 32U;
-endmask  = ((uint32_t)1U << ((end % 32U) + 1U)) - 1U;
+endmask  = 0xFFFFFFFFU >> (31U - (end % 32U));
 
 if (startidx < endidx) {
   return (data[startidx] >> startoff) |
