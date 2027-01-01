@@ -308,6 +308,18 @@
  * prologue before it writes pads. `palWritePort()` stores the whole latch
  * without that protection, use masked writes on a port with event inputs.
  *
+ * - **WDOGv1 on CH592, CH572 and CH570** is the watchdog, as WDGD1. Its
+ *   timeout is given in ticks of 131072 HCLK cycles, from 2 to 256. Other
+ *   values are refused, and there is no default configuration. The longest
+ *   timeout is 0.56 s at 60 MHz and 0.34 s at 100 MHz. `CH5_WDG_MS2TICKS()`
+ *   converts a time in milliseconds. A refresh does not restart the current
+ *   tick, so the reset comes up to one tick earlier than configured, the
+ *   macro allows for that. The watchdog also counts while the CPU waits in
+ *   `wfi` or is halted by a debugger, so leave it off for debugging.
+ *   `drvStop()` stops it, and so does every reset. After a reset by the
+ *   watchdog `CH5_RESET_STATUS & CH5_RESET_MASK` is `CH5_RESET_WDOG`, until
+ *   the next reset. The interrupt of the unit is not used. The test is
+ *   `testxhal/WDG`.
  * - **USARTv1 on CH32** uses 16 samples per bit. The driver owns enable,
  *   interrupt and DMA controls. Reading `STATR` then `DATAR` clears idle
  *   and receive errors and can consume a byte. Avoid independent register
