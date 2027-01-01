@@ -97,6 +97,48 @@ CH585_FIELD(CH5_UART_TypeDef, DL, 0x0CU, 2U);
 CH585_FIELD(CH5_UART_TypeDef, DIV, 0x0EU, 1U);
 CH585_FIELD(CH5_UART_TypeDef, ADR, 0x0FU, 1U);
 
+typedef struct {
+  volatile uint8_t         CTRL_MOD;
+  volatile uint8_t         CTRL_DMA;
+  volatile uint8_t         INTER_EN;
+  uint8_t               reserved3[3];
+  volatile uint8_t         INT_FLAG;
+  volatile const uint8_t   FIFO_COUNT;
+  volatile const uint32_t  COUNT;
+  volatile uint32_t        CNT_END;
+  volatile uint32_t        FIFO;
+} CH5_TMR_TypeDef;
+
+CH585_FIELD(CH5_TMR_TypeDef, CTRL_MOD, 0x00U, 1U);
+CH585_FIELD(CH5_TMR_TypeDef, CTRL_DMA, 0x01U, 1U);
+CH585_FIELD(CH5_TMR_TypeDef, INTER_EN, 0x02U, 1U);
+CH585_FIELD(CH5_TMR_TypeDef, INT_FLAG, 0x06U, 1U);
+CH585_FIELD(CH5_TMR_TypeDef, FIFO_COUNT, 0x07U, 1U);
+CH585_FIELD(CH5_TMR_TypeDef, COUNT, 0x08U, 4U);
+CH585_FIELD(CH5_TMR_TypeDef, CNT_END, 0x0CU, 4U);
+CH585_FIELD(CH5_TMR_TypeDef, FIFO, 0x10U, 4U);
+
+typedef struct {
+  volatile uint8_t         OUT_EN;
+  volatile uint8_t         POLAR;
+  volatile uint8_t         CONFIG;
+  volatile uint8_t         CLOCK_DIV;
+  volatile uint16_t        DATAL[4];
+  volatile uint8_t         INT_CTRL;
+  uint8_t               reserved13[3];
+  volatile uint16_t        DATAH[2];
+  volatile uint32_t        CYCLE;
+} CH5_PWMX_TypeDef;
+
+CH585_FIELD(CH5_PWMX_TypeDef, OUT_EN, 0x00U, 1U);
+CH585_FIELD(CH5_PWMX_TypeDef, POLAR, 0x01U, 1U);
+CH585_FIELD(CH5_PWMX_TypeDef, CONFIG, 0x02U, 1U);
+CH585_FIELD(CH5_PWMX_TypeDef, CLOCK_DIV, 0x03U, 1U);
+CH585_FIELD(CH5_PWMX_TypeDef, DATAL, 0x04U, 8U);
+CH585_FIELD(CH5_PWMX_TypeDef, INT_CTRL, 0x0CU, 1U);
+CH585_FIELD(CH5_PWMX_TypeDef, DATAH, 0x10U, 4U);
+CH585_FIELD(CH5_PWMX_TypeDef, CYCLE, 0x14U, 4U);
+
 #undef CH585_FIELD
 #undef CH585_CHECK
 
@@ -161,11 +203,32 @@ CH585_FIELD(CH5_UART_TypeDef, ADR, 0x0FU, 1U);
    Both have no name there and are not in the datasheet.*/
 #define GPIOC               ((CH5_GPIO_TypeDef *)0x400011A0U)
 #define GPIOC_IRQ           ((CH5_GPIOIRQ_TypeDef *)0x40001190U)
+#define TMR0                ((CH5_TMR_TypeDef *)0x40002000U)
+#define TMR1                ((CH5_TMR_TypeDef *)0x40002400U)
+#define TMR2                ((CH5_TMR_TypeDef *)0x40002800U)
+#define TMR3                ((CH5_TMR_TypeDef *)0x40002C00U)
+#define PWMX                ((CH5_PWMX_TypeDef *)0x40005000U)
 #define CH5_GPIOC_IRQ_EN    (*(volatile uint32_t *)0x40001190U)
 #define CH5_PLL_624M        (1U << 7)
 #define CH5_CLK_READY       (1U << 11)
 #define CH5_CLK_PLL_NO_GATE (1U << 12)
 #define CH5_FLASH_SCK_RUN   (1U << 6)
 #define CH5_CH587_C_LOAD    0x70U
+#define CH5_PIN_TMR(n)      (1U << (n))
+#define CH5_PIN_PWMX        (1U << 10)
+#define CH5_TMR_MODE_IN     (1U << 0)
+#define CH5_TMR_CLEAR       (1U << 1)
+#define CH5_TMR_COUNT_EN    (1U << 2)
+#define CH5_TMR_CAP_ANY     (1U << 6)
+#define CH5_TMR_INT_CYCLE   (1U << 0)
+#define CH5_TMR_INT_CAPTURE (1U << 1)
+#define CH5_TMR_INT_FIFO_OV (1U << 4)
+#define CH5_TMR_CNT_MASK    0x03FFFFFFU
+#define CH5_TMR_CAP_MASK    0x01FFFFFFU
+#define CH5_TMR_CAP_LEVEL   (1U << 25)
+#define CH5_PWMX_6BIT       (2U << 2)
+#define CH5_PWMX_16BIT      (3U << 2)
+#define CH5_PWMX_INT_CYCLE  (1U << 0)
+#define CH5_PWMX_IF_CYCLE   (1U << 7)
 
 #endif /* CH585_H */

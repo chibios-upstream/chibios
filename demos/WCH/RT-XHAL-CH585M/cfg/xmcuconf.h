@@ -38,11 +38,25 @@
    zero keeps all of it in SRAM.*/
 #define CH5_SIO_COMPACT_FROM                0U
 
+/* Timers and the PWMX unit, CH587W only. A timer can be used by one
+   driver.*/
+#define CH5_GPT_USE_TMR0                    FALSE
+#define CH5_GPT_USE_TMR1                    FALSE
+#define CH5_GPT_USE_TMR2                    FALSE
+#define CH5_GPT_USE_TMR3                    FALSE
+#define CH5_ICU_USE_TMR0                    FALSE
+#define CH5_ICU_USE_TMR1                    FALSE
+#define CH5_ICU_USE_TMR2                    FALSE
+#define CH5_ICU_USE_TMR3                    FALSE
+#define CH5_PWM_USE_PWMX                    FALSE
+
 #define CH5_BLE_RADIO_USE_RADIO1            FALSE
 #define CH5_BLE_RADIO_USE_LE_2M             FALSE
 
 #define CH5_IRQ_RADIO_PRIORITY              3
 #define CH5_IRQ_UART_PRIORITY               5
+#define CH5_IRQ_TMR_PRIORITY                5
+#define CH5_IRQ_PWMX_PRIORITY               5
 #define CH5_IRQ_GPIO_PRIORITY               6
 #define QINGKE_ST_IRQ_PRIORITY              4
 
