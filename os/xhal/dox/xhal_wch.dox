@@ -328,6 +328,14 @@
  *   `CH32_IRQ_SPI2_PRIORITY` in `xmcuconf.h`, the driver defaults do not fit.
  *   WCH requires CPOL=1, SPI mode 2 or 3, on both devices for a slave that
  *   transmits, a slave that only receives can use any mode.
+ *   Received frames are lost if other channels of the DMA controller keep the
+ *   receive channel waiting for too long. The driver looks for it every 2 ms,
+ *   or every system tick if that is longer. If frames are missing at the end
+ *   of a master transfer in two checks, it ends the transfer with an error:
+ *   the callback sees `HAL_DRV_STATE_ERROR`, the synchronous functions return
+ *   `MSG_RESET`. Slave and circular transfers are not checked. Set
+ *   `CH32_SPI_SPI1_DMA_PRIORITY` above the priority of the other channels in
+ *   order to make a loss less likely.
  * - **UARTv1 on CH5xx** has an eight-byte FIFO with a four-byte receive
  *   trigger. `MCR` gates interrupt output. Reading `LSR` consumes error
  *   flags, so the driver saves them even when checking TX. `THRE` signals
@@ -514,7 +522,9 @@
  *   in the `hscr` field: the codes of the `BR` field give 2, 3, 4 and so on up
  *   to 9, not the powers of two of the `SPI_CTLR1_BR_DIV_xxx` names. Without
  *   the bit the data read at 50 MHz is wrong, at 25 MHz it is right.
- * - **SPI** divides PCLK by 256 at most, 781 kHz with a 200 MHz PCLK.
+ * - **SPI** divides PCLK by 256 at most, 781 kHz with a 200 MHz PCLK. A
+ *   master transfer that lost received frames, because other DMA channels kept
+ *   the receive channel waiting, ends with an error.
  * - **WDG** cannot be stopped once it is started.
  *
  * The low power modes, the window watchdog, the backup registers, the
