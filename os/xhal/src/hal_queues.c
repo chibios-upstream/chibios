@@ -462,6 +462,9 @@ msg_t iqGetTimeout(input_queue_t *iqp, sysinterval_t timeout) {
   /* Inform the low side that the queue has at least one slot available.*/
   if (iqp->q_notify != NULL) {
     iqp->q_notify(iqp);
+
+    /* The callback can make threads ready.*/
+    chSchRescheduleS();
   }
 
   chSysUnlock();
@@ -553,6 +556,9 @@ size_t iqReadTimeout(input_queue_t *iqp, uint8_t *bp,
      available.*/
   if ((done > (size_t)0) && (nfy != NULL)) {
     nfy(iqp);
+
+    /* The callback can make threads ready.*/
+    chSchRescheduleS();
   }
 
   chSysUnlock();
@@ -679,6 +685,9 @@ msg_t oqPutTimeout(output_queue_t *oqp, uint8_t b, sysinterval_t timeout) {
   /* Inform the low side that the queue has at least one character available.*/
   if (oqp->q_notify != NULL) {
     oqp->q_notify(oqp);
+
+    /* The callback can make threads ready.*/
+    chSchRescheduleS();
   }
 
   chSysUnlock();
@@ -794,6 +803,9 @@ size_t oqWriteTimeout(output_queue_t *oqp, const uint8_t *bp,
      available.*/
   if ((done > (size_t)0) && (nfy != NULL)) {
     nfy(oqp);
+
+    /* The callback can make threads ready.*/
+    chSchRescheduleS();
   }
 
   chSysUnlock();
