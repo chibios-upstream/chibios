@@ -78,6 +78,13 @@
    SDIO_STA_TXUNDERR | SDIO_STA_RXOVERR |                                   \
    SDIO_STA_STBITERR)
 
+#define SDIO_STA_RESP_MASK                                                  \
+  (SDIO_STA_CMDREND | SDIO_STA_CTIMEOUT | SDIO_STA_CCRCFAIL)
+
+/* Limit for a command, in card clocks. The longest one takes about 250: 48
+   for the command, 64 for the response to begin and 136 for a long one.*/
+#define SDIO_CMD_MAX_CLOCKS     1024U
+
 /*===========================================================================*/
 /* Driver exported variables.                                                */
 /*===========================================================================*/
@@ -222,6 +229,47 @@ static void sdc_lld_collect_errors(hal_sdc_driver_c *sdcp, uint32_t sta) {
 }
 
 /**
+ * @brief   Waits for the end of a command.
+ * @details The flags that ended the command are cleared, the other ones are
+ *          left alone.
+ * @note    With the CMD line low, for example without a pull-up resistor, the
+ *          unit does not signal the end of a command with a short response,
+ *          not even a timeout. The wait has a limit for this reason, it is
+ *          reported as a timeout of the command.
+ *
+ * @param[in] sdcp      pointer to the @p hal_sdc_driver_c object
+ * @param[in] flags     flags of the STA register that end the command
+ * @return              The flags, among @p flags, that ended the command or
+ *                      @p SDIO_STA_CTIMEOUT if the limit has been reached.
+ */
+static uint32_t sdc_lld_wait_command(hal_sdc_driver_c *sdcp, uint32_t flags) {
+  rtcnt_t start = chSysGetRealtimeCounterX();
+  rtcnt_t limit;
+  uint32_t sta;
+  bool expired;
+
+  /* The realtime counter and the SDIO unit are both clocked by HCLK.*/
+  limit = (rtcnt_t)(((sdcp->sdio->CLKCR & SDIO_CLKCR_CLKDIV_Msk) + 2U) *
+                    SDIO_CMD_MAX_CLOCKS);
+
+  do {
+    /* The time is checked before the flags, the thread could be preempted
+       between the two.*/
+    expired = (bool)((rtcnt_t)(chSysGetRealtimeCounterX() - start) > limit);
+    sta = sdcp->sdio->STA & flags;
+    if (sta != 0U) {
+      sdcp->sdio->ICR = sta;
+      return sta;
+    }
+  } while (!expired);
+
+  /* The command is abandoned, the next one can be sent.*/
+  sdcp->sdio->CMD = 0U;
+
+  return SDIO_STA_CTIMEOUT;
+}
+
+/**
  * @brief   Stops the data path and the DMA stream.
  *
  * @param[in] sdcp      pointer to the @p hal_sdc_driver_c object
@@ -289,14 +337,25 @@ static void sdc_lld_start_dma(hal_sdc_driver_c *sdcp, const uint8_t *buf,
  * @brief   Waits for the words still in the FIFO after the end of a read.
  *
  * @param[in] sdcp      pointer to the @p hal_sdc_driver_c object
+ * @return              The operation status.
+ * @retval HAL_SUCCESS  if all the words are in the buffer.
+ * @retval HAL_FAILED   if the DMA has been stopped by a bus error.
  */
-static void sdc_lld_drain_dma(hal_sdc_driver_c *sdcp) {
+static bool sdc_lld_drain_dma(hal_sdc_driver_c *sdcp) {
+  size_t n;
 
-  /* The FIFO holds 32 words, this is a short time. The stream is disabled by
-     the hardware in case of a bus error.*/
-  while ((dmaStreamGetTransactionSize(sdcp->dma) > 0U) &&
-         ((sdcp->dma->channel->CFGR & CH32_DMA_CR_EN) != 0U)) {
-  }
+  /* The FIFO holds 32 words, this is a short time. A bus error in the last
+     words stops the DMA without an overrun of the FIFO, the unit does not
+     report it. The flag is read last because it can come with the last word.*/
+  do {
+    n = dmaStreamGetTransactionSize(sdcp->dma);
+    if (((*sdcp->dma->intfr >> sdcp->dma->shift) & CH32_DMA_ISR_TEIF) != 0U) {
+      sdcp->errors |= SDC_RX_OVERRUN;
+      return HAL_FAILED;
+    }
+  } while (n > 0U);
+
+  return HAL_SUCCESS;
 }
 
 /**
@@ -411,7 +470,9 @@ static bool sdc_lld_wait_read_end(hal_sdc_driver_c *sdcp) {
     return HAL_FAILED;
   }
 
-  sdc_lld_drain_dma(sdcp);
+  if (sdc_lld_drain_dma(sdcp)) {
+    return HAL_FAILED;
+  }
   sdc_lld_end_data_path(sdcp);
   sdcp->sdio->ICR = SDIO_ICR_ALL_FLAGS;
 
@@ -502,14 +563,12 @@ static msg_t sdc_lld_finish_transfer(hal_sdc_driver_c *sdcp) {
   msg_t msg = HAL_RET_SUCCESS;
 
   if (((sta & SDIO_STA_DATAEND) == 0U) ||
-      ((sta & SDIO_STA_ERROR_MASK) != 0U)) {
+      ((sta & SDIO_STA_ERROR_MASK) != 0U) ||
+      ((sdcp->state == SDC_READING) && sdc_lld_drain_dma(sdcp))) {
     sdc_lld_error_cleanup(sdcp, blocks);
     msg = HAL_RET_HW_FAILURE;
   }
   else {
-    if (sdcp->state == SDC_READING) {
-      sdc_lld_drain_dma(sdcp);
-    }
     sdc_lld_end_data_path(sdcp);
     sdcp->sdio->ICR = SDIO_ICR_ALL_FLAGS;
 
@@ -757,9 +816,7 @@ void sdc_lld_send_cmd_none(hal_sdc_driver_c *sdcp, uint8_t cmd, uint32_t arg) {
 
   sdcp->sdio->ARG = arg;
   sdcp->sdio->CMD = (uint32_t)cmd | SDIO_CMD_CPSMEN;
-  while ((sdcp->sdio->STA & SDIO_STA_CMDSENT) == 0U) {
-  }
-  sdcp->sdio->ICR = SDIO_ICR_CMDSENTC;
+  (void)sdc_lld_wait_command(sdcp, SDIO_STA_CMDSENT);
 }
 
 /**
@@ -780,11 +837,7 @@ bool sdc_lld_send_cmd_short(hal_sdc_driver_c *sdcp, uint8_t cmd,
 
   sdcp->sdio->ARG = arg;
   sdcp->sdio->CMD = (uint32_t)cmd | SDIO_CMD_RESP_SHORT | SDIO_CMD_CPSMEN;
-  while (((sta = sdcp->sdio->STA) & (SDIO_STA_CMDREND | SDIO_STA_CTIMEOUT |
-                                      SDIO_STA_CCRCFAIL)) == 0U) {
-  }
-  sdcp->sdio->ICR = sta & (SDIO_STA_CMDREND | SDIO_STA_CTIMEOUT |
-                            SDIO_STA_CCRCFAIL);
+  sta = sdc_lld_wait_command(sdcp, SDIO_STA_RESP_MASK);
   if ((sta & SDIO_STA_CTIMEOUT) != 0U) {
     sdc_lld_collect_errors(sdcp, sta);
     return HAL_FAILED;
@@ -810,11 +863,7 @@ bool sdc_lld_send_cmd_short_crc(hal_sdc_driver_c *sdcp, uint8_t cmd,
 
   sdcp->sdio->ARG = arg;
   sdcp->sdio->CMD = (uint32_t)cmd | SDIO_CMD_RESP_SHORT | SDIO_CMD_CPSMEN;
-  while (((sta = sdcp->sdio->STA) & (SDIO_STA_CMDREND | SDIO_STA_CTIMEOUT |
-                                      SDIO_STA_CCRCFAIL)) == 0U) {
-  }
-  sdcp->sdio->ICR = sta & (SDIO_STA_CMDREND | SDIO_STA_CTIMEOUT |
-                            SDIO_STA_CCRCFAIL);
+  sta = sdc_lld_wait_command(sdcp, SDIO_STA_RESP_MASK);
   if ((sta & (SDIO_STA_CTIMEOUT | SDIO_STA_CCRCFAIL)) != 0U) {
     sdc_lld_collect_errors(sdcp, sta);
     return HAL_FAILED;
@@ -841,19 +890,23 @@ bool sdc_lld_send_cmd_long_crc(hal_sdc_driver_c *sdcp, uint8_t cmd,
   sdcp->sdio->ARG = arg;
   sdcp->sdio->CMD = (uint32_t)cmd | SDIO_CMD_RESP_LONG |
                     SDIO_CMD_CPSMEN;
-  while (((sta = sdcp->sdio->STA) & (SDIO_STA_CMDREND | SDIO_STA_CTIMEOUT |
-                                      SDIO_STA_CCRCFAIL)) == 0U) {
-  }
-  sdcp->sdio->ICR = sta & (SDIO_STA_CMDREND | SDIO_STA_CTIMEOUT |
-                            SDIO_STA_CCRCFAIL);
-  if ((sta & SDIO_STA_ERROR_MASK) != 0U) {
+  sta = sdc_lld_wait_command(sdcp, SDIO_STA_RESP_MASK);
+  if ((sta & (SDIO_STA_CTIMEOUT | SDIO_STA_CCRCFAIL)) != 0U) {
     sdc_lld_collect_errors(sdcp, sta);
     return HAL_FAILED;
   }
-  *resp++ = sdcp->sdio->RESP[3];
-  *resp++ = sdcp->sdio->RESP[2];
-  *resp++ = sdcp->sdio->RESP[1];
-  *resp   = sdcp->sdio->RESP[0];
+  resp[0] = sdcp->sdio->RESP[3];
+  resp[1] = sdcp->sdio->RESP[2];
+  resp[2] = sdcp->sdio->RESP[1];
+  resp[3] = sdcp->sdio->RESP[0];
+
+  /* With the CMD line low the unit receives zeros, whose CRC is valid. The
+     registers of a card are never zero.*/
+  if ((resp[0] | resp[1] | resp[2] | resp[3]) == 0U) {
+    sdcp->errors |= SDC_COMMAND_TIMEOUT;
+    return HAL_FAILED;
+  }
+
   return HAL_SUCCESS;
 }
 
