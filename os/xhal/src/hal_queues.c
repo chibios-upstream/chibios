@@ -349,6 +349,8 @@ void iqObjectInit(input_queue_t *iqp, uint8_t *bp, size_t size,
  *          thread is resumed with status @p MSG_RESET.
  * @note    A reset operation can be used by a low level driver in order to
  *          obtain immediate attention from the high level layers.
+ * @note    The callback is invoked after erasing the data, it can write new
+ *          data in the queue.
  *
  * @param[in] iqp       pointer to an @p input_queue_t structure
  *
@@ -361,6 +363,11 @@ void iqResetI(input_queue_t *iqp) {
   qResetI(&iqp->q_queue);
   iqp->q_resets++;
   chThdDequeueAllI(&iqp->q_waiting, MSG_RESET);
+
+  /* Inform the low side that the queue is empty.*/
+  if (iqp->q_notify != NULL) {
+    iqp->q_notify(iqp);
+  }
 }
 
 /**
