@@ -141,6 +141,7 @@
    speed, is on PB6 (D+) and PB7 (D-).*/
 #define CH32_HAS_USBHS                      TRUE
 #define CH32_USBHS_BASE                     USBHS_BASE
+#define CH32_HAS_USBHS2                     FALSE
 
 /* EFL attributes. Every package has 256kB, programmed in 256 bytes pages
    and erased in 2kB sectors (reference manual sections 27.1 and
