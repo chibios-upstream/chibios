@@ -33,12 +33,6 @@
  */
 #define ST_PERIOD                           (ST_LLD_CLOCK / CH_CFG_ST_FREQUENCY)
 
-/**
- * @brief   Compare match flag in the SysTick status register.
- * @note    Cleared by writing zero, the other bits are read/write.
- */
-#define ST_SR_CNTIF                         1U
-
 #if (RISCV_QINGKE_STK_64BIT == 1) || defined(__DOXYGEN__)
 /**
  * @brief   Lag of an interrupt after the armed deadline, in cycles, beyond
@@ -82,7 +76,7 @@ static uint32_t st_deadline;
  *
  * @isr
  */
-CH_IRQ_HANDLER(Vector30) {
+CH_IRQ_HANDLER(QINGKE_SYSTICK_HANDLER) {
 
   CH_IRQ_PROLOGUE();
 
@@ -116,7 +110,7 @@ void st_lld_init(void) {
   /* The match flag is the only bit of this register.*/
   QINGKE_STK(QINGKE_STK_SR) = 0U;
 #else
-  QINGKE_STK(QINGKE_STK_SR) = QINGKE_STK(QINGKE_STK_SR) & ~ST_SR_CNTIF;
+  QINGKE_STK_CLEAR_CNTIF();
 #endif
   qingke_stk_set_compare(st_deadline);
   while ((int32_t)(st_deadline - QINGKE_STK(QINGKE_STK_CNT)) <=
@@ -154,11 +148,11 @@ void st_lld_serve_interrupt(void) {
     uint32_t mstatus;
 
     __asm__ volatile ("csrrci %0, mstatus, 8" : "=r" (mstatus) : : "memory");
-    QINGKE_STK(QINGKE_STK_SR) = QINGKE_STK(QINGKE_STK_SR) & ~ST_SR_CNTIF;
+    QINGKE_STK_CLEAR_CNTIF();
     __asm__ volatile ("csrs mstatus, %0" : : "r" (mstatus & 8U) : "memory");
   }
 #else
-  QINGKE_STK(QINGKE_STK_SR) = QINGKE_STK(QINGKE_STK_SR) & ~ST_SR_CNTIF;
+  QINGKE_STK_CLEAR_CNTIF();
 #endif
 
   /* Every deadline that is behind the counter, or too close to it to be
