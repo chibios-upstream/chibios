@@ -54,6 +54,20 @@
 #define CH5_HAS_UART2               FALSE
 #define CH5_HAS_UART3               FALSE
 
+/* TMR attributes. The device has one timer, it is at the address of TMR1 of
+   the other devices.*/
+#define CH5_HAS_TMR0                FALSE
+#define CH5_HAS_TMR1                TRUE
+#define CH5_HAS_TMR2                FALSE
+#define CH5_HAS_TMR3                FALSE
+
+/* PWMX attributes. The type selects the register layout. The channels are
+   PWM1 to PWM5.*/
+#define CH5_HAS_PWMX                TRUE
+#define CH5_PWMX_TYPE               572U
+#define CH5_PWMX_CHANNELS           5U
+#define CH5_PWMX_MAX_DIVIDER        65535U
+
 /* USB attributes. The full speed controller, device mode, on PA0 (D-) and
    PA1 (D+), datasheet chapter 16. The two pads are also the debug pins,
    the driver takes them from the debug interface. WCH_USBFS_CH5 selects the

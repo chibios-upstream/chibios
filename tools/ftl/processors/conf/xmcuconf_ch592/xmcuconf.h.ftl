@@ -47,6 +47,17 @@
    zero keeps all of it in SRAM.*/
 #define CH5_SIO_COMPACT_FROM                ${doc.CH5_SIO_COMPACT_FROM!"0U"}
 
+/* Timers and the PWMX unit. A timer can be used by one driver.*/
+#define CH5_GPT_USE_TMR0                    ${doc.CH5_GPT_USE_TMR0!"FALSE"}
+#define CH5_GPT_USE_TMR1                    ${doc.CH5_GPT_USE_TMR1!"FALSE"}
+#define CH5_GPT_USE_TMR2                    ${doc.CH5_GPT_USE_TMR2!"FALSE"}
+#define CH5_GPT_USE_TMR3                    ${doc.CH5_GPT_USE_TMR3!"FALSE"}
+#define CH5_ICU_USE_TMR0                    ${doc.CH5_ICU_USE_TMR0!"FALSE"}
+#define CH5_ICU_USE_TMR1                    ${doc.CH5_ICU_USE_TMR1!"FALSE"}
+#define CH5_ICU_USE_TMR2                    ${doc.CH5_ICU_USE_TMR2!"FALSE"}
+#define CH5_ICU_USE_TMR3                    ${doc.CH5_ICU_USE_TMR3!"FALSE"}
+#define CH5_PWM_USE_PWMX                    ${doc.CH5_PWM_USE_PWMX!"FALSE"}
+
 /* USBFS device mode. EP0 and EP4 share a dedicated allocation.*/
 #define CH5_USB_USE_USBFS                   ${doc.CH5_USB_USE_USBFS!"FALSE"}
 #define CH5_USB_USBFS_SOF_NOTIFY            ${doc.CH5_USB_USBFS_SOF_NOTIFY!"TRUE"}
@@ -59,6 +70,8 @@
 #define CH5_IRQ_RADIO_PRIORITY              ${doc.CH5_IRQ_RADIO_PRIORITY!"3"}
 #define CH5_IRQ_USBFS_PRIORITY              ${doc.CH5_IRQ_USBFS_PRIORITY!"5"}
 #define CH5_IRQ_UART_PRIORITY               ${doc.CH5_IRQ_UART_PRIORITY!"5"}
+#define CH5_IRQ_TMR_PRIORITY                ${doc.CH5_IRQ_TMR_PRIORITY!"5"}
+#define CH5_IRQ_PWMX_PRIORITY               ${doc.CH5_IRQ_PWMX_PRIORITY!"5"}
 #define CH5_IRQ_GPIO_PRIORITY               ${doc.CH5_IRQ_GPIO_PRIORITY!"6"}
 #define QINGKE_ST_IRQ_PRIORITY              ${doc.QINGKE_ST_IRQ_PRIORITY!"4"}
 

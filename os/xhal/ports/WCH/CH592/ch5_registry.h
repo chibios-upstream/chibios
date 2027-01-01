@@ -51,6 +51,20 @@
 #define CH5_HAS_UART2               TRUE
 #define CH5_HAS_UART3               TRUE
 
+/* TMR attributes.*/
+#define CH5_HAS_TMR0                TRUE
+#define CH5_HAS_TMR1                TRUE
+#define CH5_HAS_TMR2                TRUE
+#define CH5_HAS_TMR3                TRUE
+
+/* PWMX attributes. The type selects the register layout. The channels are
+   PWM4 to PWM9, PWM10 and PWM11 do not have 16 bits. The package has the
+   pads of PWM4, PWM5, PWM7 and PWM9.*/
+#define CH5_HAS_PWMX                TRUE
+#define CH5_PWMX_TYPE               592U
+#define CH5_PWMX_CHANNELS           6U
+#define CH5_PWMX_MAX_DIVIDER        256U
+
 /* USB attributes. The full speed controller, device mode, on PB10 (D-)
    and PB11 (D+), datasheet chapter 17. WCH_USBFS_CH5 selects the CH5 variant
    of the USBFSv2 driver. Its DMA addresses are offsets into the SRAM, whose

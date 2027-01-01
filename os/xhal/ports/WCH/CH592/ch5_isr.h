@@ -56,6 +56,24 @@
 #define CH5_USBFS_NUMBER            22U
 
 /*
+ * TMR units.
+ */
+#define CH5_TMR0_HANDLER            Vector40
+#define CH5_TMR0_NUMBER             16U
+#define CH5_TMR1_HANDLER            Vector60
+#define CH5_TMR1_NUMBER             24U
+#define CH5_TMR2_HANDLER            Vector64
+#define CH5_TMR2_NUMBER             25U
+#define CH5_TMR3_HANDLER            Vector80
+#define CH5_TMR3_NUMBER             32U
+
+/*
+ * PWMX unit.
+ */
+#define CH5_PWMX_HANDLER            Vector7C
+#define CH5_PWMX_NUMBER             31U
+
+/*
  * UART units.
  */
 #define CH5_UART0_HANDLER           Vector68
