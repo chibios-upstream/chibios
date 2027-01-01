@@ -107,10 +107,26 @@ static uint32_t sdc_lld_clkdiv(hal_sdc_driver_c *sdcp, uint32_t f) {
          ((sdcp->clkfreq + (f * 2U) - 1U) / (f * 2U));
 }
 
+/* Checks if a timeout in milliseconds has elapsed. The elapsed time is
+   accumulated across calls because it can exceed the system time range.*/
+static bool sdc_lld_timed_out(systime_t *lastp, uint64_t *elapsedp,
+                              uint32_t ms) {
+  systime_t now = chVTGetSystemTimeX();
+
+  *elapsedp += (uint64_t)chTimeDiffX(*lastp, now);
+  *lastp = now;
+
+  return (*elapsedp * 1000U) > ((uint64_t)ms * CH_CFG_ST_FREQUENCY);
+}
+
 static bool sdc_lld_wait_for_transfer_state(hal_sdc_driver_c *sdcp) {
+  systime_t last = chVTGetSystemTimeX();
+  uint64_t elapsed = 0U;
   uint32_t resp[1];
+  bool expired;
 
   while (true) {
+    expired = sdc_lld_timed_out(&last, &elapsed, SDC_TRANSFER_STATE_TIMEOUT);
     if (sdc_lld_send_cmd_short_crc(sdcp, MMCSD_CMD_SEND_STATUS, sdcp->rca,
                                    resp)) {
       return HAL_FAILED;
@@ -124,6 +140,10 @@ static bool sdc_lld_wait_for_transfer_state(hal_sdc_driver_c *sdcp) {
     case MMCSD_STS_DATA:
     case MMCSD_STS_RCV:
     case MMCSD_STS_PRG:
+      if (expired) {
+        sdcp->errors |= SDC_DATA_TIMEOUT;
+        return HAL_FAILED;
+      }
 #if SDC_NICE_WAITING == TRUE
       chThdSleepMilliseconds(1);
 #endif
@@ -177,6 +197,44 @@ static void sdc_lld_end_data_path(hal_sdc_driver_c *sdcp) {
   sdcp->sdmmc->IDMACTRL = 0U;
   sdcp->sdmmc->MASK     = 0U;
   sdcp->sdmmc->DCTRL    = 0U;
+}
+
+/* Sends the stop command again if the card is still transferring, it could
+   have missed the first one. The command is not legal in the other states.
+   Reading the status also clears the error bits left by the operation.*/
+static void sdc_lld_check_stopped(hal_sdc_driver_c *sdcp) {
+  uint32_t resp[1];
+  uint32_t state;
+
+  if (sdc_lld_send_cmd_short_crc(sdcp, MMCSD_CMD_SEND_STATUS, sdcp->rca,
+                                 resp)) {
+    return;
+  }
+
+  state = (resp[0] >> 9U) & 0xFU;
+  if ((state == MMCSD_STS_DATA) || (state == MMCSD_STS_RCV)) {
+    (void)sdc_lld_send_cmd_short_crc(sdcp, MMCSD_CMD_STOP_TRANSMISSION, 0U,
+                                     resp);
+  }
+}
+
+/* Returns the card and the data path to idle after an incomplete transfer.
+   The data path can stay active after an error and its registers cannot be
+   written in that state, the stop command aborts it. After a single block the
+   card could be not transferring anymore and not respond to the command, so
+   the errors of this sequence are not reported.*/
+static void sdc_lld_abort_transfer(hal_sdc_driver_c *sdcp, uint32_t blocks,
+                                   uint32_t *resp) {
+  uint32_t errors = sdcp->errors;
+
+  if ((blocks > 1U) || ((sdcp->sdmmc->STA & SDMMC_STA_DPSMACT) != 0U)) {
+    (void)sdc_lld_send_cmd_short_crc(sdcp, MMCSD_CMD_STOP_TRANSMISSION, 0U,
+                                     resp);
+  }
+
+  sdc_lld_end_data_path(sdcp);
+  sdc_lld_check_stopped(sdcp);
+  sdcp->errors = errors;
 }
 
 static bool sdc_lld_prepare_read_bytes(hal_sdc_driver_c *sdcp,
@@ -260,11 +318,7 @@ static void sdc_lld_error_cleanup(hal_sdc_driver_c *sdcp,
   sdcp->sdmmc->ICR = sta;
   sdc_lld_end_data_path(sdcp);
   sdc_lld_collect_errors(sdcp, sta);
-
-  if (blocks > 1U) {
-    (void)sdc_lld_send_cmd_short_crc(sdcp, MMCSD_CMD_STOP_TRANSMISSION, 0U,
-                                     resp);
-  }
+  sdc_lld_abort_transfer(sdcp, blocks, resp);
 }
 
 static bool sdc_lld_wait_transaction_end_poll(hal_sdc_driver_c *sdcp,
@@ -328,6 +382,9 @@ static msg_t sdc_lld_start_transfer(hal_sdc_driver_c *sdcp, uint32_t startblk,
       sdc_lld_error_cleanup(sdcp, blocks, resp);
       return HAL_RET_HW_FAILURE;
     }
+
+    /* Written before the start because the ISR uses it.*/
+    sdcp->transfer_blocks = blocks;
     sdcp->sdmmc->DCTRL = SDMMC_DCTRL_DTDIR |
                          SDMMC_DCTRL_FIFORST |
                          SDMMC_DCTRL_DBLOCKSIZE_3 |
@@ -343,13 +400,14 @@ static msg_t sdc_lld_start_transfer(hal_sdc_driver_c *sdcp, uint32_t startblk,
       sdc_lld_error_cleanup(sdcp, blocks, resp);
       return HAL_RET_HW_FAILURE;
     }
+
+    /* Written before the start because the ISR uses it.*/
+    sdcp->transfer_blocks = blocks;
     sdcp->sdmmc->DCTRL = SDMMC_DCTRL_FIFORST |
                          SDMMC_DCTRL_DBLOCKSIZE_3 |
                          SDMMC_DCTRL_DBLOCKSIZE_0 |
                          SDMMC_DCTRL_DTEN;
   }
-
-  sdcp->transfer_blocks = blocks;
 
   return HAL_RET_SUCCESS;
 }
@@ -357,34 +415,29 @@ static msg_t sdc_lld_start_transfer(hal_sdc_driver_c *sdcp, uint32_t startblk,
 static msg_t sdc_lld_finish_transfer(hal_sdc_driver_c *sdcp) {
   uint32_t sta;
   uint32_t blocks = sdcp->transfer_blocks;
+  msg_t msg = HAL_RET_SUCCESS;
 
   sdc_lld_end_data_path(sdcp);
 
   sta = sdcp->sdmmc->STA;
   sdcp->sdmmc->ICR = SDMMC_ICR_ALL_FLAGS;
 
-  if ((sta & SDMMC_STA_DATAEND) == 0U) {
+  if (((sta & SDMMC_STA_DATAEND) == 0U) ||
+      ((sta & SDMMC_STA_ERROR_MASK) != 0U)) {
     sdc_lld_collect_errors(sdcp, sta);
-    sdcp->transfer_blocks = 0U;
-    return HAL_RET_HW_FAILURE;
+    sdc_lld_abort_transfer(sdcp, blocks, sdcp->resp);
+    msg = HAL_RET_HW_FAILURE;
   }
-
-  if ((sta & SDMMC_STA_ERROR_MASK) != 0U) {
-    sdc_lld_collect_errors(sdcp, sta);
-    sdcp->transfer_blocks = 0U;
-    return HAL_RET_HW_FAILURE;
-  }
-
-  if (blocks > 1U) {
+  else if (blocks > 1U) {
     if (sdc_lld_send_cmd_short_crc(sdcp, MMCSD_CMD_STOP_TRANSMISSION, 0U,
                                    sdcp->resp)) {
-      sdcp->transfer_blocks = 0U;
-      return HAL_RET_HW_FAILURE;
+      sdc_lld_check_stopped(sdcp);
+      msg = HAL_RET_HW_FAILURE;
     }
   }
 
   sdcp->transfer_blocks = 0U;
-  return HAL_RET_SUCCESS;
+  return msg;
 }
 
 /*===========================================================================*/
@@ -507,8 +560,36 @@ void sdc_lld_set_callback(hal_sdc_driver_c *sdcp, drv_cb_t cb) {
 }
 
 void sdc_lld_start_clk(hal_sdc_driver_c *sdcp) {
+
+  /* A data path left active by a busy timeout ignores the clock setting and
+     the next transfer. All the settings are written again after the reset.*/
+  if ((sdcp->sdmmc->STA & SDMMC_STA_DPSMACT) != 0U) {
+    /* On some devices both units share a reset register.*/
+    chSysLock();
+#if STM32_SDC_USE_SDMMC1
+    if (&SDCD1 == sdcp) {
+      rccResetSDMMC1();
+    }
+#endif
+#if STM32_SDC_USE_SDMMC2
+    if (&SDCD2 == sdcp) {
+      rccResetSDMMC2();
+    }
+#endif
+    chSysUnlock();
+  }
+
+  /* The error flags of a busy timeout are not cleared by the commands, the
+     first command with a long response would fail because of them.*/
+  sdcp->sdmmc->ICR = SDMMC_ICR_ALL_FLAGS;
+
   sdcp->sdmmc->CLKCR  = sdc_lld_clkdiv(sdcp, 400000U);
   sdcp->sdmmc->POWER |= SDMMC_POWER_PWRCTRL_0 | SDMMC_POWER_PWRCTRL_1;
+
+  /* The limit for the busy time after a command, it must be written before
+     the command and it depends on the bus clock.*/
+  sdcp->sdmmc->DTIMER = sdc_lld_get_timeout(sdcp,
+                                            STM32_SDC_SDMMC_WRITE_TIMEOUT);
   chThdSleep(TIME_MS2I(STM32_SDC_SDMMC_CLOCK_DELAY));
 }
 
@@ -532,6 +613,11 @@ void sdc_lld_set_data_clk(hal_sdc_driver_c *sdcp, sdcbusclk_t clk) {
                          sdc_lld_clkdiv(sdcp, 25000000U);
 #endif
   }
+
+  /* The limit for the busy time after a command, it must be written before
+     the command and it depends on the bus clock.*/
+  sdcp->sdmmc->DTIMER = sdc_lld_get_timeout(sdcp,
+                                            STM32_SDC_SDMMC_WRITE_TIMEOUT);
 }
 
 void sdc_lld_stop_clk(hal_sdc_driver_c *sdcp) {
@@ -587,10 +673,16 @@ bool sdc_lld_send_cmd_short(hal_sdc_driver_c *sdcp, uint8_t cmd,
 
 bool sdc_lld_send_cmd_short_crc(hal_sdc_driver_c *sdcp, uint8_t cmd,
                                 uint32_t arg, uint32_t *resp) {
+  uint32_t cmdr = (uint32_t)cmd | SDMMC_CMD_WAITRESP_0 | SDMMC_CMD_CPSMEN;
   uint32_t sta;
 
+  /* The stop command also aborts the data path, if it is still active.*/
+  if (cmd == MMCSD_CMD_STOP_TRANSMISSION) {
+    cmdr |= SDMMC_CMD_CMDSTOP;
+  }
+
   sdcp->sdmmc->ARG = arg;
-  sdcp->sdmmc->CMD = (uint32_t)cmd | SDMMC_CMD_WAITRESP_0 | SDMMC_CMD_CPSMEN;
+  sdcp->sdmmc->CMD = cmdr;
   while (((sta = sdcp->sdmmc->STA) & (SDMMC_STA_CMDREND | SDMMC_STA_CTIMEOUT |
                                       SDMMC_STA_CCRCFAIL)) == 0U) {
   }
@@ -666,10 +758,7 @@ msg_t sdc_lld_stop_transfer(hal_sdc_driver_c *sdcp) {
 
   sdc_lld_end_data_path(sdcp);
   sdcp->sdmmc->ICR = SDMMC_ICR_ALL_FLAGS;
-  if (blocks > 1U) {
-    (void)sdc_lld_send_cmd_short_crc(sdcp, MMCSD_CMD_STOP_TRANSMISSION, 0U,
-                                     sdcp->resp);
-  }
+  sdc_lld_abort_transfer(sdcp, blocks, sdcp->resp);
   sdcp->transfer_blocks = 0U;
 
   return HAL_RET_SUCCESS;
