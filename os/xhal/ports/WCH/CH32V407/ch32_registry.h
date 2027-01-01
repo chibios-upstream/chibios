@@ -216,6 +216,7 @@
 #else
 #define CH32_HAS_SDIO                       TRUE
 #endif
+#define CH32_SDIO_CLOCK                     CH32_HCLK
 #define CH32_SDIO_DMA_STREAM                CH32_DMA_STREAM_ID(2, 4)
 
 /* ETH attributes. 10/100 MAC with DMA and internal PHY.*/

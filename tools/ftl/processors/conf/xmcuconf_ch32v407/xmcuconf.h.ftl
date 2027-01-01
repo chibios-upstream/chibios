@@ -88,6 +88,7 @@
 #define CH32_IRQ_ADC1_2_PRIORITY            ${doc.CH32_IRQ_ADC1_2_PRIORITY!"6"}
 #define CH32_IRQ_CAN1_PRIORITY              ${doc.CH32_IRQ_CAN1_PRIORITY!"6"}
 #define CH32_IRQ_ETH_PRIORITY               ${doc.CH32_IRQ_ETH_PRIORITY!"6"}
+#define CH32_IRQ_SDIO_PRIORITY              ${doc.CH32_IRQ_SDIO_PRIORITY!"6"}
 #define CH32_IRQ_USART1_PRIORITY            ${doc.CH32_IRQ_USART1_PRIORITY!"6"}
 #define CH32_IRQ_USART2_PRIORITY            ${doc.CH32_IRQ_USART2_PRIORITY!"6"}
 #define CH32_IRQ_USART3_PRIORITY            ${doc.CH32_IRQ_USART3_PRIORITY!"6"}
@@ -164,6 +165,18 @@
 #define CH32_PWM_USE_TIM4                   ${doc.CH32_PWM_USE_TIM4!"FALSE"}
 #define CH32_PWM_USE_TIM5                   ${doc.CH32_PWM_USE_TIM5!"FALSE"}
 #define CH32_PWM_USE_TIM8                   ${doc.CH32_PWM_USE_TIM8!"FALSE"}
+
+/*
+ * SDC driver system settings.
+ */
+#define CH32_SDC_USE_SDIO                   ${doc.CH32_SDC_USE_SDIO!"FALSE"}
+#define CH32_SDC_SDIO_UNALIGNED_SUPPORT     ${doc.CH32_SDC_SDIO_UNALIGNED_SUPPORT!"TRUE"}
+#define CH32_SDC_SDIO_WRITE_TIMEOUT         ${doc.CH32_SDC_SDIO_WRITE_TIMEOUT!"1000"}
+#define CH32_SDC_SDIO_READ_TIMEOUT          ${doc.CH32_SDC_SDIO_READ_TIMEOUT!"1000"}
+#define CH32_SDC_SDIO_CLOCK_DELAY           ${doc.CH32_SDC_SDIO_CLOCK_DELAY!"10"}
+#define CH32_SDC_SDIO_PWRSAV                ${doc.CH32_SDC_SDIO_PWRSAV!"TRUE"}
+#define CH32_SDC_SDIO_NEGEDGE               ${doc.CH32_SDC_SDIO_NEGEDGE!"TRUE"}
+#define CH32_SDC_SDIO_DMA_PRIORITY          ${doc.CH32_SDC_SDIO_DMA_PRIORITY!"3"}
 
 /*
  * SIO driver system settings.
