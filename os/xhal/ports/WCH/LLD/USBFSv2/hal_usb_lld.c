@@ -16,8 +16,8 @@
 
 /**
  * @file    USBFSv2/hal_usb_lld.c
- * @brief   WCH USBFS (CH32X035, CH592, CH572 and CH570) USB subsystem low
- *          level driver source.
+ * @brief   WCH USBFS (CH32X035, CH32H417, CH592, CH572 and CH570) USB
+ *          subsystem low level driver source.
  * @details The controller reports one transaction at a time: the transfer
  *          flag, the endpoint and the token in @p INT_ST and the received
  *          size in @p RX_LEN all describe the last one, and with
@@ -74,6 +74,15 @@
                                              USBFS_INT_SUSPEND)
 
 /**
+ * @brief   Index of the mode register of endpoint seven.
+ */
+#if WCH_USBFS_OTG == TRUE
+#define USBFS_UEP7_REG                      3U
+#else
+#define USBFS_UEP7_REG                      2U
+#endif
+
+/**
  * @brief   Transmit control field for a data PID.
  */
 #define USBFS_EP_T_TOG_PID(pid)                                             \
@@ -85,7 +94,7 @@
 #define USBFS_EP_R_TOG_PID(pid)                                             \
   (((pid) != 0U) ? USBFS_EP_R_TOG : 0U)
 
-#if WCH_USBFS_CH5 == FALSE
+#if (WCH_USBFS_CH5 == FALSE) && (WCH_USBFS_OTG == FALSE)
 /**
  * @brief   Pull-up mode of the D+ line when attached, AFIO_CTLR.UDP_PUE.
  */
@@ -191,7 +200,9 @@ static const USBEndpointConfig ep0config = {
  * @brief   Endpoint zero and endpoint four buffers.
  * @note    The controller has a single buffer for SETUP packets, OUT data
  *          and IN data of endpoint zero. The buffers of endpoint four
- *          follow it, OUT first, at the address of endpoint zero.
+ *          follow it, OUT first, at the address of endpoint zero. On
+ *          CH32H417 endpoint four has its own address and only the first
+ *          buffer is used.
  */
 static uint32_t ep0_buffer[(3U * USBFS_BUFFER_SIZE) / 4U];
 
@@ -218,7 +229,7 @@ static const struct {
   {0U, (uint8_t)USBFS_UEP4_TX_EN,   (uint8_t)USBFS_UEP4_RX_EN},
   {2U, (uint8_t)USBFS_UEP5_TX_EN,   (uint8_t)USBFS_UEP5_RX_EN},
   {2U, (uint8_t)USBFS_UEP6_TX_EN,   (uint8_t)USBFS_UEP6_RX_EN},
-  {2U, (uint8_t)USBFS_UEP7_TX_EN,   (uint8_t)USBFS_UEP7_RX_EN}
+  {USBFS_UEP7_REG, (uint8_t)USBFS_UEP7_TX_EN, (uint8_t)USBFS_UEP7_RX_EN}
 };
 
 /*===========================================================================*/
@@ -287,7 +298,11 @@ static bool usb_dma_valid(const void *buffer, size_t size) {
  */
 static inline wch_usbfs_ep_t *usb_ep_regs(wch_usbfs_t *u, usbep_t ep) {
 
+#if WCH_USBFS_OTG == TRUE
+  return &u->UEP[ep];
+#else
   return (ep < 5U) ? &u->UEP[ep] : &u->UEP_H[ep - 5U];
+#endif
 }
 
 /**
@@ -304,9 +319,40 @@ static inline volatile uint8_t *usb_ep_mode(wch_usbfs_t *u, usbep_t ep) {
     return &u->UEP4_1_MOD;
   case 1U:
     return &u->UEP2_3_MOD;
+#if WCH_USBFS_OTG == TRUE
+  case 3U:
+    return &u->UEP7_MOD;
+#endif
   default:
     return &u->UEP567_MOD;
   }
+}
+
+/**
+ * @brief   Keeps in order the accesses to the buffers and to the registers.
+ * @details The two are in different regions, a core with an out of order
+ *          pipeline can write the response before the packet it is about.
+ */
+static inline void usb_barrier(void) {
+
+#if WCH_USBFS_OTG == TRUE
+  __asm__ volatile ("fence" : : : "memory");
+#endif
+}
+
+/**
+ * @brief   Clears the mode registers, all the endpoints but zero are off.
+ *
+ * @param[in] u         pointer to the registers block
+ */
+static inline void usb_clear_modes(wch_usbfs_t *u) {
+
+  u->UEP4_1_MOD = 0U;
+  u->UEP2_3_MOD = 0U;
+  u->UEP567_MOD = 0U;
+#if WCH_USBFS_OTG == TRUE
+  u->UEP7_MOD   = 0U;
+#endif
 }
 
 /**
@@ -319,6 +365,7 @@ static inline volatile uint8_t *usb_ep_mode(wch_usbfs_t *u, usbep_t ep) {
 static inline void usb_write_tx(wch_usbfs_t *u, usbep_t ep, uint32_t bits) {
   wch_usbfs_ep_t *r = usb_ep_regs(u, ep);
 
+  usb_barrier();
   r->CTRL = (uint16_t)((r->CTRL & USBFS_EP_R_MASK) | bits);
 }
 
@@ -332,6 +379,7 @@ static inline void usb_write_tx(wch_usbfs_t *u, usbep_t ep, uint32_t bits) {
 static inline void usb_write_rx(wch_usbfs_t *u, usbep_t ep, uint32_t bits) {
   wch_usbfs_ep_t *r = usb_ep_regs(u, ep);
 
+  usb_barrier();
   r->CTRL = (uint16_t)((r->CTRL & USBFS_EP_T_MASK) | bits);
 }
 
@@ -432,6 +480,9 @@ static void usb_release_pins(void) {
 #endif
 }
 
+#endif
+
+#if (WCH_USBFS_CH5 == TRUE) || (WCH_USBFS_OTG == TRUE)
 /**
  * @brief   Starts driving the K state.
  *
@@ -439,7 +490,7 @@ static void usb_release_pins(void) {
  */
 static void usb_drive_resume(hal_usb_driver_c *usbp) {
 
-  usbp->usbfs->UDEV_CTRL |= USBFS_UDEV_CTRL_LOW_SPEED;
+  usbp->usbfs->UDEV_CTRL |= (uint8_t)USBFS_UDEV_CTRL_LOW_SPEED;
 }
 
 /**
@@ -449,7 +500,7 @@ static void usb_drive_resume(hal_usb_driver_c *usbp) {
  */
 static void usb_release_resume(hal_usb_driver_c *usbp) {
 
-  usbp->usbfs->UDEV_CTRL &= ~USBFS_UDEV_CTRL_LOW_SPEED;
+  usbp->usbfs->UDEV_CTRL &= (uint8_t)~USBFS_UDEV_CTRL_LOW_SPEED;
 }
 #else
 /**
@@ -737,9 +788,9 @@ static inline uint32_t usb_idle_rx(const wch_usbfs_ep_side_t *sidep) {
  *          host, but a SETUP is still received: its data lands while the
  *          SIE is busy, and @p INT_ST.SETUP_ACT was seen set a few
  *          microseconds later, before the SIE was free.
- * @note    CH32X035 uses 24 or 48 MHz and CH5 uses PLL clocks of 48 MHz
- *          or more. In advanced mode a fast interrupt must not stretch the
- *          interval.
+ * @note    CH32X035 uses 24 or 48 MHz, CH5 uses PLL clocks of 48 MHz or
+ *          more and CH32H417 was run at 100 MHz. In advanced mode a fast
+ *          interrupt must not stretch the interval.
  *
  * @param[in] u         pointer to the USBFS registers block
  * @param[in] src       first byte of the packet
@@ -1219,7 +1270,7 @@ static void usb_leave_bus(hal_usb_driver_c *usbp) {
 
   u->BASE_CTRL = (uint8_t)(u->BASE_CTRL & ~USBFS_BASE_CTRL_DEV_PU_EN);
   usb_cancel_wake_i(usbp);
-#if WCH_USBFS_CH5 == FALSE
+#if (WCH_USBFS_CH5 == FALSE) && (WCH_USBFS_OTG == FALSE)
   usb_set_pullups(0U, 0U);
 #endif
   usb_withdraw_packets(usbp);
@@ -1361,6 +1412,15 @@ msg_t usb_lld_start(hal_usb_driver_c *usbp) {
     sts = chSysGetStatusAndLockX();
     usb_acquire_pins();
     chSysRestoreStatusX(sts);
+#elif WCH_USBFS_OTG == TRUE
+    /* The 48MHz clock comes from the PLL of the high speed controller. The
+       SIE controls the D+ pull-up, the pads have no alternate function to
+       be selected.*/
+    if (ch32_usbfs_clock_enable()) {
+      return HAL_RET_HW_FAILURE;
+    }
+    rccEnableUSBFS(true);
+    rccResetUSBFS();
 #else
     /* The controller is clocked by the HSI, always on.*/
     rccEnableUSBFS(true);
@@ -1391,10 +1451,10 @@ msg_t usb_lld_start(hal_usb_driver_c *usbp) {
     u->BASE_CTRL  = 0U;
     u->INT_EN     = 0U;
     u->INT_FG     = 0xFFU;
-    u->UEP4_1_MOD = 0U;
-    u->UEP2_3_MOD = 0U;
-    u->UEP567_MOD = 0U;
+    usb_clear_modes(u);
+#if WCH_USBFS_OTG == FALSE
     u->UEPX_MOD   = 0U;
+#endif
 
     /* Reset procedure enforced on driver start.*/
     usb_lld_reset(usbp);
@@ -1472,6 +1532,8 @@ void usb_lld_stop(hal_usb_driver_c *usbp) {
     sts = chSysGetStatusAndLockX();
     usb_release_pins();
     chSysRestoreStatusX(sts);
+#elif WCH_USBFS_OTG == TRUE
+    rccDisableUSBFS();
 #else
     /* The pads are given back as GPIO in their reset state: floating
        inputs, the pull-up selectors at their reset value 01b (AFIO_CTLR
@@ -1638,8 +1700,8 @@ void usb_lld_init_endpoint(hal_usb_driver_c *usbp, usbep_t ep) {
 
   /* The buffers of a direction are 64 bytes whatever the packet size, the
      IN one after the OUT one when both are in use. Endpoint four has its
-     buffers after the endpoint zero one.*/
-  if (ep == 4U) {
+     buffers after the endpoint zero one, except on CH32H417.*/
+  if ((WCH_USBFS_OTG == FALSE) && (ep == 4U)) {
     base = (uint8_t *)ep0_buffer + USBFS_BUFFER_SIZE;
   }
   else {
@@ -1654,6 +1716,9 @@ void usb_lld_init_endpoint(hal_usb_driver_c *usbp, usbep_t ep) {
   /* Data toggles are handled by the driver.*/
   r->TX_LEN = 0U;
   r->CTRL   = (uint16_t)(USBFS_EP_T_RES_NAK | USBFS_EP_R_RES_NAK);
+#if WCH_USBFS_OTG == TRUE
+  usb_set_dma(&u->UEP_DMA[ep], base);
+#else
   if (ep < 4U) {
     usb_set_dma(&u->UEP_DMA[ep], base);
   }
@@ -1663,6 +1728,7 @@ void usb_lld_init_endpoint(hal_usb_driver_c *usbp, usbep_t ep) {
   else {
     /* Endpoint four follows endpoint zero.*/
   }
+#endif
 
   mode = *usb_ep_mode(u, ep) &
          (uint8_t)~(ep_mode_bits[ep].tx | ep_mode_bits[ep].rx);
@@ -1692,9 +1758,7 @@ void usb_lld_disable_endpoints(hal_usb_driver_c *usbp) {
   usbp->noffset = 0U;
 
   /* Only endpoint zero stays enabled, it has no enable bits.*/
-  u->UEP4_1_MOD = 0U;
-  u->UEP2_3_MOD = 0U;
-  u->UEP567_MOD = 0U;
+  usb_clear_modes(u);
   for (ep = 1U; ep <= (usbep_t)USB_MAX_ENDPOINTS; ep++) {
     usbp->epd[ep].in.armed    = false;
     usbp->epd[ep].in.halted   = false;
@@ -1968,7 +2032,7 @@ void usb_lld_connect_bus(hal_usb_driver_c *usbp) {
   sts = chSysGetStatusAndLockX();
   if (usb_bus_is_switchable(usbp) &&
       ((u->BASE_CTRL & USBFS_BASE_CTRL_DEV_PU_EN) == 0U)) {
-#if WCH_USBFS_CH5 == FALSE
+#if (WCH_USBFS_CH5 == FALSE) && (WCH_USBFS_OTG == FALSE)
     usb_set_pullups(USBFS_PUE_ATTACHED, 0U);
 #endif
 
@@ -2103,6 +2167,7 @@ void usb_lld_serve_interrupt(hal_usb_driver_c *usbp) {
   if ((flags & USBFS_INT_TRANSFER) != 0U) {
     st = u->INT_ST;
     ep = (usbep_t)(st & USBFS_INT_ST_ENDP_MASK);
+    usb_barrier();
 
     /* Endpoint zero transactions resolve a deferred packet themselves:
        a SETUP cancels it, an OUT ends its transfer.*/

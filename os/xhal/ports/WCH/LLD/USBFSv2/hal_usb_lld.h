@@ -16,9 +16,12 @@
 
 /**
  * @file    USBFSv2/hal_usb_lld.h
- * @brief   WCH USBFS (CH32X035, CH592, CH572 and CH570) USB subsystem low
- *          level driver header.
- * @details On CH32X035 starting USB takes over PC16 (D-) and PC17 (D+) and
+ * @brief   WCH USBFS (CH32X035, CH32H417, CH592, CH572 and CH570) USB
+ *          subsystem low level driver header.
+ * @details On CH32H417 the controller uses PA11 (D-) and PA12 (D+), which must
+ *          be left as inputs, and the 480MHz PLL, which is left on by the
+ *          stop because it can have other users.
+ *          On CH32X035 starting USB takes over PC16 (D-) and PC17 (D+) and
  *          sets the transceiver supply and pull-up in AFIO. Stopping
  *          leaves both pads as floating inputs. Reconfigure them before
  *          reuse.
@@ -159,10 +162,12 @@
  * @details Each endpoint other than zero and four takes 64 bytes for each
  *          direction in use when it is initialized, the size the controller
  *          gives to a buffer. Endpoint four has its buffers in a fixed area
- *          after the endpoint zero one. Endpoints that do not fit are a
+ *          after the endpoint zero one, except on CH32H417 where it takes
+ *          them from the pool too. Endpoints that do not fit are a
  *          programming error, caught by an assertion.
  * @note    The default holds twelve directions, all the endpoints but four
- *          with both of them.
+ *          with both of them. On CH32H417 it holds six of the seven
+ *          endpoints with both directions.
  */
 #if !defined(CH32_USB_USBFS_BUFFERS_SIZE) || defined(__DOXYGEN__)
 #define CH32_USB_USBFS_BUFFERS_SIZE         768U
