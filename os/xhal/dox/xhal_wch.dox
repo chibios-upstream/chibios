@@ -360,6 +360,12 @@
  *   unless `CH32_EFL_REWRITABLE` is set, which MFS needs. The driver does not
  *   keep the application out of its own image, reserve the sectors for data in
  *   the linker script. It does not start on a read-protected device.
+ * - **EFLv1 on the V407** is the same driver with 4 KiB sectors. A request
+ *   that covers a whole page programs the page, the rest is programmed by
+ *   half words, so MFS works without `CH32_EFL_REWRITABLE`. An erased word
+ *   reads `0xE339E339`, give it to MFS in the `erased` field of its
+ *   configuration. The interrupts are disabled for a page, up to 15 ms, or a
+ *   sector erase, up to 50 ms (datasheet maximum, 1 ms and 2 ms minimum).
  *
  * @section wch_radio Using the CH5xx Bluetooth LE radio
  *

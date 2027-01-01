@@ -30,6 +30,7 @@ endif
 include $(CHIBIOS)/os/xhal/ports/WCH/LLD/ADCv1/driver.mk
 include $(CHIBIOS)/os/xhal/ports/WCH/LLD/CANv1/driver.mk
 include $(CHIBIOS)/os/xhal/ports/WCH/LLD/DMAv1/driver.mk
+include $(CHIBIOS)/os/xhal/ports/WCH/LLD/EFLv1/driver.mk
 include $(CHIBIOS)/os/xhal/ports/WCH/LLD/ETHv1/driver.mk
 include $(CHIBIOS)/os/xhal/ports/WCH/LLD/GPIOv1/driver.mk
 include $(CHIBIOS)/os/xhal/ports/WCH/LLD/IWDGv1/driver.mk

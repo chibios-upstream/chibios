@@ -151,6 +151,9 @@
 #define CH32_FLASH_SIZE                     (256U * 1024U)
 #define CH32_FLASH_PAGE_SIZE                256U
 #define CH32_FLASH_SECTOR_SIZE              2048U
+#define CH32_FLASH_ERASED_WORD              0xFFFFFFFFU
+#define CH32_FLASH_PROGRAM_SIZE             256U
+#define CH32_FLASH_HAS_PAGE_BUFFER          TRUE
 #define CH32_HSI_ALWAYS_ON                  FALSE
 /** @} */
 

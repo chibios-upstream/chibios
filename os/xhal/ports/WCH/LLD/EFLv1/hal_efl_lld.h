@@ -46,9 +46,12 @@
  *          two erases. The reference manual does not document programming
  *          a page twice, only set this option to @p TRUE on parts where it
  *          has been characterized.
- * @note    MFS programs each page several times, it needs this option set
- *          to @p TRUE: with @p FALSE every record write after the first
- *          one in a page fails.
+ *          On the devices that also program by half words, see
+ *          @p CH32_FLASH_PROGRAM_SIZE in the registry, the rule is applied
+ *          to the half words of the request and not to the whole page.
+ * @note    MFS programs each page several times. On the devices that only
+ *          program whole pages it needs this option set to @p TRUE: with
+ *          @p FALSE every record write after the first one in a page fails.
  */
 #if !defined(CH32_EFL_REWRITABLE) || defined(__DOXYGEN__)
 #define CH32_EFL_REWRITABLE                 FALSE
@@ -56,8 +59,8 @@
 
 /**
  * @brief   Time limit of a page program operation, in microseconds.
- * @note    The datasheet maximum is 2.5ms on the CH32V205 and 2.0ms on the
- *          CH32X035.
+ * @note    The datasheet maximum is 2.5ms on the CH32V205, 2.0ms on the
+ *          CH32X035 and 15ms on the CH32V407.
  */
 #if !defined(CH32_EFL_PROGRAM_TIMEOUT_US) || defined(__DOXYGEN__)
 #define CH32_EFL_PROGRAM_TIMEOUT_US         25000U
@@ -65,8 +68,8 @@
 
 /**
  * @brief   Time limit of a sector erase operation, in microseconds.
- * @note    The datasheet maximum is 7.5ms on the CH32V205 and 3.3ms on the
- *          CH32X035.
+ * @note    The datasheet maximum is 7.5ms on the CH32V205, 3.3ms on the
+ *          CH32X035 and 50ms on the CH32V407.
  */
 #if !defined(CH32_EFL_ERASE_TIMEOUT_US) || defined(__DOXYGEN__)
 #define CH32_EFL_ERASE_TIMEOUT_US           75000U
@@ -79,6 +82,17 @@
 
 #if !defined(CH32_HAS_EFL) || (CH32_HAS_EFL == FALSE)
 #error "EFL not present in the selected device"
+#endif
+
+#if !defined(CH32_FLASH_ERASED_WORD) ||                                    \
+    !defined(CH32_FLASH_PROGRAM_SIZE) ||                                   \
+    !defined(CH32_FLASH_HAS_PAGE_BUFFER)
+#error "CH32_FLASH_xxx attributes not defined in registry"
+#endif
+
+#if (CH32_FLASH_PROGRAM_SIZE != 2U) &&                                     \
+    (CH32_FLASH_PROGRAM_SIZE != CH32_FLASH_PAGE_SIZE)
+#error "unsupported CH32_FLASH_PROGRAM_SIZE in registry"
 #endif
 
 #if ((CH32_EFL_REWRITABLE) != TRUE) && ((CH32_EFL_REWRITABLE) != FALSE)

@@ -23,12 +23,19 @@
 #include "portab.h"
 
 /*
+ * Value of an erased flash word, it can be overridden in portab.h.
+ */
+#if !defined(MFS_ERASED_VALUE)
+#define MFS_ERASED_VALUE            0xFFFFFFFFU
+#endif
+
+/*
  * The STM32G474 internal flash is uniform 2KB sectors, reserve the final
  * 8KB of the device for the two 4KB MFS banks used by the test suite.
  */
 const MFSConfig mfscfg1 = {
   .flashp           = (BaseFlash *)&EFLD1,
-  .erased           = 0xFFFFFFFFU,
+  .erased           = MFS_ERASED_VALUE,
   .bank_size        = MFS_BANK_SIZE,
   .bank0_start      = MFS_BANK0_START,
   .bank0_sectors    = MFS_BANK0_SECTORS,

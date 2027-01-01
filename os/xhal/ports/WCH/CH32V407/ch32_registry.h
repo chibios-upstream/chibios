@@ -43,6 +43,18 @@
 #define CH32_FLASH_SIZE                     (992U * 1024U)
 #endif
 
+/* EFL attributes. The memory is programmed in 256 bytes pages or by half
+   words and erased in 4kB sectors, an erased word is not all ones (reference
+   manual sections 32.5.3, 32.5.4 and 32.5.6). The pages are loaded without
+   the buffer commands of the other devices.*/
+#define CH32_HAS_EFL                        TRUE
+#define CH32_FLASH_PAGE_SIZE                256U
+#define CH32_FLASH_SECTOR_SIZE              4096U
+#define CH32_FLASH_ERASED_WORD              0xE339E339U
+#define CH32_FLASH_PROGRAM_SIZE             2U
+#define CH32_FLASH_HAS_PAGE_BUFFER          FALSE
+#define CH32_HSI_ALWAYS_ON                  FALSE
+
 /* GPIO attributes. The ports exist on all the packages, the number of pads
    bonded out depends on the package. There is no alternate function selector
    per pad, the AFIO block remaps whole peripherals.*/
