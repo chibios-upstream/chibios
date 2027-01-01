@@ -126,4 +126,9 @@
 #define CH32_USB_USBFS_BUFFERS_SIZE         ${doc.CH32_USB_USBFS_BUFFERS_SIZE!"768U"}
 #define CH32_USB_USBFS_WAKEUP_DURATION      ${doc.CH32_USB_USBFS_WAKEUP_DURATION!"8U"}
 
+/*
+ * WDG driver system settings.
+ */
+#define CH32_WDG_USE_IWDG                   ${doc.CH32_WDG_USE_IWDG!"FALSE"}
+
 #endif /* XMCUCONF_H */

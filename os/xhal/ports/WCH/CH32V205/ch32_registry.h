@@ -158,6 +158,10 @@
 #define CH32_HAS_USBHS                      TRUE
 #define CH32_USBHS_BASE                     USBHS_BASE
 #define CH32_HAS_USBHS2                     FALSE
+
+/* WDG attributes.*/
+#define CH32_HAS_IWDG                       TRUE
+#define CH32_IWDG_CLOCK                     CH32_LSICLK
 /** @} */
 
 #endif /* CH32_REGISTRY_H */

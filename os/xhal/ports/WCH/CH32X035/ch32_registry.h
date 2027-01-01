@@ -116,6 +116,10 @@
    CH5 variant of the USBFSv2 driver.*/
 #define CH32_HAS_USBFS                      TRUE
 #define WCH_USBFS_CH5                       FALSE
+
+/* WDG attributes. There is no low speed oscillator, the unit divides the HSI.*/
+#define CH32_HAS_IWDG                       TRUE
+#define CH32_IWDG_CLOCK                     (CH32_HSICLK / 1024U)
 /** @} */
 
 #endif /* CH32_REGISTRY_H */

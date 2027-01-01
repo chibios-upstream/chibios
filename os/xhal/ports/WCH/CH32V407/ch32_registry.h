@@ -216,6 +216,7 @@
 
 /* Watchdogs attributes.*/
 #define CH32_HAS_IWDG                       TRUE
+#define CH32_IWDG_CLOCK                     CH32_LSICLK
 
 /* RNG attributes.*/
 #define CH32_HAS_RNG1                       TRUE
