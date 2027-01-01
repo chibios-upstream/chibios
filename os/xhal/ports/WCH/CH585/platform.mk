@@ -27,6 +27,7 @@ endif
 # Drivers compatible with the platform.
 include $(CHIBIOS)/os/xhal/ports/WCH/LLD/GPIOv3/driver.mk
 include $(CHIBIOS)/os/xhal/ports/WCH/LLD/BLERADIOv1/driver.mk
+include $(CHIBIOS)/os/xhal/ports/WCH/LLD/EFLv2/driver.mk
 include $(CHIBIOS)/os/xhal/ports/WCH/LLD/UARTv1/driver.mk
 
 # Shared variables
