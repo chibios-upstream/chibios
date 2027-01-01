@@ -110,6 +110,10 @@
 #define CH32_ADC_BUS_CLOCK                  CH32_PCLK2
 #define CH32_ADC_SAMPLING_TYPE              2
 #define CH32_ADC_HAS_AUX                    FALSE
+#define CH32_ADC_HAS_CALIBRATION            TRUE
+#define CH32_ADC_HAS_TSVREFE                TRUE
+#define CH32_ADC_HAS_CTLR3                  FALSE
+#define CH32_ADC_TRIGGER_SETTLING           FALSE
 #define CH32_HAS_ADC1                       TRUE
 #define CH32_ADC1_DMA_STREAM                CH32_DMA_STREAM_ID(1, 1)
 #define CH32_HAS_ADC2                       FALSE

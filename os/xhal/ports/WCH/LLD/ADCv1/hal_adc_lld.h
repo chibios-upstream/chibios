@@ -33,8 +33,8 @@
 
 /**
  * @name    Sampling rates
- * @note    A conversion takes 12.5 cycles more. The available sampling times
- *          depend on the device.
+ * @note    A conversion takes 12.5 cycles more, 13 cycles with the sampling
+ *          times of type 3. The available sampling times depend on the device.
  * @{
  */
 #if (CH32_ADC_SAMPLING_TYPE == 1) || defined(__DOXYGEN__)
@@ -55,6 +55,15 @@
 #define ADC_SMPR_SMP_28P5       5U  /**< @brief 28.5 cycles sampling time.  */
 #define ADC_SMPR_SMP_41P5       6U  /**< @brief 41.5 cycles sampling time.  */
 #define ADC_SMPR_SMP_239P5      7U  /**< @brief 239.5 cycles sampling time. */
+#elif CH32_ADC_SAMPLING_TYPE == 3
+#define ADC_SMPR_SMP_4          0U  /**< @brief 4 cycles sampling time.     */
+#define ADC_SMPR_SMP_5          1U  /**< @brief 5 cycles sampling time.     */
+#define ADC_SMPR_SMP_6          2U  /**< @brief 6 cycles sampling time.     */
+#define ADC_SMPR_SMP_7          3U  /**< @brief 7 cycles sampling time.     */
+#define ADC_SMPR_SMP_8          4U  /**< @brief 8 cycles sampling time.     */
+#define ADC_SMPR_SMP_9          5U  /**< @brief 9 cycles sampling time.     */
+#define ADC_SMPR_SMP_10         6U  /**< @brief 10 cycles sampling time.    */
+#define ADC_SMPR_SMP_11         7U  /**< @brief 11 cycles sampling time.    */
 #else
 #error "invalid CH32_ADC_SAMPLING_TYPE value in registry"
 #endif
@@ -90,22 +99,44 @@
 #define ADC_CHANNEL_IN11        11U /**< @brief External analog input 11.   */
 #define ADC_CHANNEL_IN12        12U /**< @brief External analog input 12.   */
 #define ADC_CHANNEL_IN13        13U /**< @brief External analog input 13.   */
+#if (CH32_ADC_HAS_TSVREFE == TRUE) || defined(__DOXYGEN__)
 #define ADC_CHANNEL_IN14        14U /**< @brief External analog input 14.   */
 #define ADC_CHANNEL_IN15        15U /**< @brief External analog input 15.   */
 #define ADC_CHANNEL_SENSOR      16U /**< @brief Internal temperature sensor,
                                          only on ADC1.                      */
 #define ADC_CHANNEL_VREFINT     17U /**< @brief Internal reference, only on
                                          ADC1.                              */
+#else
+#define ADC_CHANNEL_VREFINT     15U /**< @brief Internal reference.         */
+#endif
 /** @} */
 
 /**
  * @name    ADC clock prescaler settings
+ * @note    With a divider in the unit the values are CLK_DIV codes, the bits
+ *          above the low four set how long the clock is high.
  * @{
  */
+#if (CH32_ADC_HAS_CTLR3 == FALSE) || defined(__DOXYGEN__)
 #define CH32_ADC_ADCPRE_DIV2    0U  /**< @brief Bus clock divided by 2.     */
 #define CH32_ADC_ADCPRE_DIV4    1U  /**< @brief Bus clock divided by 4.     */
 #define CH32_ADC_ADCPRE_DIV6    2U  /**< @brief Bus clock divided by 6.     */
 #define CH32_ADC_ADCPRE_DIV8    3U  /**< @brief Bus clock divided by 8.     */
+#else
+#define CH32_ADC_ADCPRE_DIV4    0x13U /**< @brief SYSCLK divided by 4 .       */
+#define CH32_ADC_ADCPRE_DIV5    0x14U /**< @brief SYSCLK divided by 5 .       */
+#define CH32_ADC_ADCPRE_DIV6    0x25U /**< @brief SYSCLK divided by 6 .       */
+#define CH32_ADC_ADCPRE_DIV7    0x26U /**< @brief SYSCLK divided by 7 .       */
+#define CH32_ADC_ADCPRE_DIV8    0x37U /**< @brief SYSCLK divided by 8 .       */
+#define CH32_ADC_ADCPRE_DIV9    0x38U /**< @brief SYSCLK divided by 9 .       */
+#define CH32_ADC_ADCPRE_DIV10   0x49U /**< @brief SYSCLK divided by 10.       */
+#define CH32_ADC_ADCPRE_DIV11   0x4AU /**< @brief SYSCLK divided by 11.       */
+#define CH32_ADC_ADCPRE_DIV12   0x5BU /**< @brief SYSCLK divided by 12.       */
+#define CH32_ADC_ADCPRE_DIV13   0x5CU /**< @brief SYSCLK divided by 13.       */
+#define CH32_ADC_ADCPRE_DIV14   0x6DU /**< @brief SYSCLK divided by 14.       */
+#define CH32_ADC_ADCPRE_DIV15   0x6EU /**< @brief SYSCLK divided by 15.       */
+#define CH32_ADC_ADCPRE_DIV16   0x7FU /**< @brief SYSCLK divided by 16.       */
+#endif
 /** @} */
 
 /**
@@ -172,7 +203,9 @@
 #error "CH32_HAS_ADCx not defined in registry"
 #endif
 
-#if !defined(CH32_ADC_BUS_CLOCK) || !defined(CH32_ADC_HAS_AUX)
+#if !defined(CH32_ADC_BUS_CLOCK) || !defined(CH32_ADC_HAS_AUX) ||           \
+    !defined(CH32_ADC_HAS_CALIBRATION) || !defined(CH32_ADC_HAS_TSVREFE) || \
+    !defined(CH32_ADC_HAS_CTLR3) || !defined(CH32_ADC_TRIGGER_SETTLING)
 #error "CH32_ADC_xxx attributes not defined in registry"
 #endif
 
@@ -198,6 +231,7 @@
 #error "Invalid DMA priority assigned to ADC2"
 #endif
 
+#if (CH32_ADC_HAS_CTLR3 == FALSE) || defined(__DOXYGEN__)
 #if (CH32_ADC_ADCPRE < 0) || (CH32_ADC_ADCPRE > 3)
 #error "invalid CH32_ADC_ADCPRE value specified"
 #endif
@@ -207,6 +241,21 @@
  */
 #define CH32_ADCCLK                                                         \
   (CH32_ADC_BUS_CLOCK / ((CH32_ADC_ADCPRE + 1U) * 2U))
+
+#else
+#if (CH32_ADC_ADCPRE < CH32_ADC_ADCPRE_DIV4) ||                             \
+    (CH32_ADC_ADCPRE > CH32_ADC_ADCPRE_DIV16) ||                            \
+    ((CH32_ADC_ADCPRE >> 4) != ((((CH32_ADC_ADCPRE & 15U) + 1U) / 2U) - 1U))
+#error "invalid CH32_ADC_ADCPRE value specified"
+#endif
+
+#define CH32_ADCCLK                                                         \
+  (CH32_ADC_BUS_CLOCK / ((CH32_ADC_ADCPRE & 15U) + 1U))
+
+#if CH32_ADCCLK < CH32_ADCCLK_MIN
+#error "CH32_ADCCLK below minimum frequency (CH32_ADCCLK_MIN)"
+#endif
+#endif
 
 #if CH32_ADCCLK > CH32_ADCCLK_MAX
 #error "CH32_ADCCLK exceeding maximum frequency (CH32_ADCCLK_MAX)"
@@ -256,7 +305,8 @@ typedef uint32_t adcerror_t;
 #define adc_lld_config_fields                                               \
   /* Enables the temperature sensor and the internal reference, only        \
      meaningful for ADC1. The sensor needs some time after the driver has   \
-     been started, see the data sheet.*/                                    \
+     been started, see the data sheet. Ignored if the device has no such    \
+     switch, the internal reference is always available there.*/            \
   bool                      tsvrefe
 
 /**
