@@ -307,6 +307,10 @@
 #define CH32_TIM6       ((ch32_tim_t *)TIM6_BASE)
 #define CH32_TIM7       ((ch32_tim_t *)TIM7_BASE)
 #define CH32_TIM8       ((ch32_tim_t *)TIM8_BASE)
+#define CH32_TIM9       ((ch32_tim_t *)TIM9_BASE)
+#define CH32_TIM10      ((ch32_tim_t *)TIM10_BASE)
+#define CH32_TIM11      ((ch32_tim_t *)TIM11_BASE)
+#define CH32_TIM12      ((ch32_tim_t *)TIM12_BASE)
 
 /** @} */
 

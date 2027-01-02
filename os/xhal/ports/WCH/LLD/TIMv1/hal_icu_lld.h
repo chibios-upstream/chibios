@@ -95,6 +95,42 @@
 #define CH32_ICU_USE_TIM8                   FALSE
 #endif
 
+/**
+ * @brief   ICUD9 driver enable switch.
+ * @details If set to @p TRUE the support for ICUD9 is included.
+ * @note    The default is @p FALSE.
+ */
+#if !defined(CH32_ICU_USE_TIM9) || defined(__DOXYGEN__)
+#define CH32_ICU_USE_TIM9                   FALSE
+#endif
+
+/**
+ * @brief   ICUD10 driver enable switch.
+ * @details If set to @p TRUE the support for ICUD10 is included.
+ * @note    The default is @p FALSE.
+ */
+#if !defined(CH32_ICU_USE_TIM10) || defined(__DOXYGEN__)
+#define CH32_ICU_USE_TIM10                  FALSE
+#endif
+
+/**
+ * @brief   ICUD11 driver enable switch.
+ * @details If set to @p TRUE the support for ICUD11 is included.
+ * @note    The default is @p FALSE.
+ */
+#if !defined(CH32_ICU_USE_TIM11) || defined(__DOXYGEN__)
+#define CH32_ICU_USE_TIM11                  FALSE
+#endif
+
+/**
+ * @brief   ICUD12 driver enable switch.
+ * @details If set to @p TRUE the support for ICUD12 is included.
+ * @note    The default is @p FALSE.
+ */
+#if !defined(CH32_ICU_USE_TIM12) || defined(__DOXYGEN__)
+#define CH32_ICU_USE_TIM12                  FALSE
+#endif
+
 /** @} */
 
 /*===========================================================================*/
@@ -125,6 +161,22 @@
 #define CH32_HAS_TIM8                       FALSE
 #endif
 
+#if !defined(CH32_HAS_TIM9)
+#define CH32_HAS_TIM9                       FALSE
+#endif
+
+#if !defined(CH32_HAS_TIM10)
+#define CH32_HAS_TIM10                      FALSE
+#endif
+
+#if !defined(CH32_HAS_TIM11)
+#define CH32_HAS_TIM11                      FALSE
+#endif
+
+#if !defined(CH32_HAS_TIM12)
+#define CH32_HAS_TIM12                      FALSE
+#endif
+
 #if CH32_ICU_USE_TIM1 && !CH32_HAS_TIM1
 #error "TIM1 not present in the selected device"
 #endif
@@ -149,8 +201,26 @@
 #error "TIM8 not present in the selected device"
 #endif
 
+#if CH32_ICU_USE_TIM9 && !CH32_HAS_TIM9
+#error "TIM9 not present in the selected device"
+#endif
+
+#if CH32_ICU_USE_TIM10 && !CH32_HAS_TIM10
+#error "TIM10 not present in the selected device"
+#endif
+
+#if CH32_ICU_USE_TIM11 && !CH32_HAS_TIM11
+#error "TIM11 not present in the selected device"
+#endif
+
+#if CH32_ICU_USE_TIM12 && !CH32_HAS_TIM12
+#error "TIM12 not present in the selected device"
+#endif
+
 #if !CH32_ICU_USE_TIM1 && !CH32_ICU_USE_TIM2 && !CH32_ICU_USE_TIM3 &&       \
-    !CH32_ICU_USE_TIM4 && !CH32_ICU_USE_TIM5 && !CH32_ICU_USE_TIM8
+    !CH32_ICU_USE_TIM4 && !CH32_ICU_USE_TIM5 && !CH32_ICU_USE_TIM8 &&      \
+    !CH32_ICU_USE_TIM9 && !CH32_ICU_USE_TIM10 && !CH32_ICU_USE_TIM11 &&     \
+    !CH32_ICU_USE_TIM12
 #error "ICU driver activated but no TIM peripheral assigned"
 #endif
 
@@ -200,6 +270,38 @@
 #error "ICUD8 requires TIM8 but the timer is already used"
 #else
 #define CH32_TIM8_IS_USED
+#endif
+#endif
+
+#if CH32_ICU_USE_TIM9
+#if defined(CH32_TIM9_IS_USED)
+#error "ICUD9 requires TIM9 but the timer is already used"
+#else
+#define CH32_TIM9_IS_USED
+#endif
+#endif
+
+#if CH32_ICU_USE_TIM10
+#if defined(CH32_TIM10_IS_USED)
+#error "ICUD10 requires TIM10 but the timer is already used"
+#else
+#define CH32_TIM10_IS_USED
+#endif
+#endif
+
+#if CH32_ICU_USE_TIM11
+#if defined(CH32_TIM11_IS_USED)
+#error "ICUD11 requires TIM11 but the timer is already used"
+#else
+#define CH32_TIM11_IS_USED
+#endif
+#endif
+
+#if CH32_ICU_USE_TIM12
+#if defined(CH32_TIM12_IS_USED)
+#error "ICUD12 requires TIM12 but the timer is already used"
+#else
+#define CH32_TIM12_IS_USED
 #endif
 #endif
 
@@ -293,6 +395,22 @@ extern hal_icu_driver_c ICUD5;
 
 #if CH32_ICU_USE_TIM8 && !defined(__DOXYGEN__)
 extern hal_icu_driver_c ICUD8;
+#endif
+
+#if CH32_ICU_USE_TIM9 && !defined(__DOXYGEN__)
+extern hal_icu_driver_c ICUD9;
+#endif
+
+#if CH32_ICU_USE_TIM10 && !defined(__DOXYGEN__)
+extern hal_icu_driver_c ICUD10;
+#endif
+
+#if CH32_ICU_USE_TIM11 && !defined(__DOXYGEN__)
+extern hal_icu_driver_c ICUD11;
+#endif
+
+#if CH32_ICU_USE_TIM12 && !defined(__DOXYGEN__)
+extern hal_icu_driver_c ICUD12;
 #endif
 
 #ifdef __cplusplus

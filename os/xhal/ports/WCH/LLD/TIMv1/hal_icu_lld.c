@@ -72,6 +72,22 @@ hal_icu_driver_c ICUD5;
 hal_icu_driver_c ICUD8;
 #endif
 
+#if CH32_ICU_USE_TIM9 || defined(__DOXYGEN__)
+hal_icu_driver_c ICUD9;
+#endif
+
+#if CH32_ICU_USE_TIM10 || defined(__DOXYGEN__)
+hal_icu_driver_c ICUD10;
+#endif
+
+#if CH32_ICU_USE_TIM11 || defined(__DOXYGEN__)
+hal_icu_driver_c ICUD11;
+#endif
+
+#if CH32_ICU_USE_TIM12 || defined(__DOXYGEN__)
+hal_icu_driver_c ICUD12;
+#endif
+
 /*===========================================================================*/
 /* Driver local functions.                                                   */
 /*===========================================================================*/
@@ -393,6 +409,30 @@ void icu_lld_init(void) {
   ICUD8.tim       = CH32_TIM8;
   ICUD8.max_atrlr = (CH32_TIM8_IS_32BITS == TRUE) ? 0xFFFFFFFFU : 0xFFFFU;
 #endif
+
+#if CH32_ICU_USE_TIM9
+  icuObjectInit(&ICUD9);
+  ICUD9.tim       = CH32_TIM9;
+  ICUD9.max_atrlr = (CH32_TIM9_IS_32BITS == TRUE) ? 0xFFFFFFFFU : 0xFFFFU;
+#endif
+
+#if CH32_ICU_USE_TIM10
+  icuObjectInit(&ICUD10);
+  ICUD10.tim       = CH32_TIM10;
+  ICUD10.max_atrlr = (CH32_TIM10_IS_32BITS == TRUE) ? 0xFFFFFFFFU : 0xFFFFU;
+#endif
+
+#if CH32_ICU_USE_TIM11
+  icuObjectInit(&ICUD11);
+  ICUD11.tim       = CH32_TIM11;
+  ICUD11.max_atrlr = (CH32_TIM11_IS_32BITS == TRUE) ? 0xFFFFFFFFU : 0xFFFFU;
+#endif
+
+#if CH32_ICU_USE_TIM12
+  icuObjectInit(&ICUD12);
+  ICUD12.tim       = CH32_TIM12;
+  ICUD12.max_atrlr = (CH32_TIM12_IS_32BITS == TRUE) ? 0xFFFFFFFFU : 0xFFFFU;
+#endif
 }
 
 /**
@@ -464,6 +504,38 @@ msg_t icu_lld_start(hal_icu_driver_c *icup) {
   }
 #endif
 
+#if CH32_ICU_USE_TIM9
+  if (&ICUD9 == icup) {
+    rccEnableTIM9(true);
+    rccResetTIM9();
+    icup->clock = CH32_TIM9_CLOCK;
+  }
+#endif
+
+#if CH32_ICU_USE_TIM10
+  if (&ICUD10 == icup) {
+    rccEnableTIM10(true);
+    rccResetTIM10();
+    icup->clock = CH32_TIM10_CLOCK;
+  }
+#endif
+
+#if CH32_ICU_USE_TIM11
+  if (&ICUD11 == icup) {
+    rccEnableTIM11(true);
+    rccResetTIM11();
+    icup->clock = CH32_TIM11_CLOCK;
+  }
+#endif
+
+#if CH32_ICU_USE_TIM12
+  if (&ICUD12 == icup) {
+    rccEnableTIM12(true);
+    rccResetTIM12();
+    icup->clock = CH32_TIM12_CLOCK;
+  }
+#endif
+
   if (icu_lld_configure(icup, cfg)) {
     icu_lld_stop(icup);
     return HAL_RET_CONFIG_ERROR;
@@ -518,6 +590,30 @@ void icu_lld_stop(hal_icu_driver_c *icup) {
 #if CH32_ICU_USE_TIM8
   if (&ICUD8 == icup) {
     rccDisableTIM8();
+  }
+#endif
+
+#if CH32_ICU_USE_TIM9
+  if (&ICUD9 == icup) {
+    rccDisableTIM9();
+  }
+#endif
+
+#if CH32_ICU_USE_TIM10
+  if (&ICUD10 == icup) {
+    rccDisableTIM10();
+  }
+#endif
+
+#if CH32_ICU_USE_TIM11
+  if (&ICUD11 == icup) {
+    rccDisableTIM11();
+  }
+#endif
+
+#if CH32_ICU_USE_TIM12
+  if (&ICUD12 == icup) {
+    rccDisableTIM12();
   }
 #endif
 }
