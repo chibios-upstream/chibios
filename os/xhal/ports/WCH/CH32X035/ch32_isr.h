@@ -56,6 +56,36 @@
 #define CH32_DMA1_CH8_NUMBER                44U
 
 /*
+ * I2C units.
+ */
+#define CH32_I2C1_EVENT_HANDLER             Vector78
+#define CH32_I2C1_EVENT_NUMBER              30U
+#define CH32_I2C1_ERROR_HANDLER             Vector7C
+#define CH32_I2C1_ERROR_NUMBER              31U
+
+/*
+ * TIM units.
+ */
+#define CH32_TIM1_BRK_HANDLER               Vector88
+#define CH32_TIM1_BRK_NUMBER                34U
+#define CH32_TIM1_UP_HANDLER                Vector8C
+#define CH32_TIM1_UP_NUMBER                 35U
+#define CH32_TIM1_TRGCO_HANDLER             Vector90
+#define CH32_TIM1_TRGCO_NUMBER              36U
+#define CH32_TIM1_CC_HANDLER                Vector94
+#define CH32_TIM1_CC_NUMBER                 37U
+#define CH32_TIM2_UP_HANDLER                Vector98
+#define CH32_TIM2_UP_NUMBER                 38U
+#define CH32_TIM2_CC_HANDLER                VectorCC
+#define CH32_TIM2_CC_NUMBER                 51U
+#define CH32_TIM2_TRGCO_HANDLER             VectorD0
+#define CH32_TIM2_TRGCO_NUMBER              52U
+#define CH32_TIM2_BRK_HANDLER               VectorD4
+#define CH32_TIM2_BRK_NUMBER                53U
+#define CH32_TIM3_HANDLER                   VectorD8
+#define CH32_TIM3_NUMBER                    54U
+
+/*
  * USART units.
  */
 #define CH32_USART1_HANDLER                 Vector80
