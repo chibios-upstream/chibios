@@ -44,6 +44,12 @@
  */
 #define HSEM_SHARED_REGISTERS           31U
 
+/**
+ * @brief   Number of this core in the lock registers: 0 is the V3F, 1 is the
+ *          V5F.
+ */
+#define HSEM_THIS_CORE                  ((uint32_t)RISCV_QINGKE_STK_INDEX)
+
 /*===========================================================================*/
 /* Driver pre-compile time settings.                                         */
 /*===========================================================================*/
@@ -92,16 +98,35 @@ static inline void hsemUnlockX(uint32_t n) {
 
   __asm__ volatile ("fence iorw, iorw" : : : "memory");
 
-  /* The word releasing it must carry the core number, it is the one in the
-     register without the lock bit.*/
-  HSEM->RX[n] = HSEM->RX[n] & 0x7FFFFFFFU;
+  /* The word releasing it must carry the core number and the process number,
+     which is zero after a lock by a read.*/
+  HSEM->RX[n] = HSEM_THIS_CORE << 8;
+}
+
+/**
+ * @brief   Releases all the semaphores locked by this core.
+ * @details A core that is started again alone could have been stopped while
+ *          it was holding some of them. Those of the other core are not
+ *          touched.
+ * @note    @p hsemInit() does it. To be called before, if a semaphore is used
+ *          earlier than that, also by @p hsemSharedModify().
+ *
+ * @special
+ */
+static inline void hsemReleaseAllX(void) {
+
+  __asm__ volatile ("fence iorw, iorw" : : : "memory");
+
+  /* Key, any process number, the number of this core.*/
+  HSEM->CLR = (0x5AA5U << 16) | (1U << 12) | (HSEM_THIS_CORE << 8);
 }
 
 /**
  * @brief   Changes some bits of a register used by both the cores.
  * @details The interrupts are masked and a hardware semaphore is held for
- *          the time of the read-modify-write. The other core waits for as
- *          long, its interrupts masked too.
+ *          the time of the read-modify-write. The state of the interrupts
+ *          is restored between two attempts to lock it: the other core could
+ *          win many of them.
  * @note    It can be called from any context, including before the
  *          initialization of the kernel.
  * @note    The wait has no limit: a core must not be stopped or reset alone
@@ -121,6 +146,9 @@ static inline void hsemSharedModify(volatile uint32_t *regp,
   __asm__ volatile ("fence.i" : : : "memory");
 
   while (!hsemTryLockX(HSEM_SHARED_REGISTERS)) {
+    __asm__ volatile ("csrs mstatus, %0" : : "r" (mstatus & 8U) : "memory");
+    __asm__ volatile ("csrci mstatus, 8" : : : "memory");
+    __asm__ volatile ("fence.i" : : : "memory");
   }
   *regp = (*regp & ~clear) | set;
 
@@ -140,6 +168,8 @@ static inline void hsemSharedModify(volatile uint32_t *regp,
 extern "C" {
 #endif
   void hsemInit(void);
+  msg_t hsemWaitS(threads_queue_t *tqp, systime_t *startp,
+                  sysinterval_t *timeoutp);
   msg_t hsemLockTimeout(uint32_t n, sysinterval_t timeout);
   void hsemUnlock(uint32_t n);
 #ifdef __cplusplus

@@ -25,6 +25,7 @@
 #include "ch.h"
 #include "ch32h417.h"
 #include "ch32_isr.h"
+#include "ch32_hsem.h"
 #include "ch32_ipc.h"
 #include "ch32_ipcq.h"
 
@@ -80,27 +81,25 @@ static inline uint32_t *ipcq_slot(ipcq_header_t *hp, uint32_t n) {
 }
 
 /**
- * @brief   Time left of a timeout.
- */
-static sysinterval_t ipcq_time_left(systime_t start, sysinterval_t timeout) {
-  sysinterval_t elapsed;
-
-  if ((timeout == TIME_IMMEDIATE) || (timeout == TIME_INFINITE)) {
-    return timeout;
-  }
-  elapsed = chTimeDiffX(start, chVTGetSystemTimeX());
-
-  return (elapsed < timeout) ? (timeout - elapsed) : TIME_IMMEDIATE;
-}
-
-/**
- * @brief   Copies a message, word by word then the bytes left.
+ * @brief   Copies a message, four words at a time, then the words and the
+ *          bytes left.
  * @note    Nothing is read or written past the size of the message.
  */
 static inline void ipcq_copy(uint32_t *dp, const uint32_t *sp, uint32_t size) {
   uint8_t *dbp;
   const uint8_t *sbp;
 
+  while (size >= 16U) {
+    uint32_t w0 = sp[0], w1 = sp[1], w2 = sp[2], w3 = sp[3];
+
+    dp[0] = w0;
+    dp[1] = w1;
+    dp[2] = w2;
+    dp[3] = w3;
+    dp   += 4;
+    sp   += 4;
+    size -= 16U;
+  }
   while (size >= 4U) {
     *dp++ = *sp++;
     size -= 4U;
@@ -125,9 +124,14 @@ static void ipcq_end_init(ipcq_end_t *ep, void *buf, uint32_t tx, uint32_t rx) {
   ep->flag = tx;
   chThdQueueObjectInit(&ep->waiting);
 
-  chSysLock();
+  /* The interrupt handler of this core finds a complete object. There is no
+     critical zone: the kernel could not be running yet.*/
+  __asm__ volatile ("" : : : "memory");
   ipcq_ends[rx] = ep;
-  chSysUnlock();
+
+  /* If this core has been started again alone it could have been stopped
+     before signaling a change: the other one checks the queue again.*/
+  ipcSignalX(IPC_QUEUES_CHANNEL(IPC_OTHER_CORE), tx);
 }
 
 /*===========================================================================*/
@@ -226,17 +230,18 @@ msg_t ipcqSendTimeout(ipcq_end_t *ep, const void *mp, sysinterval_t timeout) {
   chSysLock();
   start = chVTGetSystemTimeX();
 
-  while ((hp->wr - hp->rd) >= hp->depth) {
-    sysinterval_t left = ipcq_time_left(start, timeout);
-
-    if (left == TIME_IMMEDIATE) {
+  /* Other threads can have sent something during a wait.*/
+  while (true) {
+    wr = hp->wr;
+    if ((wr - hp->rd) < hp->depth) {
+      break;
+    }
+    if (hsemWaitS(&ep->waiting, &start, &timeout) != MSG_OK) {
       chSysUnlock();
       return MSG_TIMEOUT;
     }
-    (void)chThdEnqueueTimeoutS(&ep->waiting, left);
   }
 
-  wr = hp->wr;
   ipcq_copy(ipcq_slot(hp, wr), (const uint32_t *)mp, hp->size);
 
   /* The message before the counter, and the counter before the check. The
@@ -278,17 +283,18 @@ msg_t ipcqReceiveTimeout(ipcq_end_t *ep, void *mp, sysinterval_t timeout) {
   chSysLock();
   start = chVTGetSystemTimeX();
 
-  while (hp->wr == hp->rd) {
-    sysinterval_t left = ipcq_time_left(start, timeout);
-
-    if (left == TIME_IMMEDIATE) {
+  /* Other threads can have received something during a wait.*/
+  while (true) {
+    rd = hp->rd;
+    if (hp->wr != rd) {
+      break;
+    }
+    if (hsemWaitS(&ep->waiting, &start, &timeout) != MSG_OK) {
       chSysUnlock();
       return MSG_TIMEOUT;
     }
-    (void)chThdEnqueueTimeoutS(&ep->waiting, left);
   }
 
-  rd = hp->rd;
   IPCQ_FENCE();
   ipcq_copy((uint32_t *)mp, ipcq_slot(hp, rd), hp->size);
 

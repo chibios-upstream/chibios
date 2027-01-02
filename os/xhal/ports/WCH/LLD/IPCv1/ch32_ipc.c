@@ -148,6 +148,8 @@ void ipcReset(void) {
 /**
  * @brief   Starts receiving from a channel on this core.
  * @note    Flags set by the other core before this call are received.
+ * @note    @p ipcStart() and @p ipcStop() of a channel must not be called by
+ *          two threads at the same time.
  *
  * @param[in] ch        channel number
  * @param[in] cb        callback, called with the flags received
@@ -175,6 +177,8 @@ void ipcStart(uint32_t ch, ipccallback_t cb) {
 
 /**
  * @brief   Stops receiving from a channel.
+ * @note    The threads waiting on the queues are not woken up if the channel
+ *          is the one of the queues.
  *
  * @param[in] ch        channel number
  *
