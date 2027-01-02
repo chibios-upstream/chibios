@@ -112,6 +112,7 @@ print('''
 #define CH5_HFCK_PWR_CTRL   (*(volatile uint8_t *)0x4000100AU)
 #define CH5_SAFE_MODE       (*(volatile uint8_t *)0x40001010U)
 #define CH5_PIN_ALTERNATE   (*(volatile uint16_t *)0x40001018U)
+#define CH5_PIN_CONFIG      (*(volatile uint16_t *)0x4000101AU)
 #define CH5_CHIP_ID         (*(volatile const uint8_t *)0x40001041U)
 #define CH5_SAFE_ACCESS     (*(volatile uint8_t *)0x40001040U)
 #define CH5_PLL_CONFIG      (*(volatile uint8_t *)0x4000104BU)
@@ -133,6 +134,9 @@ print('''
 #define CH5_FLASH_SCK_SEL   (1U << 4)
 #define CH5_PIN_UART0       (1U << 4)
 #define CH5_PIN_INTX        (1U << 13)
+#define CH5_PIN_USB_EN      (1U << 7)
+#define CH5_UDP_PU_EN       (1U << 6)
+#define USBFS_BASE          0x40008000U
 #define CH5_UART_MCR_INT_OE (1U << 3)
 #define CH5_UART_MCR_LOOP   (1U << 4)
 #define CH5_UART_IER_RX     (1U << 0)

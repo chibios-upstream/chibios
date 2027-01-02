@@ -18,8 +18,8 @@
  * @file    USBFSv2/wch_usbfs.h
  * @brief   WCH USBFS registers layout header.
  * @details Device mode registers of the full speed USB controller of the
- *          CH32X035 and CH32X033 (chapter 18), CH592 (chapter 17) and
- *          CH572 and CH570 (chapter 16).
+ *          CH32X035 and CH32X033 (chapter 18), CH592 (chapter 17),
+ *          CH572 and CH570 (chapter 16) and CH587 (chapter 18).
  *          Endpoints 5 to 7 have their registers in a second bank.
  * @note    This is not the USBFS controller of CH32V20x and CH32V205, whose
  *          endpoint registers are laid out differently.
@@ -34,6 +34,9 @@
 /* Registry checks for robustness.*/
 #if !defined(WCH_USBFS_CH5)
 #error "WCH_USBFS_CH5 not defined in registry"
+#endif
+#if (WCH_USBFS_CH5 == TRUE) && !defined(WCH_USBFS_WIDE_DMA)
+#error "WCH_USBFS_WIDE_DMA not defined in registry"
 #endif
 
 /**
@@ -66,9 +69,11 @@ typedef struct {
 #endif
 } wch_usbfs_ep_t;
 
-/* DMA registers have a four-byte stride on both variants. CH5 uses
-   a halfword SRAM offset and reserves the high halfword of each slot.*/
-#if WCH_USBFS_CH5 == TRUE
+/* DMA registers have a four-byte stride on all variants. CH5 uses
+   a halfword SRAM offset and reserves the high halfword of each slot,
+   except for the devices with WCH_USBFS_WIDE_DMA, where the offset is part
+   of a word.*/
+#if (WCH_USBFS_CH5 == TRUE) && (WCH_USBFS_WIDE_DMA == FALSE)
 typedef struct {
   volatile uint16_t         ADDR;
   uint16_t                  RESERVED02;
@@ -118,9 +123,9 @@ typedef struct {
 WCH_USBFS_ASSERT(sizeof(wch_usbfs_ep_t) == 4U);
 WCH_USBFS_ASSERT(sizeof(wch_usbfs_dma_t) == 4U);
 WCH_USBFS_ASSERT(offsetof(wch_usbfs_t, RX_LEN) == 0x08U);
-WCH_USBFS_ASSERT(offsetof(wch_usbfs_t, UEP_DMA[3].ADDR) == 0x1CU);
+WCH_USBFS_ASSERT(offsetof(wch_usbfs_t, UEP_DMA[3]) == 0x1CU);
 WCH_USBFS_ASSERT(offsetof(wch_usbfs_t, UEP[4].CTRL) == 0x32U);
-WCH_USBFS_ASSERT(offsetof(wch_usbfs_t, UEP_DMA_H[2].ADDR) == 0x5CU);
+WCH_USBFS_ASSERT(offsetof(wch_usbfs_t, UEP_DMA_H[2]) == 0x5CU);
 WCH_USBFS_ASSERT(offsetof(wch_usbfs_t, UEP_H[2].CTRL) == 0x6EU);
 WCH_USBFS_ASSERT(offsetof(wch_usbfs_t, UEPX_MOD) == 0x70U);
 #undef WCH_USBFS_ASSERT

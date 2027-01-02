@@ -52,6 +52,12 @@
 #define CH5_LLE_NUMBER              21U
 
 /*
+ * USB full-speed device.
+ */
+#define CH5_USBFS_HANDLER           Vector58
+#define CH5_USBFS_NUMBER            22U
+
+/*
  * UART units.
  */
 #define CH5_UART0_HANDLER           Vector68
