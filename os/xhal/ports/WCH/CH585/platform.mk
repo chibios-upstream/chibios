@@ -25,6 +25,7 @@ HALCONF := $(strip $(shell grep -E "\#define" $(XHALCONFDIR)/xhalconf.h))
 endif
 
 # Drivers compatible with the platform.
+include $(CHIBIOS)/os/xhal/ports/WCH/LLD/ADCv2/driver.mk
 include $(CHIBIOS)/os/xhal/ports/WCH/LLD/GPIOv3/driver.mk
 include $(CHIBIOS)/os/xhal/ports/WCH/LLD/BLERADIOv1/driver.mk
 include $(CHIBIOS)/os/xhal/ports/WCH/LLD/UARTv1/driver.mk

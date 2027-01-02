@@ -31,6 +31,95 @@
 
 #define TEST_SIO                SIOD0
 
+#if defined(CH587W)
+/* Settings for the pads and the supply.*/
+#define CFG_PADS                (ADC_CFG_CLK_DIV6 | CH5_ADC_BUF_EN)
+
+/* Settings of the fastest conversions.*/
+#define CFG_FAST                (ADC_CFG_CLK_DIV4 | CH5_ADC_BUF_EN)
+
+/* Settings of the temperature sensor.*/
+#define CFG_SENSOR              (ADC_CFG_CLK_DIV6 | ADC_CFG_SENSOR)
+
+/* Setting of the register CONVERT in all the groups.*/
+#define TEST_CONVERT            ADC_CONVERT_TIME_128
+
+/* The supply in mV with the gain 1/2, the reference voltage is 1.2 V.*/
+#define SUPPLY(v)               ((((v) - 1024U) * 1200U) / 1024U)
+
+/* Values of the temperature sensor for 100 degrees.*/
+#define SENSOR_SLOPE            126
+
+/* A pad with its pull-up reads above the first value, one with its pull-down
+   below the second one.*/
+#define LEVEL_HIGH              3500U
+#define LEVEL_LOW               1400U
+
+/* Clock of the PLL.*/
+#define PLL_CLOCK                                                           \
+  (CH5_HCLK == 78000000U ? 624000000U : 480000000U)
+
+/* Clocks of the ADC from the slowest to the fastest.*/
+static const struct {
+  uint8_t                       cfg;
+  uint32_t                      clock;
+} clocks[] = {
+  {ADC_CFG_CLK_DIV6, PLL_CLOCK / 6U},
+  {ADC_CFG_CLK_DIV5, PLL_CLOCK / 5U},
+  {ADC_CFG_CLK_DIV4, PLL_CLOCK / 4U}
+};
+#define NUM_CLOCKS              (sizeof clocks / sizeof clocks[0])
+#define CLOCK_PADS              clocks[0].clock
+#define CLOCK_FAST              clocks[NUM_CLOCKS - 1U].clock
+
+/* Clock cycles in two conversions.*/
+#define CONVERSION2             282U
+
+/* Gains, as value of the sensor relative to the one with its settings, in
+   eighths.*/
+static const struct {
+  uint8_t                       cfg;
+  uint8_t                       gain8;
+} gains[] = {
+  {ADC_CFG_GAIN_1_2, 4U},
+  {ADC_CFG_GAIN_1,   8U}
+};
+
+static const struct {
+  ioportid_t                    port;
+  uint8_t                       pad;
+  uint8_t                       channel;
+} pads[] = {
+  {GPIOA, 4U,  ADC_CHANNEL_IN0},
+  {GPIOA, 5U,  ADC_CHANNEL_IN1},
+  {GPIOA, 12U, ADC_CHANNEL_IN2},
+  {GPIOA, 13U, ADC_CHANNEL_IN3},
+  {GPIOA, 14U, ADC_CHANNEL_IN4},
+  {GPIOA, 3U,  ADC_CHANNEL_IN6},
+  {GPIOA, 2U,  ADC_CHANNEL_IN7},
+  {GPIOA, 1U,  ADC_CHANNEL_IN8},
+  {GPIOA, 0U,  ADC_CHANNEL_IN9},
+  {GPIOA, 6U,  ADC_CHANNEL_IN10},
+  {GPIOA, 7U,  ADC_CHANNEL_IN11},
+  {GPIOA, 8U,  ADC_CHANNEL_IN12},
+  {GPIOA, 9U,  ADC_CHANNEL_IN13},
+  {GPIOC, 0U,  ADC_CHANNEL_IN14},
+  {GPIOC, 1U,  ADC_CHANNEL_IN15},
+  {GPIOC, 2U,  ADC_CHANNEL_IN16},
+  {GPIOC, 3U,  ADC_CHANNEL_IN17},
+  {GPIOC, 4U,  ADC_CHANNEL_IN18}
+};
+#define NUM_PADS                (sizeof pads / sizeof pads[0])
+
+/* An interval is the time between two samples.*/
+#define INTERVAL_ROWS           FALSE
+
+/* Number of channels in the queue.*/
+#define QUEUE_SIZE(cfg2)        ((((cfg2) >> CH5_ADC_SCAN_NUM_POS) & 15U) +  \
+                                 (((cfg2) & CH5_ADC_SCAN_NUM_H) != 0U ?     \
+                                  17U : 1U))
+
+#else /* CH592 */
 /* Settings for the pads and the supply.*/
 #define CFG_PADS                (ADC_CFG_CLK_3M2 | CH5_ADC_BUF_EN)
 
@@ -103,6 +192,7 @@ static const struct {
 
 /* Number of channels in the queue.*/
 #define QUEUE_SIZE(cfg2)        ((((cfg2) >> CH5_ADC_SCAN_NUM_POS) & 15U) + 1U)
+#endif
 
 /* Cycles of HCLK in a conversion without pauses.*/
 #define CYCLES(clock)           ((uint32_t)(((uint64_t)CH5_HCLK *           \
@@ -569,6 +659,13 @@ static void circular_callback(void *ip) {
 static size_t queue_size(size_t n, size_t depth, bool rows) {
   size_t repeat = rows ? 1U : CH5_ADC_MAX_CHANNELS / n;
 
+#if defined(CH587W)
+  /* The halves are converted one by one, without a pause with an interval.*/
+  if ((n > 1U) && (depth > 1U)) {
+    repeat = 1U;
+  }
+#endif
+
   /* As many samples between two interrupts as possible.*/
   if (repeat > (depth / 2U)) {
     repeat = depth / 2U;
@@ -747,7 +844,7 @@ static unsigned spin(void) {
  * Circular conversions.
  */
 static void test_circular(void) {
-  static const uint8_t lengths[] = {1U, 2U, 3U, 5U, 7U, 12U};
+  static const uint8_t lengths[] = {1U, 2U, 3U, 5U, 7U, CH5_ADC_MAX_CHANNELS};
   static const uint16_t depths[] = {1U, 2U, 4U, 6U, 10U, 14U, 24U, 26U, 48U};
   uint8_t channels[5];
   size_t i, j, idle;
@@ -757,7 +854,9 @@ static void test_circular(void) {
   for (i = 0U; i < sizeof lengths; i++) {
     short_buffers(lengths[i]);
     for (j = 0U; j < (sizeof depths / sizeof depths[0]); j++) {
-      circular(CFG_FAST, 0U, 256U, lengths[i], depths[j], 4U);
+      if (((size_t)lengths[i] * depths[j]) <= BUFFER_SIZE) {
+        circular(CFG_FAST, 0U, 256U, lengths[i], depths[j], 4U);
+      }
     }
   }
 

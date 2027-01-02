@@ -42,6 +42,18 @@
  * @name    CH585M and CH587W capabilities
  * @{
  */
+/* ADC attributes. The queue of a scan has up to this number of channels. The
+   DMA addresses are offsets into the SRAM, whose size limits them. The type
+   selects the register layout. The driver has not been tried on the CH585.*/
+#if defined(CH587W)
+#define CH5_HAS_ADC1                TRUE
+#define CH5_ADC_TYPE                587U
+#define CH5_ADC_MAX_CHANNELS        22U
+#define CH5_ADC_SRAM_SIZE           (256U * 1024U)
+#else
+#define CH5_HAS_ADC1                FALSE
+#endif
+
 /* GPIO attributes. Masks of the pads bonded out in the package.*/
 #define CH5_GPIOA_MASK              0x00FFFFU
 #define CH5_GPIOB_MASK              0xFFFFFFU

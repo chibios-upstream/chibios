@@ -40,6 +40,7 @@
 /* ADC attributes. The queue of a scan has up to this number of channels. The
    DMA addresses are offsets into the SRAM, whose size limits them.*/
 #define CH5_HAS_ADC1                TRUE
+#define CH5_ADC_TYPE                592U
 #define CH5_ADC_MAX_CHANNELS        12U
 #define CH5_ADC_SRAM_SIZE           (26U * 1024U)
 

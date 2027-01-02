@@ -31,6 +31,7 @@
 /* Driver constants.                                                         */
 /*===========================================================================*/
 
+#if (CH5_ADC_TYPE == 592U) || defined(__DOXYGEN__)
 /**
  * @name    Available analog channels
  * @note    Not all the inputs are bonded out in all the packages.
@@ -81,6 +82,83 @@
  * @note    To be combined with a clock selection.
  */
 #define ADC_CFG_SENSOR          (CH5_ADC_DIFF_EN | ADC_CFG_GAIN_2)
+#endif /* CH5_ADC_TYPE == 592U */
+
+#if CH5_ADC_TYPE == 587U
+/**
+ * @name    Available analog channels
+ * @note    Not all the inputs are bonded out in all the packages.
+ * @{
+ */
+#define ADC_CHANNEL_IN0         0U  /**< @brief External analog input 0.    */
+#define ADC_CHANNEL_IN1         1U  /**< @brief External analog input 1.    */
+#define ADC_CHANNEL_IN2         2U  /**< @brief External analog input 2.    */
+#define ADC_CHANNEL_IN3         3U  /**< @brief External analog input 3.    */
+#define ADC_CHANNEL_IN4         4U  /**< @brief External analog input 4.    */
+#define ADC_CHANNEL_IN5         5U  /**< @brief External analog input 5.    */
+#define ADC_CHANNEL_IN6         6U  /**< @brief External analog input 6.    */
+#define ADC_CHANNEL_IN7         7U  /**< @brief External analog input 7.    */
+#define ADC_CHANNEL_IN8         8U  /**< @brief External analog input 8.    */
+#define ADC_CHANNEL_IN9         9U  /**< @brief External analog input 9.    */
+#define ADC_CHANNEL_IN10        10U /**< @brief External analog input 10.   */
+#define ADC_CHANNEL_IN11        11U /**< @brief External analog input 11.   */
+#define ADC_CHANNEL_IN12        12U /**< @brief External analog input 12.   */
+#define ADC_CHANNEL_IN13        13U /**< @brief External analog input 13.   */
+#define ADC_CHANNEL_IN14        14U /**< @brief External analog input 14.   */
+#define ADC_CHANNEL_IN15        15U /**< @brief External analog input 15.   */
+#define ADC_CHANNEL_IN16        16U /**< @brief External analog input 16.   */
+#define ADC_CHANNEL_IN17        17U /**< @brief External analog input 17.   */
+#define ADC_CHANNEL_IN18        18U /**< @brief External analog input 18.   */
+#define ADC_CHANNEL_IN19        19U /**< @brief External analog input 19.   */
+#define ADC_CHANNEL_IN20        20U /**< @brief External analog input 20.   */
+#define ADC_CHANNEL_IN21        21U /**< @brief External analog input 21.   */
+#define ADC_CHANNEL_VBAT        22U /**< @brief Supply voltage.             */
+#define ADC_CHANNEL_SENSOR      23U /**< @brief Temperature sensor.         */
+#define ADC_CHANNEL_NFC         24U /**< @brief NFC field energy.           */
+/** @} */
+
+/**
+ * @name    Clock selections, for the field @p cfg of a conversion group
+ * @note    Divider of the PLL clock, which is 480 MHz or, with HCLK at 78 MHz,
+ *          624 MHz. The divider 3 is for 480 MHz only.
+ * @note    A conversion takes 12.5 clock cycles plus the sample time.
+ * @{
+ */
+#define ADC_CFG_CLK_DIV6        (1U << 6)   /**< @brief 80 or 104 MHz.      */
+#define ADC_CFG_CLK_DIV5        (0U << 6)   /**< @brief 96 or 124.8 MHz.    */
+#define ADC_CFG_CLK_DIV4        (3U << 6)   /**< @brief 120 or 156 MHz.     */
+#define ADC_CFG_CLK_DIV3        (2U << 6)   /**< @brief 160 MHz.            */
+/** @} */
+
+/**
+ * @name    Gain selections, for the field @p cfg of a conversion group
+ * @{
+ */
+#define ADC_CFG_GAIN_1_2        (0U << 4)   /**< @brief Gain 1/2, -6 dB.    */
+#define ADC_CFG_GAIN_1          (1U << 4)   /**< @brief Gain 1, 0 dB.       */
+/** @} */
+
+/**
+ * @name    Sample times, for the field @p convert of a conversion group
+ * @note    In clock cycles of the ADC plus a half.
+ * @{
+ */
+#define ADC_CONVERT_TIME_14     (0U << 4)   /**< @brief 14.5 cycles.        */
+#define ADC_CONVERT_TIME_19     (1U << 4)   /**< @brief 19.5 cycles.        */
+#define ADC_CONVERT_TIME_22     (2U << 4)   /**< @brief 22.5 cycles.        */
+#define ADC_CONVERT_TIME_27     (3U << 4)   /**< @brief 27.5 cycles.        */
+#define ADC_CONVERT_TIME_32     (4U << 4)   /**< @brief 32.5 cycles.        */
+#define ADC_CONVERT_TIME_40     (5U << 4)   /**< @brief 40.5 cycles.        */
+#define ADC_CONVERT_TIME_67     (6U << 4)   /**< @brief 67.5 cycles.        */
+#define ADC_CONVERT_TIME_128    (7U << 4)   /**< @brief 128.5 cycles.       */
+/** @} */
+
+/**
+ * @brief   Settings of the temperature sensor, for the field @p cfg.
+ * @note    To be combined with a clock selection.
+ */
+#define ADC_CFG_SENSOR          (CH5_ADC_DIFF_EN | ADC_CFG_GAIN_1)
+#endif /* CH5_ADC_TYPE == 587U */
 
 /*===========================================================================*/
 /* Driver pre-compile time settings.                                         */
@@ -150,9 +228,22 @@ typedef uint32_t adcerror_t;
 /*===========================================================================*/
 
 /**
+ * @brief   Fields of the ADC driver structure on the CH587W only.
+ */
+#if (CH5_ADC_TYPE == 587U) || defined(__DOXYGEN__)
+#define adc_lld_driver_fields_587                                           \
+  /* Size of the halves of a circular buffer if they are converted one by   \
+     one, otherwise zero.*/                                                 \
+  uint32_t                  split;
+#else
+#define adc_lld_driver_fields_587
+#endif
+
+/**
  * @brief   Low level fields of the ADC driver structure.
  */
 #define adc_lld_driver_fields                                               \
+  adc_lld_driver_fields_587                                                 \
   /* Pointer to the ADC registers block.*/                                  \
   CH5_ADC_TypeDef           *adc;                                           \
   /* Scan settings of the conversion in progress.*/                         \
@@ -176,11 +267,13 @@ typedef uint32_t adcerror_t;
      CH5_ADC_BUF_EN for the input buffer, CH5_ADC_DIFF_EN for differential  \
      inputs or CH5_ADC_OFFSET_TEST.*/                                       \
   uint8_t                   cfg;                                            \
-  /* ADC CONVERT register initialization data, zero or CH5_ADC_GAIN2.*/     \
+  /* ADC CONVERT register initialization data, a sample time on the CH587W, \
+     zero or CH5_ADC_GAIN2 on the CH592.*/                                  \
   uint8_t                   convert;                                        \
-  /* Time between the starts of two sequences in units of 16 HCLK cycles,   \
-     up to 256, it must be longer than the conversions of a sequence. Zero  \
-     is for conversions without pauses.*/                                   \
+  /* Interval of the conversions in units of 16 HCLK cycles, up to 256. It  \
+     is the time between two samples on the CH587W and the time between the \
+     starts of two sequences on the CH592, in both cases longer than what   \
+     is converted in it. Zero is for conversions without pauses.*/          \
   uint16_t                  interval;                                       \
   /* The first @p num_channels elements are the sequence of channels.*/     \
   uint8_t                   channels[CH5_ADC_MAX_CHANNELS]

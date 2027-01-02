@@ -36,6 +36,44 @@
   CH585_CHECK((offsetof(t, f) == (n)) && (sizeof(((t *)0)->f) == (w)), f)
 
 typedef struct {
+  volatile uint8_t         CHANNEL;
+  volatile uint8_t         CFG;
+  volatile uint8_t         CONVERT;
+  volatile uint8_t         TEM_SENSOR;
+  volatile uint16_t        DATA;
+  volatile uint8_t         INT_FLAG;
+  uint8_t               reserved7[2];
+  volatile uint8_t         CTRL_DMA;
+  volatile uint8_t         DMA_IF;
+  volatile uint8_t         AUTO_CYCLE;
+  volatile uint32_t        DMA_NOW;
+  volatile uint32_t        DMA_BEG;
+  volatile uint32_t        DMA_END;
+  volatile uint32_t        SCAN_CFG1;
+  volatile uint32_t        SCAN_CFG2;
+  uint8_t               reserved32[200];
+  volatile uint32_t        SCAN_CFG3;
+  volatile uint32_t        SCAN_CFG4;
+} CH5_ADC_TypeDef;
+
+CH585_FIELD(CH5_ADC_TypeDef, CHANNEL, 0x00U, 1U);
+CH585_FIELD(CH5_ADC_TypeDef, CFG, 0x01U, 1U);
+CH585_FIELD(CH5_ADC_TypeDef, CONVERT, 0x02U, 1U);
+CH585_FIELD(CH5_ADC_TypeDef, TEM_SENSOR, 0x03U, 1U);
+CH585_FIELD(CH5_ADC_TypeDef, DATA, 0x04U, 2U);
+CH585_FIELD(CH5_ADC_TypeDef, INT_FLAG, 0x06U, 1U);
+CH585_FIELD(CH5_ADC_TypeDef, CTRL_DMA, 0x09U, 1U);
+CH585_FIELD(CH5_ADC_TypeDef, DMA_IF, 0x0AU, 1U);
+CH585_FIELD(CH5_ADC_TypeDef, AUTO_CYCLE, 0x0BU, 1U);
+CH585_FIELD(CH5_ADC_TypeDef, DMA_NOW, 0x0CU, 4U);
+CH585_FIELD(CH5_ADC_TypeDef, DMA_BEG, 0x10U, 4U);
+CH585_FIELD(CH5_ADC_TypeDef, DMA_END, 0x14U, 4U);
+CH585_FIELD(CH5_ADC_TypeDef, SCAN_CFG1, 0x18U, 4U);
+CH585_FIELD(CH5_ADC_TypeDef, SCAN_CFG2, 0x1CU, 4U);
+CH585_FIELD(CH5_ADC_TypeDef, SCAN_CFG3, 0xE8U, 4U);
+CH585_FIELD(CH5_ADC_TypeDef, SCAN_CFG4, 0xECU, 4U);
+
+typedef struct {
   volatile uint32_t        DIR;
   volatile const uint32_t  PIN;
   volatile uint32_t        OUT;
@@ -159,9 +197,32 @@ CH585_FIELD(CH5_UART_TypeDef, ADR, 0x0FU, 1U);
    runs at 624 MHz if CH5_PLL_624M is set and at 480 MHz if not. The WCH clock
    setup polls CH5_CLK_READY and the WCH startup code sets CH5_FLASH_SCK_RUN.
    Both have no name there and are not in the datasheet.*/
+#define ADC1                ((CH5_ADC_TypeDef *)0x40001058U)
 #define GPIOC               ((CH5_GPIO_TypeDef *)0x400011A0U)
 #define GPIOC_IRQ           ((CH5_GPIOIRQ_TypeDef *)0x40001190U)
 #define CH5_GPIOC_IRQ_EN    (*(volatile uint32_t *)0x40001190U)
+#define CH5_ADC_POWER_ON    (1U << 0)
+#define CH5_ADC_BUF_EN      (1U << 1)
+#define CH5_ADC_DIFF_EN     (1U << 2)
+#define CH5_ADC_OFFSET_TEST (1U << 3)
+#define CH5_ADC_PGA_FAST    (1U << 5)
+#define CH5_ADC_START       (1U << 0)
+#define CH5_ADC_TIME_MASK   0x70U
+#define CH5_ADC_SENSOR_ON   (1U << 7)
+#define CH5_ADC_DMA_EN      (1U << 0)
+#define CH5_ADC_DMA_LOOP    (1U << 2)
+#define CH5_ADC_IE_DMA_END  (1U << 3)
+#define CH5_ADC_CONT_EN     (1U << 6)
+#define CH5_ADC_AUTO_EN     (1U << 7)
+#define CH5_ADC_IF_DMA_END  (1U << 3)
+#define CH5_ADC_IF_END      (1U << 4)
+#define CH5_ADC_SCAN_NUM_H  (1U << 22)
+#define CH5_ADC_SCAN_EN     (1U << 23)
+#define CH5_ADC_SCAN_NUM_POS 24U
+#define CH5_ADC_SCAN_SEL    (1U << 28)
+#define CH5_ADC_IE_SCAN_END (1U << 29)
+#define CH5_ADC_IF_SCAN_END (1U << 31)
+#define CH5_ADC_CALIBRATION (*(volatile const uint32_t *)0x000FF014U)
 #define CH5_PLL_624M        (1U << 7)
 #define CH5_CLK_READY       (1U << 11)
 #define CH5_CLK_PLL_NO_GATE (1U << 12)

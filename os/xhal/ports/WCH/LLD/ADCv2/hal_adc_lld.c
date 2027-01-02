@@ -36,7 +36,11 @@
 
 /* Settings that the application can select.*/
 #define ADC_CFG_USER                ((uint8_t)~CH5_ADC_POWER_ON)
+#if CH5_ADC_TYPE == 587U
+#define ADC_CONVERT_USER            CH5_ADC_TIME_MASK
+#else
 #define ADC_CONVERT_USER            CH5_ADC_GAIN2
+#endif
 
 /* DMA control while no conversion is active. A conversion that ends while it is
    being stopped sets its flag, which causes interrupts if no interrupt is
@@ -67,6 +71,15 @@ hal_adc_driver_c ADCD1;
 /* Driver local variables and types.                                         */
 /*===========================================================================*/
 
+/**
+ * @brief   Type of the DMA address registers.
+ */
+#if CH5_ADC_TYPE == 587U
+typedef uint32_t adcdma_t;
+#else
+typedef uint16_t adcdma_t;
+#endif
+
 #if (ADC_USE_CONFIGURATIONS != TRUE) || defined(__DOXYGEN__)
 /**
  * @brief   Driver default configuration.
@@ -92,8 +105,29 @@ static const hal_adc_config_t adc_default_config = {
 static void adc_lld_set_queue(hal_adc_driver_c *adcp,
                               const adc_conversion_group_t *grpp,
                               size_t repeat) {
-  uint32_t scan[2] = {0U, 0U};
   size_t i, channels = (size_t)grpp->num_channels, n = channels * repeat;
+#if CH5_ADC_TYPE == 587U
+  uint32_t high = 0U, scan[3] = {0U, 0U, 0U};
+
+  for (i = 1U; i < n; i++) {
+    uint32_t channel = grpp->channels[i % channels];
+    unsigned field   = i - 1U;
+
+    /* The second register has five of the fields.*/
+    high |= ((channel >> 4) & 1U) << field;
+    if (field >= 13U) {
+      field += 3U;
+    }
+    scan[field / 8U] |= (channel & 15U) << ((field % 8U) * 4U);
+  }
+
+  adcp->scan           = scan[1] | CH5_ADC_SCAN_SEL | CH5_ADC_SCAN_EN |
+                         (((uint32_t)(n - 1U) & 15U) << CH5_ADC_SCAN_NUM_POS) |
+                         ((n > 16U) ? CH5_ADC_SCAN_NUM_H : 0U);
+  adcp->adc->SCAN_CFG3 = scan[2];
+  adcp->adc->SCAN_CFG4 = high;
+#else
+  uint32_t scan[2] = {0U, 0U};
 
   for (i = 1U; i < n; i++) {
     scan[(i - 1U) / 8U] |= (uint32_t)grpp->channels[i % channels] <<
@@ -102,14 +136,18 @@ static void adc_lld_set_queue(hal_adc_driver_c *adcp,
 
   adcp->scan           = scan[1] | CH5_ADC_SCAN_SEL |
                          ((uint32_t)(n - 1U) << CH5_ADC_SCAN_NUM_POS);
+#endif
   adcp->adc->CHANNEL   = grpp->channels[0];
   adcp->adc->SCAN_CFG1 = scan[0];
 }
 
 /**
  * @brief   Clears the end of scan flag.
- * @details Only the byte with the flag is written. This does not change the
- *          sequence or the interrupt enable, which are in the other bytes.
+ * @details Only the byte with the flag is written. On the CH592 this does not
+ *          change the sequence or the interrupt enable, which are in the other
+ *          bytes. On the CH587W the byte also has a part of the settings, and
+ *          writing it starts the sequence again, which is harmless for a
+ *          single channel only.
  *
  * @param[in] adcp      pointer to the @p hal_adc_driver_c object
  */
@@ -117,8 +155,61 @@ CC_FORCE_INLINE
 static inline void adc_lld_clear_scan(hal_adc_driver_c *adcp) {
   volatile uint8_t *flagp = (volatile uint8_t *)&adcp->adc->SCAN_CFG2 + 3;
 
+#if CH5_ADC_TYPE == 587U
+  uint8_t cfg;
+
+  /* A handler with a higher priority could have started another conversion,
+     the interrupt is enabled for a single channel only.*/
+  chSysLockFromISR();
+  cfg = *flagp;
+  if ((cfg & (uint8_t)(CH5_ADC_IE_SCAN_END >> 24)) != 0U) {
+    *flagp = cfg;
+  }
+  chSysUnlockFromISR();
+#else
   *flagp = (uint8_t)(CH5_ADC_IF_SCAN_END >> 24);
+#endif
 }
+
+#if (CH5_ADC_TYPE == 587U) || defined(__DOXYGEN__)
+/**
+ * @brief   Continues with the other half of a circular buffer.
+ * @details With an interval only the addresses are changed and there is no
+ *          pause, if this is done before the next conversion ends. Otherwise
+ *          it is not known how many conversions have been missed, and the
+ *          sequence is started again with its first channel.
+ *
+ * @param[in] adcp      pointer to the @p hal_adc_driver_c object
+ * @return              The half that has been completed.
+ * @retval false        if it is the first one.
+ * @retval true         if it is the second one.
+ */
+static bool adc_lld_next_half(hal_adc_driver_c *adcp) {
+  CH5_ADC_TypeDef *adc = adcp->adc;
+  uint8_t ctrl = adc->CTRL_DMA;
+  bool second  = adc->DMA_BEG == adcp->half;
+  bool restart = ((ctrl & CH5_ADC_AUTO_EN) == 0U) ||
+                 ((adc->DMA_IF & CH5_ADC_IF_END) != 0U);
+  uint32_t start = second ? (adcp->half - adcp->split) : adcp->half;
+
+  if (restart) {
+    adc->CTRL_DMA  = ADC_CTRL_DMA_IDLE;
+    adc->CONVERT   = adcp->grpp->convert & ADC_CONVERT_USER;
+    adc->SCAN_CFG2 = adcp->scan | CH5_ADC_IF_SCAN_END;
+  }
+  adc->DMA_BEG = start;
+  adc->DMA_END = start + adcp->split;
+  adc->DMA_IF  = restart ? ADC_DMA_IF_ALL : CH5_ADC_IF_DMA_END;
+  if (restart) {
+    adc->CTRL_DMA = ctrl;
+    if ((ctrl & CH5_ADC_AUTO_EN) == 0U) {
+      adc->CONVERT = (adcp->grpp->convert & ADC_CONVERT_USER) | CH5_ADC_START;
+    }
+  }
+
+  return second;
+}
+#endif
 
 /*===========================================================================*/
 /* Driver interrupt handlers.                                                */
@@ -164,6 +255,9 @@ void adc_lld_init(void) {
   ADCD1.adc  = ADC1;
   ADCD1.scan = 0U;
   ADCD1.half = 0U;
+#if CH5_ADC_TYPE == 587U
+  ADCD1.split = 0U;
+#endif
 #endif
 }
 
@@ -284,8 +378,11 @@ void adc_lld_set_callback(hal_adc_driver_c *adcp, drv_cb_t cb) {
  *          queue holds the sequence as many times as possible, but not more
  *          than in the half, so that there are less interrupts. The event is
  *          late by less than one queue if the half is not a multiple of it.
- *          With an interval the sequence is there once, because the timer
- *          starts a complete scan.
+ *          On the CH592 with an interval the sequence is there once, because
+ *          the timer starts a complete scan.
+ * @note    On the CH587W clearing the flag of the scan starts the sequence
+ *          again, which is harmless for a single channel. With more of them
+ *          the halves are converted one by one instead.
  *
  * @param[in] adcp      pointer to the @p hal_adc_driver_c object
  * @param[in] grpnum    number of the conversion group
@@ -328,11 +425,23 @@ msg_t adc_lld_start_conversion(hal_adc_driver_c *adcp, unsigned grpnum,
   size       = channels * depth * sizeof (adcsample_t);
   ctrl       = CH5_ADC_IE_DMA_END | CH5_ADC_DMA_EN;
   adcp->half = 0U;
+#if CH5_ADC_TYPE == 587U
+  adcp->split = 0U;
+#endif
   if (adcp->state == ADC_ACTIVE_CIRCULAR) {
     ctrl |= CH5_ADC_DMA_LOOP;
     if (depth > 1U) {
       adcp->half = start + (size / 2U);
+#if CH5_ADC_TYPE == 587U
+      if (channels > 1U) {
+        size        = size / 2U;
+        adcp->split = size;
+        ctrl       &= ~CH5_ADC_DMA_LOOP;
+      }
+      else {
+#else
       if (grpp->interval == 0U) {
+#endif
         repeat = CH5_ADC_MAX_CHANNELS / channels;
         if (repeat > (depth / 2U)) {
           repeat = depth / 2U;
@@ -345,13 +454,14 @@ msg_t adc_lld_start_conversion(hal_adc_driver_c *adcp, unsigned grpnum,
   adc->CONVERT = grpp->convert & ADC_CONVERT_USER;
   adc_lld_set_queue(adcp, grpp, repeat);
   adc->SCAN_CFG2 = adcp->scan | CH5_ADC_IF_SCAN_END |
-                   (adcp->half != 0U ? CH5_ADC_IE_SCAN_END : 0U);
+                   (((ctrl & CH5_ADC_DMA_LOOP) != 0U) && (adcp->half != 0U) ?
+                    CH5_ADC_IE_SCAN_END : 0U);
 
   /* Writing the start address also sets the current one. The flags could be
      from the old addresses or from a conversion that ended while it was being
      stopped.*/
-  adc->DMA_BEG = (uint16_t)start;
-  adc->DMA_END = (uint16_t)(start + size);
+  adc->DMA_BEG = (adcdma_t)start;
+  adc->DMA_END = (adcdma_t)(start + size);
   adc->DMA_IF  = ADC_DMA_IF_ALL;
 
   if (grpp->interval == 0U) {
@@ -404,6 +514,17 @@ void adc_lld_serve_interrupt(hal_adc_driver_c *adcp) {
 
   scan = adc->SCAN_CFG2 & (CH5_ADC_IE_SCAN_END | CH5_ADC_IF_SCAN_END);
 
+#if CH5_ADC_TYPE == 587U
+  if ((adcp->split != 0U) && ((adc->DMA_IF & CH5_ADC_IF_DMA_END) != 0U)) {
+    if (adc_lld_next_half(adcp)) {
+      _adc_isr_full_code_i(adcp);
+    }
+    else {
+      _adc_isr_half_code_i(adcp);
+    }
+  }
+  else
+#endif
   if ((adc->DMA_IF & CH5_ADC_IF_DMA_END) != 0U) {
     /* The end of the buffer takes priority over a pending half.*/
     adc->DMA_IF = CH5_ADC_IF_DMA_END;
