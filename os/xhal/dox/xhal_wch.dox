@@ -25,6 +25,7 @@
  * | Generic CH582F | V4A | 64 bits | 448 / 32 | `RT-XHAL-CH582F` | SIOD0 PB7 / PB4 |
  * | CH572D, CH570D | V3C | 32 bits | 240 / 12 | `RT-XHAL-CH572D` | SIOD1 PA3 / PA2 |
  * | Generic CH585M | V3C | 32 bits | 448 / 128 | `RT-XHAL-CH585M` | SIOD0 PB7 / PB4 |
+ * | Generic CH587W | V3C | 32 bits | 960 / 256 | `RT-XHAL-CH585M` | SIOD0 PB7 / PB4 |
  *
  * From the repository root use `riscv-none-elf-gcc` (tested with GCC
  * 15.2). For WCH's prefix select `TOOLCHAIN=riscv32-wch-elf` with a
@@ -35,16 +36,17 @@
  * @code{.sh}
  * make -C demos/WCH/RT-XHAL-CH32V205R-EVT
  * make -C demos/WCH/RT-XHAL-CH572D CHIP=CH570D
+ * make -C demos/WCH/RT-XHAL-CH585M CHIP=CH587W
  * make -C demos/WCH/RT-QINGKE-KERNEL-TEST -f make/ch572.make
  * @endcode
  *
  * - For a kernel test select `make/ch32v205.make`, `make/ch32v407.make`,
  *   `make/ch32x035.make`, `make/ch570.make`, `make/ch572.make`,
- *   `make/ch582.make`,
- *   `make/ch585.make` or `make/ch592.make`. These tests supply their own
- *   tick handler and need no XHAL. Read `test_log` with the debugger. Clear
- *   `test_log.magic` before reset because `.noinit` can preserve a previous
- *   result if the new image fails before `main`.
+ *   `make/ch582.make`, `make/ch585.make`, `make/ch587.make` or
+ *   `make/ch592.make`. These tests supply their own tick handler and need
+ *   no XHAL. Read `test_log` with the debugger. Clear `test_log.magic`
+ *   before reset because `.noinit` can preserve a previous result if the
+ *   new image fails before `main`.
  * - For a console, cross TX to RX, share ground and use 115200 8N1.
  *   At the CH32 receiver idle prompt send one byte within ten seconds.
  *   Check for failures or a skipped idle check. `+++ done` only marks
@@ -52,11 +54,16 @@
  *   fit flash.
  * - Leave PB9 open on the CH32V407V board. The self-test uses its internal
  *   pulls to check the port and to generate edges.
- * - Leave PA8 open on the WeAct, CH582F and CH585M boards. The self-test
- *   uses internal pulls to generate edges and UART loopback to exercise
- *   the FIFO. Wait for `CH592F PASS`, `CH582F PASS` or `CH585M PASS`
- *   before sending echo data. On the CH582F and CH585M connect PB7 to the
- *   adapter RX and PB4 to its TX.
+ * - Leave PA8 open on the WeAct, CH582F, CH585M and CH587W boards. The
+ *   self-test uses internal pulls to generate edges and UART loopback to
+ *   exercise the FIFO. Wait for `CH592F PASS`, `CH582F PASS`,
+ *   `CH585M PASS` or `CH587W PASS` before sending echo data. On the
+ *   CH582F, CH585M and CH587W connect PB7 to the adapter RX and PB4 to its
+ *   TX. The debugger connector of WCH's CH587W-R0 board carries the other
+ *   UART0 pins, PA14 and PA15.
+ * - `RT-XHAL-CH585M` builds for the `GENERIC_CH585M` board, or for
+ *   `GENERIC_CH587W` with `CHIP=CH587W`. Each has its own build directory.
+ *   An image for the other chip stops in the clock setup.
  * - `RT-XHAL-CH572D` builds for the `GENERIC_CH572D` board, or for
  *   `GENERIC_CH570D` with `CHIP=CH570D`. Each has its own build directory.
  *   Leave PA8 open on the CH572D and PA9 on the CH570D. The self-test
@@ -196,6 +203,26 @@
  *   52 MHz. A wrong chip ID, an unpowered source or a failed readback stops
  *   the core in `chSysHalt()` before @p main() with nothing on the console.
  *   `ch0.dbg.panic_msg` then points to `CH585 clock`.
+ * - **CH587** uses the hook, the reset clock, the checks and the crystal
+ *   setup of the CH585. The load field is one bit shorter, so
+ *   `CH5_HSE_CAP_PF` starts at 10 pF. The system divider sees the whole
+ *   PLL clock and `PLL_CONFIG` selects one of two PLL modes. `CH5_SYSCLK`
+ *   divides 624 MHz by eight for 78 MHz, the default, or 480 MHz by five,
+ *   six or eight for 96, 80 or 60 MHz. The code sets the PLL mode and waits
+ *   for the clock ready flag, still on the reset clock. The flag goes off
+ *   for less than 50us when the mode changes. Then the code sets the flash
+ *   timing and the new clock and waits for the flag again. Both waits are
+ *   limited. The flag and the flash timing are from the WCH clock setup, the
+ *   datasheet does not describe them. If the flag stays clear or a setting
+ *   does not read back, the code returns to the previous clock and calls
+ *   `chSysHalt()`. `ch0.dbg.panic_msg` then points to `CH587 clock`. If the
+ *   new clock stops after the switch, the core can stand still without this
+ *   message. Start the image from a reset. If an earlier program left the
+ *   core on the PLL in the other mode, the mode changes under the running
+ *   core, which is not safe. The port also does not turn on peripheral
+ *   clocks that an earlier program turned off. The WCH startup code turns
+ *   most of them off. The datasheet allows at most 50 MHz below 2.3 V. The
+ *   port does not offer such a clock and does not check the supply.
  * - **CH572 and CH570** use the same hook and the same protected writes.
  *   `CH5_SYSCLK` selects one of four profiles. 6.4 MHz (the reset clock)
  *   and 16 MHz divide the 32 MHz crystal by five and two. 60 MHz, which
@@ -225,9 +252,9 @@
  *   reset. A reset clears the bit too.
  *
  * Kernel tests assume reset clocks of 8 MHz on the CH32V205 and CH32X035,
- * 20 MHz on the CH32V407, 6.4 MHz on CH582 and CH592 and 5.33 MHz on CH585.
- * The CH585 tests use a 200 Hz tick because critical sections can exceed one
- * millisecond at that clock. Use
+ * 20 MHz on the CH32V407, 6.4 MHz on CH582 and CH592 and 5.33 MHz on CH585
+ * and CH587. The tests of these two use a 200 Hz tick because critical
+ * sections can exceed one millisecond at that clock. Use
  * 200 Hz on CH582 and CH592 too when all the debug options are enabled, and
  * set it in both `UDEFS` and `UADEFS`. The CH570 and CH572 tests instead use
  * a late hook in `demos/WCH/common/ch57x/ch57x_clock.c`. It skips the switch
@@ -257,10 +284,10 @@
  *
  * @section wch_irq Following an interrupt
  *
- * For CH582, CH592 and CH585 UART0, `ch5_isr.h` pairs IRQ 26 with `Vector68`.
- * Multiply the PFIC number by four and write the byte offset in hexadecimal.
- * The number already includes the core slots. SysTick is IRQ 12
- * (`Vector30`) and the software interrupt is IRQ 14 (`Vector38`).
+ * For UART0 of the CH582, CH592, CH585 and CH587, `ch5_isr.h` pairs IRQ 26
+ * with `Vector68`. Multiply the PFIC number by four and write the byte offset
+ * in hexadecimal. The number already includes the core slots. SysTick is
+ * IRQ 12 (`Vector30`) and the software interrupt is IRQ 14 (`Vector38`).
  *
  * 1. In `mtvec` mode 3 the hardware table `_vectors` holds addresses.
  *    An ordinary IRQ enters `__port_irq_entry` in `chcoreasm.S`.
@@ -308,6 +335,7 @@
  * | GPIOv3, CH582 | As on CH592 for UART0. Set `CH5_PIN_INTX`, which maps PB22 and PB23 to interrupt bits 8 and 9. There is no `SET` register, see below. |
  * | GPIOv3, CH572 and CH570 | Clear `CH5_PIN_UART1` in `CH5_PIN_ALTERNATE_H` for TX on PA3 and RX on PA2. Clear bit 2 of `CH5_PIN_ALTERNATE` to enable the digital input of PA2, a set bit turns it off. Pull PA2 up and set PA3 high before making it an output. Port A is the only port. It has 12 pads, PA0 to PA11, and each pad number is its interrupt bit. PA0 and PA1 are the debug pins and the USB data lines. |
  * | GPIOv3, CH585 | As on CH592 for UART0. Clear `CH5_PIN_INTX` too, which keeps PB8 and PB9 on interrupt bits 8 and 9. PB16 to PB23 have no events. |
+ * | GPIOv3, CH587 | As on CH585. Port C adds PC0 to PC17. The driver supports events on PC0 to PC15. The chip has interrupts on PC16 and PC17 too, they are not supported. PC7 and PC8 are the CC pins of USB PD. They have a pull-down of about 5.1 kOhm that is on after a reset, the internal pull-up is too weak against it. |
  *
  * GPIOv1 has PAL events on the V407 only, GPIOv2 has none. On the V407 pads
  * with the same number share an EXTI line: disable the event of one before
@@ -316,7 +344,9 @@
  * Re-enable a masked level event once its source clears. If the both-edge
  * bit reads back clear, the ISR arms the edge opposite the sampled input.
  * CH582 and CH585 have no `EDGE_TYPE` register, so both-edge events always
- * use this software re-arm. Fast transitions may coalesce. CH582 also has
+ * use this software re-arm. The driver works in the same way on the CH587
+ * and does not use its edge type registers. Fast transitions may coalesce.
+ * CH582 also has
  * no `SET` register. PAL then changes `OUT` in a short critical section, so
  * a pad write is slower there. An interrupt handler has to enter its
  * prologue before it writes pads. `palWritePort()` stores the whole latch
@@ -326,7 +356,11 @@
  *   interrupt and DMA controls. Reading `STATR` then `DATAR` clears idle
  *   and receive errors and can consume a byte. Avoid independent register
  *   reads, including automatic debugger refresh. `TXE` allows a refill.
- *   Wait for `TC` before changing a half-duplex direction.
+ *   Wait for `TC` before changing a half-duplex direction. After setting a
+ *   callback write the event enable mask, even if it does not change: enabled
+ *   RX events whose interrupt was served without a callback are notified
+ *   then, if they are still pending. Setting the callback alone does not
+ *   notify them.
  * - **TIMv1 on V205 and X035** has the GPT, ICU and PWM drivers. The V205 has
  *   TIM1 to TIM4, the counter of TIM4 has 32 bits. The signals of TIM1 are
  *   AF0, those of TIM2 to TIM4 are AF1, capture inputs included: use
@@ -347,7 +381,8 @@
  *   `xmcuconf.h`. The injected groups are not supported.
  * - **CANv1 on V205** drives CAN1 as `CAND1`. Parts whose lot number has a
  *   zero as fifth digit have no CAN. The time segment 2 and the jump width
- *   go up to 16 time units, on the V407 up to 8 and 4.
+ *   go up to 16 time units, on the V407 up to 8 and 4. On both, frames that
+ *   arrive before `drvStart()` has returned can be discarded.
  * - **SPIv1 on V205 and X035** drives SPI1 and SPI2 as `SPID1` and `SPID2`
  *   on the V205, SPI1 as `SPID1` on the X035. SPI1 takes the DMA1 channels 2
  *   and 3, SPI2 the channels 4 and 5. On the V205 the signals are AF5, inputs
@@ -356,6 +391,14 @@
  *   `CH32_IRQ_SPI2_PRIORITY` in `xmcuconf.h`, the driver defaults do not fit.
  *   WCH requires CPOL=1, SPI mode 2 or 3, on both devices for a slave that
  *   transmits, a slave that only receives can use any mode.
+ *   Received frames are lost if other channels of the DMA controller keep the
+ *   receive channel waiting for too long. The driver looks for it every 2 ms,
+ *   or every system tick if that is longer. If frames are missing at the end
+ *   of a master transfer in two checks, it ends the transfer with an error:
+ *   the callback sees `HAL_DRV_STATE_ERROR`, the synchronous functions return
+ *   `MSG_RESET`. Slave and circular transfers are not checked. Set
+ *   `CH32_SPI_SPI1_DMA_PRIORITY` above the priority of the other channels in
+ *   order to make a loss less likely.
  * - **I2Cv1** is a master, up to 400 kHz, on the V205 as `I2CD1` and `I2CD2`,
  *   on the V407 and the X035 as `I2CD1`. I2C1 takes the DMA1 channels 6 and 7,
  *   I2C2 the channels 4 and 5, which are those of SPI2. The lines need external
@@ -370,13 +413,25 @@
  *   in a read can hold SDA low, then every transfer returns `HAL_RET_HW_BUSY`.
  *   Stop the driver, make SCL an output and clock it up to nine times until SDA
  *   is high, then set the pads back and start the driver.
+ * - **RTCv1 on V205** drives the RTC as `RTCD1`, a 32 bits seconds counter
+ *   without calendar, with one alarm. Select the clock with `CH32_RTCSEL` and
+ *   enable it with `CH32_LSI_ENABLED` or `CH32_LSE_ENABLED`, both are off by
+ *   default. The LSE needs `CH32_LSECLK` in `board.h`. The LSI is not accurate,
+ *   use the LSE to keep the time. The interrupt priorities are 0 to 3 only, set
+ *   `CH32_IRQ_RTC_PRIORITY` in `xmcuconf.h`.
+ *   `RTC_ALARM()` makes the value for `rtcSetAlarm()` from a time in seconds
+ *   since the UNIX epoch, it must be later than the current time. The alarm
+ *   triggers when that second starts. Set it again after a reset or a restart
+ *   of the driver.
  * - **UARTv1 on CH5xx** has an eight-byte FIFO with a four-byte receive
  *   trigger. `MCR` gates interrupt output. Reading `LSR` consumes error
  *   flags, so the driver saves them even when checking TX. `THRE` signals
  *   FIFO empty and `TEMT` includes the shifter. RX idle requires an
  *   enabled `SIO_EV_RX_IDLE` and observed activity. Its virtual timer
  *   waits 48 bit times rounded up to ticks plus one tick. For a live
- *   signal level, read the pad.
+ *   signal level, read the pad. UART0 of the CH587 has a 32 byte FIFO and
+ *   a trigger at 16 bytes. The driver receives into all of it and puts up
+ *   to eight bytes in the transmit FIFO.
  * - **UARTv1 on CH572 and CH570** drives the only UART, as SIOD1. `IER` has
  *   no reset bit. The datasheet reserves the FIFO clear bits, but they
  *   clear both FIFOs on the CH572 and the CH570 used for testing. On
@@ -410,16 +465,28 @@
  *   driver in SRAM, as the CH582, CH585 and CH592 defaults do. The interrupt
  *   entry of the kernel and the error and enable functions of the driver
  *   still run from flash.
+ * - **EFLv1 on the V205 and X035/X033** programs 256-byte pages and erases
+ *   sectors of 2 KiB (V205) or 1 KiB (X035/X033) of the flash the firmware
+ *   runs from. Both run from `.ramtext` with all interrupts disabled, the fast
+ *   ones included. A page takes about 2.2 ms and a sector 6.6 ms on the V205
+ *   at 144 MHz, 1.9 ms and 3.4 ms on the X035 at 48 MHz. Link with
+ *   `--no-warn-rwx-segments`. A page is programmed once between two erases
+ *   unless `CH32_EFL_REWRITABLE` is set, which MFS needs. The driver does not
+ *   keep the application out of its own image, reserve the sectors for data in
+ *   the linker script. It does not start on a read-protected device.
  *
  * @section wch_radio Using the CH5xx Bluetooth LE radio
  *
- * One driver serves the CH572D, CH585M and CH592F. WCH specifies the CH570
- * without Bluetooth, a CH570D build with the radio stops with an error.
+ * One driver serves the CH572D, CH585M, CH587W and CH592F. WCH specifies the
+ * CH570 without Bluetooth, a CH570D build with the radio stops with an error.
+ * The registers and values for the CH587W are from the WCH package CH587EVT
+ * V1.3. The driver has been tried on a CH587W at 80 and 78 MHz.
  * Set `HAL_USE_BLE_RADIO` in `cfg/xhalconf.h` and `CH5_BLE_RADIO_USE_RADIO1`
  * in `cfg/xmcuconf.h`. The driver needs `CH5_SYSCLK` at 60 MHz on the CH572
- * and CH592 and at 78 or 52 MHz on the CH585, and counts its time with
- * SysTick. It supports LE 1M, and LE 2M if `CH5_BLE_RADIO_USE_LE_2M` is set.
- * That rate is off by default because it takes more SRAM.
+ * and CH592, at 78 or 52 MHz on the CH585 and at 80 or 78 MHz on the CH587,
+ * and counts its time with SysTick. It supports LE 1M, and LE 2M if
+ * `CH5_BLE_RADIO_USE_LE_2M` is set. That rate is off by default because it
+ * takes more SRAM.
  *
  * - `drvStart()` calibrates the transceiver. After a large change of
  *   temperature stop the driver and start it again.
@@ -435,11 +502,14 @@
  *   pending interrupts comes first.
  * - Keep critical sections and other handlers short. The driver allows for
  *   80 microseconds without its interrupt on the CH572, 56 on the CH592 and
- *   40 on the CH585, enough for the 1 kHz tick of a release build. The tick
- *   of a kernel with checks can take longer. An operation can then end as
- *   late, which a link layer has to accept as it accepts a lost packet. If
- *   nothing was to be sent then it ends as done, but the reported start of
- *   the packet is too late by the excess.
+ *   40 on the CH585 and CH587, enough for the 1 kHz tick of a release build.
+ *   The tick of a kernel with checks can take longer. Before a reply the CH572
+ *   allows for 45 microseconds only, because its transmitter turns on early.
+ *   The tick alone fits, a tick that also wakes a thread may not. An operation
+ *   can then end as late, which a link layer has to accept as it accepts a
+ *   lost packet. If nothing was to be sent then it ends as done. The reported
+ *   start of a packet is late by the time that the interrupt was held off,
+ *   `BLE_RADIO_TIME_ERROR` includes what the driver allows for.
  * - Software times the start of a first frame. The interrupt comes early by
  *   the time above and waits for the start, for up to about 90
  *   microseconds with interrupts masked.
@@ -451,7 +521,12 @@
  *   away from the answer to a frame. When it listens first, about one packet
  *   in 200 to 500 is lost and has to be repeated by the peer. A peer that
  *   sends in step with the start of the window can meet them more often, one
- *   packet in 40 was lost in a test with a CH592 sending to a CH572.
+ *   packet in 40 was lost in a test with a CH592 sending to a CH572. A CH587W
+ *   that opened its window at random times missed one packet in 420 from a
+ *   CH570D, and one in 35 of those that began at the worst moment.
+ * - On a CH587W a debug probe that is attached changes the clock registers.
+ *   The timer of the radio then runs at half the speed until a reset. Reset
+ *   the chip before a test of the radio and read the results from the UART.
  *
  * @section wch_usb USB device bring-up
  *
@@ -554,6 +629,7 @@
  * | ICU | ICUD1 to ICUD5, ICUD8 on TIM1 to TIM5, TIM8 | TIMv1 | - |
  * | PAL | Ports A to E, EXTI lines | GPIOv1 | - |
  * | PWM | PWMD1 to PWMD5, PWMD8 on TIM1 to TIM5, TIM8 | TIMv1 | - |
+ * | RTC | RTCD1 | RTCv1 | - |
  * | SIO | SIOD1 to SIOD10 | USARTv1 | - |
  * | SPI | SPID1 to SPID3 | SPIv1 | DMA1 2 to 5, DMA2 1 and 2 |
  * | TRNG | TRNGD1 | RNGv1 | - |
@@ -574,11 +650,25 @@
  *   `ethCH32GetFactoryAddressX()` returns the address programmed by WCH.
  * - **I2C** uses PB6 for SCL and PB7 for SDA, with `AFIO_PCFR1_I2C_RM` set
  *   PB8 and PB9. See the notes on I2Cv1 above.
+ * - **RTC** is a 32 bits seconds counter without calendar, with one alarm.
+ *   The clock is selected by `CH32_RTCSEL`. The LSI is not accurate, use the
+ *   LSE to keep the time.
+ *   `RTC_ALARM()` makes the value for `rtcSetAlarm()` from a time in seconds
+ *   since the UNIX epoch, it must be later than the current time. The alarm
+ *   triggers when that second starts. Set it again after a reset or a restart
+ *   of the driver.
  * - **SPI master** divides PCLK in another way when `SPI_HSCR_HSRXEN` is set
  *   in the `hscr` field: the codes of the `BR` field give 2, 3, 4 and so on up
  *   to 9, not the powers of two of the `SPI_CTLR1_BR_DIV_xxx` names. Without
  *   the bit the data read at 50 MHz is wrong, at 25 MHz it is right.
- * - **SPI** divides PCLK by 256 at most, 781 kHz with a 200 MHz PCLK.
+ * - **SPI** divides PCLK by 256 at most, 781 kHz with a 200 MHz PCLK. A
+ *   master transfer that lost received frames, because other DMA channels kept
+ *   the receive channel waiting, ends with an error.
+ * - **TRNG** combines 128 words of the generator for each word of output,
+ *   because its words repeat often and depend on each other. In the tests the
+ *   result had about as many repeats as random numbers have, this is no proof
+ *   of their quality: do not make keys from them alone. A word takes about
+ *   13 us with a SYSCLK of 400 MHz, and longer with a slower one.
  * - **WDG** cannot be stopped once it is started.
  *
  * The low power modes, the window watchdog, the backup registers, the
@@ -607,10 +697,11 @@
  *
  * | Device document | Where to look |
  * |-----------------|---------------|
- * | [CH32V205 reference manual](https://github.com/ch32-riscv-ug/CH32V205) | Clocks 3, PFIC 9, GPIO 10, USART 17, USBHS 22, CAN 25 |
+ * | [CH32V205 reference manual](https://github.com/ch32-riscv-ug/CH32V205) | Clocks 3, PFIC 9, GPIO 10, USART 17, USBHS 22, CAN 25, flash 27 |
  * | [CH32V407 reference manual](https://github.com/ch32-riscv-ug/CH32V407) | Clocks 3, PFIC 9, GPIO 10, flash 32 |
- * | [CH32X035 reference manual](https://github.com/openwch/ch32x035) | Clocks 3, PFIC 7, GPIO 8, USART 14, USBFS 18 |
+ * | [CH32X035 reference manual](https://github.com/openwch/ch32x035) | Clocks 3, PFIC 7, GPIO 8, USART 14, USBFS 18, flash 20 |
  * | [CH592](https://github.com/openwch/ch592) and [CH572/CH570](https://github.com/openwch/ch570) datasheets | Interrupts 3, safe access 4.2, GPIO 7, UART 9, USBFS 17 (CH592), 16 (CH572/CH570) |
  * | [CH583/CH582](https://github.com/openwch/ch583) datasheet | Interrupts 3, safe access 4.2, clocks 6, GPIO 7, UART 9 |
  * | [CH585](https://github.com/openwch/ch585) datasheet | Interrupts 3, safe access 4.2, clocks 6, GPIO 7, UART 9 |
+ * | CH587/CH586 datasheet (CH587DS1 V1.2) | Interrupts 3, safe access 4.2, clocks 6, GPIO 7, UART 9, pull-down of PC7 and PC8 17 |
  */
