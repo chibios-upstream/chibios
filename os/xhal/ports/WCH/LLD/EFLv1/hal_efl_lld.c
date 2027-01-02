@@ -20,8 +20,11 @@
  * @details The main memory is programmed in 256 bytes pages through the
  *          fast programming buffer and erased with the standard page
  *          erase, in 2kB sectors on the CH32V205 (reference manual
- *          sections 27.4.3 and 27.4.5) and in 1kB sectors on the CH32X035
- *          and CH32X033 (reference manual sections 20.4.3 and 20.4.5).
+ *          sections 27.4.3 and 27.4.5), in 1kB sectors on the CH32X035
+ *          and CH32X033 (reference manual sections 20.4.3 and 20.4.5) and
+ *          in 4kB sectors on the CH32V407 (reference manual sections
+ *          32.5.4 and 32.5.6). On the CH32V407 a request that does not
+ *          cover a whole page is programmed by half words (section 32.5.3).
  *          The operations run from RAM with the interrupts disabled, the
  *          fast ones of the advanced mode included: what the core does
  *          when it fetches from the flash while the controller is busy is
@@ -29,7 +32,13 @@
  * @note    The section numbers in this file are those of the CH32V205
  *          reference manual. The procedures of the CH32X035 manual are the
  *          same (chapter 20), its status register also has the boot area
- *          selection, which the driver leaves as it is.
+ *          selection, which the driver leaves as it is. The CH32V407
+ *          (chapter 32) has no buffer commands, a page is loaded by writing
+ *          it, and the page program has its own start bit.
+ * @note    The CH32V407 runs the code of the zero wait part of its flash
+ *          from RAM. The slow part, above it, can be neither read nor
+ *          executed during an operation, the interrupts are disabled there
+ *          as on the other devices.
  * @note    The memory of a read protected part cannot be programmed or
  *          erased by code in RAM (reference manual section 27.2.2), the
  *          driver does not start on such a part.
@@ -43,7 +52,7 @@
  *          @p --no-warn-rwx-segments.
  * @note    The fast 256 bytes erase and the block erase of the control
  *          register bit 23, 64kB on the CH32V205 and 32kB on the CH32X035,
- *          are not used.
+ *          or bit 18, 32kB on the CH32V407, are not used.
  *
  * @addtogroup HAL_EFL
  * @{
@@ -64,12 +73,16 @@
 
 #define CH32_EFL_PAGE_WORDS                 (CH32_FLASH_PAGE_SIZE / 4U)
 
+/* The memory can be programmed in units smaller than a page.*/
+#define CH32_EFL_HAS_HALF_WORDS                                             \
+  (CH32_FLASH_PROGRAM_SIZE < CH32_FLASH_PAGE_SIZE)
+
 /* Results of the RAM sequences, as a bit mask.*/
 #define CH32_EFL_RES_OK                     0U
 #define CH32_EFL_RES_TIMEOUT                1U
 #define CH32_EFL_RES_WRPRT                  2U
 
-/* Block erase bit of FLASH_CTLR, bit 23 named after the block size.*/
+/* Block erase bit of FLASH_CTLR, named after the block size.*/
 #if defined(FLASH_CTLR_BER64) || defined(__DOXYGEN__)
 #define CH32_EFL_CTLR_BER                   FLASH_CTLR_BER64
 #else
@@ -77,17 +90,28 @@
 #endif
 
 /* Operation bits of FLASH_CTLR, all cleared outside of an operation.*/
+#if defined(FLASH_CTLR_FTER) || defined(__DOXYGEN__)
 #define CH32_EFL_CTLR_OPS                                                   \
   (FLASH_CTLR_PER | FLASH_CTLR_MER | FLASH_CTLR_OBER | FLASH_CTLR_FTPG |    \
    FLASH_CTLR_FTER | CH32_EFL_CTLR_BER)
+#else
+#define CH32_EFL_CTLR_OPS                                                   \
+  (FLASH_CTLR_PG | FLASH_CTLR_PER | FLASH_CTLR_MER | FLASH_CTLR_OBPG |      \
+   FLASH_CTLR_OBER | FLASH_CTLR_FTPG | CH32_EFL_CTLR_BER)
+#endif
 
 /* Status acknowledge: EOP and WRPRTERR are cleared by writing one,
    FWAKE_FLAG is cleared by writing zero and is left unchanged by the one
-   written here (reference manual section 27.3.4).*/
+   written here (reference manual section 27.3.4). The CH32V407 does not
+   have it.*/
+#if defined(FLASH_STATR_FWAKE_FLAG) || defined(__DOXYGEN__)
 #define CH32_EFL_STATR_CLEAR                                                \
   (FLASH_STATR_EOP | FLASH_STATR_WRPRTERR | FLASH_STATR_FWAKE_FLAG)
 #define CH32_EFL_STATR_CLEAR_EOP                                            \
   (FLASH_STATR_EOP | FLASH_STATR_FWAKE_FLAG)
+#else
+#define CH32_EFL_STATR_CLEAR    (FLASH_STATR_EOP | FLASH_STATR_WRPRTERR)
+#endif
 
 /* Boot area selection and its lock, writable bits of FLASH_STATR on the
    CH32X035 (its reference manual, section 20.3.4).*/
@@ -121,6 +145,21 @@ _Static_assert(((((uint64_t)CH32_HCLK *
                 1000000U) <= 0x7FFFFFFFU,
                "CH32_EFL_PROGRAM_TIMEOUT_US too large for HCLK");
 
+/* Attributes of the memory.*/
+#if (CH32_FLASH_ERASED_WORD == 0xFFFFFFFFU) || defined(__DOXYGEN__)
+#define CH32_EFL_ATTR_ERASED                FLASH_ATTR_ERASED_IS_ONE
+#else
+#define CH32_EFL_ATTR_ERASED                0U
+#endif
+#if ((CH32_EFL_REWRITABLE) == TRUE) || defined(__DOXYGEN__)
+#define CH32_EFL_ATTR_REWRITABLE            FLASH_ATTR_REWRITABLE
+#else
+#define CH32_EFL_ATTR_REWRITABLE            0U
+#endif
+#define CH32_EFL_ATTRIBUTES                                                 \
+  (CH32_EFL_ATTR_ERASED | CH32_EFL_ATTR_REWRITABLE |                        \
+   FLASH_ATTR_MEMORY_MAPPED)
+
 /* Code that runs while the controller is busy: in RAM, never inlined or
    cloned into a caller in flash.*/
 #define CH32_EFL_RAMFUNC                                                    \
@@ -139,16 +178,18 @@ hal_efl_driver_c EFLD1;
 /* Driver local variables and types.                                         */
 /*===========================================================================*/
 
-static const flash_descriptor_t efl_lld_descriptor = {
-#if ((CH32_EFL_REWRITABLE) == TRUE) || defined(__DOXYGEN__)
-  .attributes       = FLASH_ATTR_ERASED_IS_ONE |
-                      FLASH_ATTR_MEMORY_MAPPED |
-                      FLASH_ATTR_REWRITABLE,
+/**
+ * @brief   Unit of the blank checks.
+ */
+#if CH32_EFL_HAS_HALF_WORDS
+typedef uint16_t ch32_efl_unit_t;
 #else
-  .attributes       = FLASH_ATTR_ERASED_IS_ONE |
-                      FLASH_ATTR_MEMORY_MAPPED,
+typedef uint32_t ch32_efl_unit_t;
 #endif
-  .page_size        = CH32_FLASH_PAGE_SIZE,
+
+static const flash_descriptor_t efl_lld_descriptor = {
+  .attributes       = CH32_EFL_ATTRIBUTES,
+  .page_size        = CH32_FLASH_PROGRAM_SIZE,
   .sectors_count    = CH32_FLASH_SIZE / CH32_FLASH_SECTOR_SIZE,
   .sectors          = NULL,
   .sectors_size     = CH32_FLASH_SECTOR_SIZE,
@@ -167,17 +208,18 @@ static const flash_descriptor_t efl_lld_descriptor = {
  * @note    Inlined in the RAM sequences.
  *
  * @param[in] flash     pointer to the flash controller
+ * @param[in] busy      busy flags to wait for
  * @param[in] start     counter value at the start of the operation
  * @param[in] limit     time limit in counter counts
  * @return              @p CH32_EFL_RES_TIMEOUT if the controller was busy
  *                      longer than the time limit.
  */
 static inline __attribute__((always_inline))
-uint32_t ch32_efl_wait_idle(FLASH_TypeDef *flash, uint32_t start,
-                            uint32_t limit) {
+uint32_t ch32_efl_wait(FLASH_TypeDef *flash, uint32_t busy, uint32_t start,
+                       uint32_t limit) {
   uint32_t res = CH32_EFL_RES_OK;
 
-  while ((flash->STATR & FLASH_STATR_BSY) != 0U) {
+  while ((flash->STATR & busy) != 0U) {
     if ((uint32_t)((uint32_t)HAL_LLD_GET_CNT_VALUE() - start) > limit) {
       res = CH32_EFL_RES_TIMEOUT;
     }
@@ -224,7 +266,8 @@ uint32_t ch32_efl_end_status(FLASH_TypeDef *flash) {
 
 /**
  * @brief   Programs a page through the fast programming buffer.
- * @details Reference manual section 27.4.5, steps 3 to 15. Runs from RAM
+ * @details Reference manual section 27.4.5, steps 3 to 15, section 32.5.6,
+ *          steps 3 to 10, for the CH32V407. Runs from RAM
  *          with the interrupts disabled, the previous state of the global
  *          interrupt enable is restored on return.
  *
@@ -248,26 +291,37 @@ static uint32_t ch32_efl_ram_program_page(FLASH_TypeDef *flash,
   start = (uint32_t)HAL_LLD_GET_CNT_VALUE();
 
   /* No operation in progress, then the fast programming mode.*/
-  res = ch32_efl_wait_idle(flash, start, limit);
+  res = ch32_efl_wait(flash, FLASH_STATR_BSY, start, limit);
   ch32_efl_clear_status(flash, CH32_EFL_STATR_CLEAR);
   flash->CTLR |= FLASH_CTLR_FTPG;
 
+#if CH32_FLASH_HAS_PAGE_BUFFER == TRUE
   /* Clearing the buffer.*/
   flash->CTLR |= FLASH_CTLR_BUFRST;
-  res |= ch32_efl_wait_idle(flash, start, limit);
+  res |= ch32_efl_wait(flash, FLASH_STATR_BSY, start, limit);
   ch32_efl_clear_status(flash, CH32_EFL_STATR_CLEAR_EOP);
 
   /* Loading the buffer, one word at a time at consecutive addresses.*/
   for (i = 0U; i < CH32_EFL_PAGE_WORDS; i++) {
     dst[i] = src[i];
     flash->CTLR |= FLASH_CTLR_BUFLOAD;
-    res |= ch32_efl_wait_idle(flash, start, limit);
+    res |= ch32_efl_wait(flash, FLASH_STATR_BSY, start, limit);
   }
 
   /* Programming the page.*/
   flash->ADDR = (uint32_t)dst;
   flash->CTLR |= FLASH_CTLR_STRT;
-  res |= ch32_efl_wait_idle(flash, start, limit);
+#else
+  /* Loading the page, one word at a time at consecutive addresses.*/
+  for (i = 0U; i < CH32_EFL_PAGE_WORDS; i++) {
+    dst[i] = src[i];
+    res |= ch32_efl_wait(flash, FLASH_STATR_WR_BSY, start, limit);
+  }
+
+  /* Programming the page, its address is the one of the words.*/
+  flash->CTLR |= FLASH_CTLR_PGSTRT;
+#endif
+  res |= ch32_efl_wait(flash, FLASH_STATR_BSY, start, limit);
   res |= ch32_efl_end_status(flash);
   flash->CTLR &= ~FLASH_CTLR_FTPG;
 
@@ -278,9 +332,51 @@ static uint32_t ch32_efl_ram_program_page(FLASH_TypeDef *flash,
   return res;
 }
 
+#if CH32_EFL_HAS_HALF_WORDS || defined(__DOXYGEN__)
+/**
+ * @brief   Programs a half word.
+ * @details Reference manual section 32.5.3 of the CH32V407. Runs from RAM
+ *          with the interrupts disabled, the previous state of the global
+ *          interrupt enable is restored on return.
+ *
+ * @param[in] flash     pointer to the flash controller
+ * @param[in] dst       half word address in the main memory
+ * @param[in] data      the half word
+ * @param[in] limit     time limit in counter counts
+ * @return              A mask of @p CH32_EFL_RES_TIMEOUT and
+ *                      @p CH32_EFL_RES_WRPRT.
+ */
+CH32_EFL_RAMFUNC
+static uint32_t ch32_efl_ram_program_half_word(FLASH_TypeDef *flash,
+                                               volatile uint16_t *dst,
+                                               uint16_t data,
+                                               uint32_t limit) {
+  uint32_t mstatus, start, res;
+
+  __asm__ volatile ("csrrci %0, mstatus, 8" __QINGKE_MASK_FENCE
+                    : "=r" (mstatus) : : "memory");
+  start = (uint32_t)HAL_LLD_GET_CNT_VALUE();
+
+  res = ch32_efl_wait(flash, FLASH_STATR_BSY, start, limit);
+  ch32_efl_clear_status(flash, CH32_EFL_STATR_CLEAR);
+  flash->CTLR |= FLASH_CTLR_PG;
+  *dst = data;
+  res |= ch32_efl_wait(flash, FLASH_STATR_BSY, start, limit);
+  res |= ch32_efl_end_status(flash);
+  flash->CTLR &= ~FLASH_CTLR_PG;
+
+  if ((mstatus & 8U) != 0U) {
+    __asm__ volatile ("csrsi mstatus, 8" : : : "memory");
+  }
+
+  return res;
+}
+#endif /* CH32_EFL_HAS_HALF_WORDS */
+
 /**
  * @brief   Erases a sector with the standard page erase.
- * @details Reference manual section 27.4.3, steps 2 to 5 and 7. Runs from
+ * @details Reference manual section 27.4.3, steps 2 to 5 and 7, section
+ *          32.5.4, steps 2 to 5 and 7, for the CH32V407. Runs from
  *          RAM with the interrupts disabled, the previous state of the
  *          global interrupt enable is restored on return. The verification
  *          of step 6 is done by the caller, after the erase mode is left.
@@ -301,12 +397,12 @@ static uint32_t ch32_efl_ram_erase_sector(FLASH_TypeDef *flash,
                     : "=r" (mstatus) : : "memory");
   start = (uint32_t)HAL_LLD_GET_CNT_VALUE();
 
-  res = ch32_efl_wait_idle(flash, start, limit);
+  res = ch32_efl_wait(flash, FLASH_STATR_BSY, start, limit);
   ch32_efl_clear_status(flash, CH32_EFL_STATR_CLEAR);
   flash->CTLR |= FLASH_CTLR_PER;
   flash->ADDR = address;
   flash->CTLR |= FLASH_CTLR_STRT;
-  res |= ch32_efl_wait_idle(flash, start, limit);
+  res |= ch32_efl_wait(flash, FLASH_STATR_BSY, start, limit);
   res |= ch32_efl_end_status(flash);
   flash->CTLR &= ~FLASH_CTLR_PER;
 
@@ -320,21 +416,73 @@ static uint32_t ch32_efl_ram_erase_sector(FLASH_TypeDef *flash,
 /**
  * @brief   Checks that a memory area is erased.
  *
- * @param[in] p         pointer to the area, word aligned
- * @param[in] n         size of the area in bytes, multiple of four
- * @return              @p true if every bit of the area is one.
+ * @param[in] p         pointer to the area, aligned to its unit
+ * @param[in] n         size of the area in bytes, multiple of the unit: a
+ *                      half word on the devices that are programmed by half
+ *                      words, a word on the others
+ * @return              @p true if the whole area has the erased value.
  */
 static bool ch32_efl_is_blank(const uint8_t *p, size_t n) {
-  const uint32_t *wp = (const uint32_t *)p;
+  const ch32_efl_unit_t *up = (const ch32_efl_unit_t *)p;
   size_t i;
 
-  for (i = 0U; i < n / sizeof (uint32_t); i++) {
-    if (wp[i] != 0xFFFFFFFFU) {
+  for (i = 0U; i < n / sizeof (ch32_efl_unit_t); i++) {
+    if (up[i] != (ch32_efl_unit_t)CH32_FLASH_ERASED_WORD) {
       return false;
     }
   }
 
   return true;
+}
+
+/**
+ * @brief   Programs a page or, where possible, the requested part of it.
+ *
+ * @param[in] flash     pointer to the flash controller
+ * @param[in] dst       page address in the main memory
+ * @param[in] page      page image, in RAM
+ * @param[in] offset    offset of the first requested byte in the page
+ * @param[in] n         number of requested bytes
+ * @return              A mask of @p CH32_EFL_RES_TIMEOUT and
+ *                      @p CH32_EFL_RES_WRPRT.
+ */
+static uint32_t ch32_efl_program(FLASH_TypeDef *flash, uint8_t *dst,
+                                 const uint32_t *page, size_t offset,
+                                 size_t n) {
+  syssts_t sts;
+  uint32_t res;
+
+#if CH32_EFL_HAS_HALF_WORDS
+  if (n < CH32_FLASH_PAGE_SIZE) {
+    const uint16_t *src = (const uint16_t *)page;
+    size_t i;
+
+    /* The interrupts are served between two half words.*/
+    res = CH32_EFL_RES_OK;
+    for (i = offset / 2U; i < (offset + n + 1U) / 2U; i++) {
+      sts = chSysGetStatusAndLockX();
+      res |= ch32_efl_ram_program_half_word(flash,
+                                            (volatile uint16_t *)dst + i,
+                                            src[i], CH32_EFL_PROGRAM_LIMIT);
+      chSysRestoreStatusX(sts);
+      if (res != CH32_EFL_RES_OK) {
+        break;
+      }
+    }
+
+    return res;
+  }
+#else
+  (void)offset;
+  (void)n;
+#endif
+
+  sts = chSysGetStatusAndLockX();
+  res = ch32_efl_ram_program_page(flash, (volatile uint32_t *)dst, page,
+                                  CH32_EFL_PROGRAM_LIMIT);
+  chSysRestoreStatusX(sts);
+
+  return res;
 }
 
 /**
@@ -405,9 +553,11 @@ msg_t efl_lld_start(hal_efl_driver_c *self) {
      section 27.2.2). The platform leaves it on and out of its 1MHz low
      power mode, which the driver does not support. The clock control
      register is shared with the platform, it is changed under lock.*/
+#if defined(RCC_CTLR_HSILP)
   if ((RCC->CTLR & RCC_CTLR_HSILP) != 0U) {
     return HAL_RET_HW_FAILURE;
   }
+#endif
   sts = chSysGetStatusAndLockX();
   RCC->CTLR |= RCC_CTLR_HSION;
   chSysRestoreStatusX(sts);
@@ -521,22 +671,27 @@ flash_error_t efl_lld_read(hal_efl_driver_c *self, flash_offset_t offset,
 /**
  * @brief   Program operation.
  * @details The data is programmed one page at a time, the bytes of a page
- *          outside of the requested range are programmed as erased. A page
- *          whose image is all ones is not programmed, its content stays
- *          unchanged. Every page is read back, wholly or, when
- *          @p CH32_EFL_REWRITABLE is @p TRUE, over the requested bytes.
+ *          outside of the requested range are programmed as erased. On the
+ *          devices that can be programmed by half words only those of the
+ *          request are programmed when it does not cover a whole page. A
+ *          page whose image is all erased is not programmed, its content
+ *          stays unchanged. Every page is read back, wholly or, when
+ *          @p CH32_EFL_REWRITABLE is @p TRUE or the device is programmed by
+ *          half words, over the requested bytes.
  * @note    Unless @p CH32_EFL_REWRITABLE is @p TRUE a page is only
- *          programmed when it is wholly erased: every page of the request
+ *          programmed when it is wholly erased, or when the half words of
+ *          the request are on the devices that can be programmed by half
+ *          words: every page of the request
  *          is checked first and a request that meets a page which is not
  *          erased is refused with @p FLASH_ERROR_PROGRAM, leaving the
  *          memory unchanged.
  * @note    Each page is programmed with the interrupts disabled: the
  *          buffer reset and the 64 word loads, then the page program, up to
- *          2.5ms on the CH32V205 and 2.0ms on the CH32X035 (datasheet
- *          maximum). Measured, a page takes 2.15ms in all on a CH32V205 at
- *          144MHz and 1.85ms on a CH32X035 at 48MHz. The time limit marks
- *          an operation that lasts longer, the interrupts stay disabled
- *          until it ends.
+ *          2.5ms on the CH32V205, 2.0ms on the CH32X035 and 15ms on the
+ *          CH32V407 (datasheet maximum). Measured, a page takes 2.15ms in
+ *          all on a CH32V205 at 144MHz and 1.85ms on a CH32X035 at 48MHz.
+ *          The time limit marks an operation that lasts longer, the
+ *          interrupts stay disabled until it ends.
  * @note    A page image of 256 bytes is built on the caller's stack.
  *
  * @param[in,out] self          Pointer to an EFL driver instance.
@@ -566,19 +721,20 @@ flash_error_t efl_lld_program(hal_efl_driver_c *self, flash_offset_t offset,
   chDbgAssert(self->state == FLASH_PGM, "invalid state");
 
 #if (CH32_EFL_REWRITABLE) == FALSE
-  /* All the pages of the request are checked before any is programmed.*/
-  p    = offset & ~(flash_offset_t)(CH32_FLASH_PAGE_SIZE - 1U);
+  /* All the pages of the request, or its half words where they can be
+     programmed, are checked before any is programmed.*/
+  p    = offset & ~(flash_offset_t)(CH32_FLASH_PROGRAM_SIZE - 1U);
   last = (offset + (flash_offset_t)n - 1U) &
-         ~(flash_offset_t)(CH32_FLASH_PAGE_SIZE - 1U);
+         ~(flash_offset_t)(CH32_FLASH_PROGRAM_SIZE - 1U);
   while (true) {
     if (!ch32_efl_is_blank(self->descriptor.address + p,
-                           CH32_FLASH_PAGE_SIZE)) {
+                           CH32_FLASH_PROGRAM_SIZE)) {
       return FLASH_ERROR_PROGRAM;
     }
     if (p == last) {
       break;
     }
-    p += CH32_FLASH_PAGE_SIZE;
+    p += CH32_FLASH_PROGRAM_SIZE;
   }
 #endif
 
@@ -588,33 +744,29 @@ flash_error_t efl_lld_program(hal_efl_driver_c *self, flash_offset_t offset,
     size_t page_offset = (size_t)(offset - page_base);
     size_t chunk = CH32_FLASH_PAGE_SIZE - page_offset;
     uint8_t *dst = self->descriptor.address + page_base;
+    unsigned i;
 
     if (chunk > n) {
       chunk = n;
     }
 
     /* The page image is prepared before the interrupts are disabled.*/
-    memset(page, 0xFF, sizeof page);
+    for (i = 0U; i < CH32_EFL_PAGE_WORDS; i++) {
+      page[i] = CH32_FLASH_ERASED_WORD;
+    }
     memcpy((uint8_t *)page + page_offset, pp, chunk);
 
     /* An image of erased bytes only would not change the page.*/
     if (!ch32_efl_is_blank((const uint8_t *)page, CH32_FLASH_PAGE_SIZE)) {
-      syssts_t sts;
-      uint32_t res;
-
-      sts = chSysGetStatusAndLockX();
-      res = ch32_efl_ram_program_page(self->flash, (volatile uint32_t *)dst,
-                                      page, CH32_EFL_PROGRAM_LIMIT);
-      chSysRestoreStatusX(sts);
-
-      err = ch32_efl_result(res);
+      err = ch32_efl_result(ch32_efl_program(self->flash, dst, page,
+                                             page_offset, chunk));
       if (err != FLASH_NO_ERROR) {
         break;
       }
     }
 
     /* Read back, also when the page was not programmed.*/
-#if (CH32_EFL_REWRITABLE) == FALSE
+#if ((CH32_EFL_REWRITABLE) == FALSE) && !CH32_EFL_HAS_HALF_WORDS
     /* The whole page was erased, the whole page is checked.*/
     if (memcmp(dst, page, CH32_FLASH_PAGE_SIZE) != 0) {
 #else
@@ -651,8 +803,9 @@ flash_error_t efl_lld_start_erase_all(hal_efl_driver_c *self) {
 /**
  * @brief   Starts a sector erase operation.
  * @note    The erase completes inside this call, with the interrupts
- *          disabled for the sector erase, up to 7.5ms on the CH32V205 and
- *          3.3ms on the CH32X035 (datasheet maximum). Measured, the call
+ *          disabled for the sector erase, up to 7.5ms on the CH32V205,
+ *          3.3ms on the CH32X035 and 50ms on the CH32V407 (datasheet
+ *          maximum). Measured, the call
  *          takes 6.6ms on a CH32V205 at 144MHz and 3.35ms on a CH32X035 at
  *          48MHz. The time limit marks an operation that lasts longer, the
  *          interrupts stay disabled until it ends.

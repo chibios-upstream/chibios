@@ -202,6 +202,13 @@
 #define CH32_SIO_USE_USART10                FALSE
 
 /*
+ * EFL driver system settings.
+ */
+#define CH32_EFL_REWRITABLE                 FALSE
+#define CH32_EFL_PROGRAM_TIMEOUT_US         25000U
+#define CH32_EFL_ERASE_TIMEOUT_US           75000U
+
+/*
  * I2S driver system settings.
  */
 #define CH32_I2S_USE_SPI2                   TRUE
