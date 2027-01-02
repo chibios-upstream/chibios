@@ -66,6 +66,21 @@
 #define CH5_UART0_FIFO_SIZE         8U
 #endif
 
+/* USB attributes. The full speed controller, device mode, on PB10 (D-)
+   and PB11 (D+), CH587 datasheet chapter 18. WCH_USBFS_CH5 selects the CH5
+   variant of the USBFSv2 driver. The DMA address registers want word
+   writes. They keep 18 bits, all of the SRAM, the datasheet names 17. The
+   driver has not been tried on the CH585.*/
+#if defined(CH587W)
+#define CH5_HAS_USBFS               TRUE
+#else
+#define CH5_HAS_USBFS               FALSE
+#endif
+#define WCH_USBFS_CH5               TRUE
+#define WCH_USBFS_WIDE_DMA          TRUE
+#define WCH_USBFS_SRAM_SIZE         (256U * 1024U)
+#define WCH_USBFS_DEBUG_PINS        FALSE
+
 /* Radio attributes. The type selects the register layout and the settings,
    the base address is the one of the memory that the radio can access. The
    CH587 has the baseband registers of the CH572 and the transceiver

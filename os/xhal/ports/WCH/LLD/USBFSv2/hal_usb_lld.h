@@ -16,17 +16,18 @@
 
 /**
  * @file    USBFSv2/hal_usb_lld.h
- * @brief   WCH USBFS (CH32X035, CH592, CH572 and CH570) USB subsystem low
- *          level driver header.
+ * @brief   WCH USBFS (CH32X035, CH592, CH587, CH572 and CH570) USB subsystem
+ *          low level driver header.
  * @details On CH32X035 starting USB takes over PC16 (D-) and PC17 (D+) and
  *          sets the transceiver supply and pull-up in AFIO. Stopping
  *          leaves both pads as floating inputs. Reconfigure them before
  *          reuse.
  * @details On CH592 starting USB gives PB10 (D-) and PB11 (D+) to the
- *          transceiver, bit @p CH5_PIN_USB_IE of @p CH5_PIN_ANALOG_IE,
- *          and clears @p CH5_UDP_PU_EN in the same register so that the
- *          controller alone switches the D+ pull-up. Stopping clears both
- *          bits. The GPIO configuration of the two pads is not touched.
+ *          transceiver, bit @p CH5_PIN_USB_IE of @p CH5_PIN_ANALOG_IE, on
+ *          CH587 bit @p CH5_PIN_USB_EN of @p CH5_PIN_CONFIG, and clears
+ *          @p CH5_UDP_PU_EN in the same register so that the controller
+ *          alone switches the D+ pull-up. Stopping clears both bits. The
+ *          GPIO configuration of the two pads is not touched.
  * @details On CH572 and CH570 the data lines are the debug pins, PA0 is
  *          SWDIO and D-, PA1 is SWCLK and D+. Starting USB makes both pads
  *          floating inputs, turns the debug interface off and gives the

@@ -16,14 +16,14 @@
 
 /**
  * @file    USBFSv2/hal_usb_lld.c
- * @brief   WCH USBFS (CH32X035, CH592, CH572 and CH570) USB subsystem low
- *          level driver source.
+ * @brief   WCH USBFS (CH32X035, CH592, CH587, CH572 and CH570) USB subsystem
+ *          low level driver source.
  * @details The controller reports one transaction at a time: the transfer
  *          flag, the endpoint and the token in @p INT_ST and the received
  *          size in @p RX_LEN all describe the last one, and with
  *          @p INT_BUSY set it answers NAK to the host until the flag has
  *          been cleared (CH32X035 section 18.2.1.1, CH592 section 17.2.1,
- *          CH572 section 16.2.1).
+ *          CH572 section 16.2.1, CH587 chapter 18).
  *          The interrupt handler serves the transaction and clears the
  *          flag last. A SETUP packet is not answered NAK: it is received
  *          in the endpoint zero buffer while the flag is set and is
@@ -84,6 +84,20 @@
  */
 #define USBFS_EP_R_TOG_PID(pid)                                             \
   (((pid) != 0U) ? USBFS_EP_R_TOG : 0U)
+
+#if (WCH_USBFS_CH5 == TRUE) && (WCH_USBFS_DEBUG_PINS == FALSE)
+/**
+ * @brief   Register and bit that give the data lines to the transceiver.
+ * @note    The register of the CH587 has another name and the same bits.
+ */
+#if defined(CH5_PIN_CONFIG)
+#define USBFS_PINS                          CH5_PIN_CONFIG
+#define USBFS_PINS_EN                       CH5_PIN_USB_EN
+#else
+#define USBFS_PINS                          CH5_PIN_ANALOG_IE
+#define USBFS_PINS_EN                       CH5_PIN_USB_IE
+#endif
+#endif
 
 #if WCH_USBFS_CH5 == FALSE
 /**
@@ -244,7 +258,8 @@ static uint8_t *usb_buffer_alloc(hal_usb_driver_c *usbp, size_t size) {
 
 /**
  * @brief   Sets the buffer address of an endpoint.
- * @details CH5 maps a 16-bit DMA offset into the SRAM window at 0x20000000.
+ * @details CH5 maps a DMA offset into the SRAM window at 0x20000000, 16 bits
+ *          or, with @p WCH_USBFS_WIDE_DMA, part of a word.
  *          Only the two aligned staging arrays are passed to the controller.
  *
  * @param[out] slot     pointer to the DMA address register
@@ -252,8 +267,10 @@ static uint8_t *usb_buffer_alloc(hal_usb_driver_c *usbp, size_t size) {
  */
 static inline void usb_set_dma(wch_usbfs_dma_t *slot, const void *buffer) {
 
-#if WCH_USBFS_CH5 == TRUE
+#if (WCH_USBFS_CH5 == TRUE) && (WCH_USBFS_WIDE_DMA == FALSE)
   slot->ADDR = (uint16_t)((uintptr_t)buffer - 0x20000000U);
+#elif WCH_USBFS_CH5 == TRUE
+  *slot = (uint32_t)buffer - 0x20000000U;
 #else
   *slot = (uint32_t)buffer;
 #endif
@@ -411,7 +428,7 @@ static void usb_acquire_pins(void) {
                        ~(CH5_PIN_DEBUG_EN | CH5_UDP_PU_EN | CH5_USB_PADS)) |
                       CH5_PIN_USB_EN;
 #else
-  CH5_PIN_ANALOG_IE = (CH5_PIN_ANALOG_IE & ~CH5_UDP_PU_EN) | CH5_PIN_USB_IE;
+  USBFS_PINS = (USBFS_PINS & ~CH5_UDP_PU_EN) | USBFS_PINS_EN;
 #endif
 }
 
@@ -428,7 +445,7 @@ static void usb_release_pins(void) {
   USBD1.usbfs->UDEV_CTRL = (uint8_t)USBFS_UDEV_CTRL_PD_DIS;
   CH5_PIN_ALTERNATE &= ~(CH5_PIN_USB_EN | CH5_UDP_PU_EN);
 #else
-  CH5_PIN_ANALOG_IE &= ~(CH5_PIN_USB_IE | CH5_UDP_PU_EN);
+  USBFS_PINS &= ~(USBFS_PINS_EN | CH5_UDP_PU_EN);
 #endif
 }
 
@@ -1329,7 +1346,7 @@ void usb_lld_init(void) {
  * @brief   Configures and activates the USB peripheral.
  * @note    The device is not attached to the bus, see @p usbConnectBus().
  * @pre     On CH5 devices the linker script places the endpoint buffers in
- *          the SRAM window that the 16-bit DMA offsets reach. A placement
+ *          the SRAM window that the DMA offsets reach. A placement
  *          outside it is a build error, caught by an assertion in a build
  *          with @p CH_DBG_ENABLE_ASSERTS.
  *
