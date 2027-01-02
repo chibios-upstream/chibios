@@ -92,6 +92,15 @@
 #endif
 
 /**
+ * @brief   SPI4 driver enable switch.
+ * @details If set to @p TRUE the support for SPI4 is included.
+ * @note    The default is @p FALSE.
+ */
+#if !defined(CH32_SPI_USE_SPI4) || defined(__DOXYGEN__)
+#define CH32_SPI_USE_SPI4                   FALSE
+#endif
+
+/**
  * @brief   Handling method for SPI CS line.
  */
 #if !defined(CH32_SPI_SELECT_MODE) || defined(__DOXYGEN__)
@@ -127,6 +136,13 @@
 #endif
 
 /**
+ * @brief   SPI4 interrupt priority level setting.
+ */
+#if !defined(CH32_IRQ_SPI4_PRIORITY) || defined(__DOXYGEN__)
+#define CH32_IRQ_SPI4_PRIORITY              14
+#endif
+
+/**
  * @brief   SPI1 DMA priority (0..3|lowest..highest).
  * @note    The priority level is used for both the TX and RX DMA streams but
  *          because of the streams ordering the RX stream has always priority
@@ -154,6 +170,16 @@
  */
 #if !defined(CH32_SPI_SPI3_DMA_PRIORITY) || defined(__DOXYGEN__)
 #define CH32_SPI_SPI3_DMA_PRIORITY          1
+#endif
+
+/**
+ * @brief   SPI4 DMA priority (0..3|lowest..highest).
+ * @note    The priority level is used for both the TX and RX DMA streams but
+ *          because of the streams ordering the RX stream has always priority
+ *          over the TX stream.
+ */
+#if !defined(CH32_SPI_SPI4_DMA_PRIORITY) || defined(__DOXYGEN__)
+#define CH32_SPI_SPI4_DMA_PRIORITY          1
 #endif
 
 /**
@@ -236,6 +262,10 @@
 #error "SPI3 not present in the selected device"
 #endif
 
+#if CH32_SPI_USE_SPI4 && !CH32_HAS_SPI4
+#error "SPI4 not present in the selected device"
+#endif
+
 #if (CH32_SPI_SELECT_MODE != CH32_SPI_SELECT_MODE_LINE) &&                  \
     (CH32_SPI_SELECT_MODE != CH32_SPI_SELECT_MODE_PAD)
 #error "invalid CH32_SPI_SELECT_MODE value"
@@ -260,6 +290,11 @@
 #error "Invalid IRQ priority assigned to SPI3"
 #endif
 
+#if CH32_SPI_USE_SPI4 &&                                                    \
+    !CH_IRQ_IS_VALID_KERNEL_PRIORITY(CH32_IRQ_SPI4_PRIORITY)
+#error "Invalid IRQ priority assigned to SPI4"
+#endif
+
 #if CH32_SPI_USE_SPI1 &&                                                    \
     !CH32_DMA_IS_VALID_PRIORITY(CH32_SPI_SPI1_DMA_PRIORITY)
 #error "Invalid DMA priority assigned to SPI1"
@@ -273,6 +308,11 @@
 #if CH32_SPI_USE_SPI3 &&                                                    \
     !CH32_DMA_IS_VALID_PRIORITY(CH32_SPI_SPI3_DMA_PRIORITY)
 #error "Invalid DMA priority assigned to SPI3"
+#endif
+
+#if CH32_SPI_USE_SPI4 &&                                                    \
+    !CH32_DMA_IS_VALID_PRIORITY(CH32_SPI_SPI4_DMA_PRIORITY)
+#error "Invalid DMA priority assigned to SPI4"
 #endif
 
 #if !defined(CH32_DMA_REQUIRED)
@@ -392,6 +432,10 @@ extern SPIDriver SPID2;
 
 #if CH32_SPI_USE_SPI3 && !defined(__DOXYGEN__)
 extern SPIDriver SPID3;
+#endif
+
+#if CH32_SPI_USE_SPI4 && !defined(__DOXYGEN__)
+extern SPIDriver SPID4;
 #endif
 
 #ifdef __cplusplus

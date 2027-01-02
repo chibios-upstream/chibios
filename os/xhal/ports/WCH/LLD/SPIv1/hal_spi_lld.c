@@ -60,6 +60,11 @@ SPIDriver SPID2;
 SPIDriver SPID3;
 #endif
 
+/** @brief SPI4 driver identifier.*/
+#if CH32_SPI_USE_SPI4 || defined(__DOXYGEN__)
+SPIDriver SPID4;
+#endif
+
 /*===========================================================================*/
 /* Driver local variables and types.                                         */
 /*===========================================================================*/
@@ -181,6 +186,12 @@ static void spi_lld_disable(SPIDriver *spip) {
 #if CH32_SPI_USE_SPI3
     else if (&SPID3 == spip) {
       rccResetSPI3();
+    }
+#endif
+
+#if CH32_SPI_USE_SPI4
+    else if (&SPID4 == spip) {
+      rccResetSPI4();
     }
 #endif
 
@@ -453,6 +464,20 @@ void spi_lld_init(void) {
                     CH32_DMA_CR_TEIE;
 #endif
 
+#if CH32_SPI_USE_SPI4
+  spiObjectInit(&SPID4);
+  SPID4.spi       = SPI4;
+  SPID4.dmarx     = NULL;
+  SPID4.dmatx     = NULL;
+  SPID4.rxdmamode = CH32_DMA_CR_PL(CH32_SPI_SPI4_DMA_PRIORITY) |
+                    CH32_DMA_CR_DIR_P2M |
+                    CH32_DMA_CR_TCIE |
+                    CH32_DMA_CR_TEIE;
+  SPID4.txdmamode = CH32_DMA_CR_PL(CH32_SPI_SPI4_DMA_PRIORITY) |
+                    CH32_DMA_CR_DIR_M2P |
+                    CH32_DMA_CR_TEIE;
+#endif
+
 }
 
 /**
@@ -524,6 +549,20 @@ msg_t spi_lld_start(SPIDriver *spip) {
   }
 #endif
 
+#if CH32_SPI_USE_SPI4
+  else if (&SPID4 == spip) {
+    msg = spi_lld_get_dma(spip,
+                          CH32_SPI4_RX_DMA_STREAM,
+                          CH32_SPI4_TX_DMA_STREAM,
+                          CH32_IRQ_SPI4_PRIORITY);
+    if (msg != HAL_RET_SUCCESS) {
+      return msg;
+    }
+    rccEnableSPI4(true);
+    rccResetSPI4();
+  }
+#endif
+
   else {
     chDbgAssert(false, "invalid SPI instance");
   }
@@ -583,6 +622,12 @@ void spi_lld_stop(SPIDriver *spip) {
 #if CH32_SPI_USE_SPI3
   else if (&SPID3 == spip) {
     rccDisableSPI3();
+  }
+#endif
+
+#if CH32_SPI_USE_SPI4
+  else if (&SPID4 == spip) {
+    rccDisableSPI4();
   }
 #endif
 
