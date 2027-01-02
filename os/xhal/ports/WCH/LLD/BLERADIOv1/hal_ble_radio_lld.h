@@ -24,19 +24,21 @@
  *          than the buffer of the exchange. The receiver can open earlier and
  *          close later than asked by up to @p BLE_RADIO_TIME_ERROR.
  * @note    The driver allows for an interrupt held off by the system tick of
- *          a release build: 80us on a CH572, 40us on a CH585 and 56us on a
- *          CH592. An operation whose interrupt comes later than that can end
- *          with @p BLE_RADIO_STATUS_LATE, its reply is then not sent, and a
- *          window closes later by the same time. The start of a packet is
- *          taken in that interrupt too: it is reported too late by the excess
- *          and nothing tells, the operation can end as done. Kernel checks
- *          can cause it: with them the tick of NIL takes 93us on a CH592 at
- *          60MHz.
+ *          a release build: 80us on a CH572, 40us on a CH585 or CH587 and
+ *          56us on a CH592. Before a reply a CH572 allows for 45us only, a tick
+ *          that wakes a thread can take longer. An operation whose interrupt
+ *          comes later can end with @p BLE_RADIO_STATUS_LATE, its reply is then
+ *          not sent, and a window closes later by the same time. The start of a
+ *          packet is taken in that interrupt too: it is reported late by the
+ *          whole delay and nothing tells, the operation can end as done. A
+ *          delay that is allowed for is part of @p BLE_RADIO_TIME_ERROR. Kernel
+ *          checks can cause a longer one: with them the tick of NIL takes
+ *          93us on a CH592 at 60MHz.
  * @note    The engine goes on by itself. If its interrupt is held off for
  *          longer than about 150us then another packet can take the place of
- *          the one received, even with a good CRC. A CH572 waits with its
- *          transmitter on instead if a frame of the driver was to follow, this
- *          has been seen for up to 330us.
+ *          the one received, even with a good CRC. A CH572 or CH587 waits
+ *          with its transmitter on instead if a frame of the driver was to
+ *          follow, this has been seen for up to 330us.
  * @note    A receive window is at most 0xFFF00000 microseconds long.
  * @note    While it is started and idle the driver serves an interrupt every
  *          16 seconds, its time would else stop to follow the counter.
@@ -164,6 +166,10 @@
 #if CH5_RADIO_TYPE == 585U
 #if (CH5_HCLK != 78000000U) && (CH5_HCLK != 52000000U)
 #error "the radio requires CH5_HCLK at 78MHz or 52MHz"
+#endif
+#elif CH5_RADIO_TYPE == 587U
+#if (CH5_HCLK != 80000000U) && (CH5_HCLK != 78000000U)
+#error "the radio requires CH5_HCLK at 80MHz or 78MHz"
 #endif
 #elif CH5_HCLK != 60000000U
 #error "the radio requires CH5_HCLK at 60MHz"

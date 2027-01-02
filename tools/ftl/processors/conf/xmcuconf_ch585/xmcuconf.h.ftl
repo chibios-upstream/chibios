@@ -35,7 +35,8 @@
 
 #define __CH585_XMCUCONF__
 
-/* 312 MHz PLL output divided by 4 or 6, in Hz.*/
+/* In Hz, 78 or 52 MHz on the CH585M and 96, 80, 78 or 60 MHz on the
+   CH587W.*/
 #define CH5_SYSCLK                          ${doc.CH5_SYSCLK!"78000000U"}
 
 #define CH5_SIO_USE_UART0                   ${doc.CH5_SIO_USE_UART0!"FALSE"}

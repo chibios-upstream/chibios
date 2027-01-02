@@ -57,6 +57,12 @@
     - CH585: the points of the transmitter calibration, the timing of the
       engine and the first transceiver settings of ble_radio_lld_start():
       RFEND_TXCtune, LLE_DevInit and RFEND_DevInit.
+    - CH587: the layout of the baseband, the points of the transmitter
+      calibration, the settings for the rate, the power levels and all first
+      settings: IP_CoreInit, IP_WakeUpRegInit, RFEND_DevInit, RFEND_TXCtune,
+      BLE_SetPHYTxMode, BLE_SetPHYRxMode and BB_DevSetTxPower. The values for
+      the modes, the address and the CRC: LLE_DevSetMode, BB_DevSetAccAddr
+      and BB_DevSetCrcInit.
     - Bias settings of radio_set_power(): LL_SetTxPowerLevel.
     - Meaning of the status bits of the engine and of the baseband.
 
@@ -67,6 +73,12 @@
     - CH572: libCH572BLE_PERI.a, EVT V1.5.
     - CH585: libCH58xBLE_PERI.a, EVT V1.9 of the CH585.
     - CH592: LIBCH59xBLE.a, EVT V1.9.
+
+    For the CH587 WCH delivers these routines as source files, in the package
+    CH587EVT V1.3. Only facts were taken from them and from the headers
+    bb_reg.h, lle_reg.h and rfend_reg.h: the addresses, bits and values of
+    registers and the order of the steps. The code was written for this
+    driver, no code and no text of these files is included.
 */
 
 /**
@@ -104,9 +116,14 @@
 #define RF(n)                   (((volatile uint32_t *)0x4000D000U)[n])
 
 /*
- * Registers and settings that differ between the devices.
+ * Registers that differ between the devices. The CH572 and the CH587 have the
+ * same layout of the baseband, with one set of address and CRC registers for
+ * each direction. The transceiver of the CH587 is like the one of the CH585.
  */
-#if CH5_RADIO_TYPE == 572U
+#define RADIO_TWO_SETS          ((CH5_RADIO_TYPE == 572U) ||                  \
+                                 (CH5_RADIO_TYPE == 587U))
+
+#if RADIO_TWO_SETS
 
 /* BB0, the mode does not change the rate.*/
 #define BB0_RATE_MASK           0x300U
@@ -122,36 +139,7 @@
 #define BB_STATUS               16U
 #define BB_ADDRESS              3U
 
-/* Settling times of the engine, in half microseconds.*/
-#define ENGINE_TIMING           {100U, 110U, 100U, 100U, 100U, 100U, 100U, 110U}
-
-/* The engine waits before each frame and packet, in half microseconds. The
-   receiver misses a packet at 2Mbit/s that begins at certain times, 64us apart
-   and counted from its opening. The start delay keeps those times away from an
-   answer after BLE_RADIO_TURNAROUND_TIME. It must not be near 98 here, near
-   106 on a CH585 or near 42 and 170 on a CH592. The other delays are from the
-   command to the first bit of the preamble, for the first frame, and to an open
-   receiver, in microseconds.*/
-#define START_DELAY             160U
-#define TX_DELAY_US             136U
-#define RX_DELAY_US             100U
-
-/* Longest time for which the interrupt is expected to be held off. It has been
-   73us with a system tick of RT that wakes a thread, the tick alone takes 34us.
-   The steps begin earlier by this time, the receiver can then also open
-   earlier.*/
-#define IRQ_DELAY_US            80U
-
-/* Latest release of a reply after the interrupt of the packet received. It was
-   still sent after 122us, but it is in time only until the engine turns the
-   transmitter on, after about 100us. The check of LL20_ON finds that.*/
-#define REPLY_LIMIT_US          120U
-
-/* Points of the transmitter calibration, the middle one is the last.*/
-#define TUNE_HIGH               40U
-#define TUNE_MIDDLE             20U
-
-#else /* CH5_RADIO_TYPE != 572U */
+#else /* !RADIO_TWO_SETS */
 
 /* BB0. The value that turns the baseband on also sets the rate bit, so the
    rate is selected after each change of the mode.*/
@@ -168,16 +156,70 @@
 #define BB_STATUS               14U
 #define BB_ADDRESS              2U
 
+#endif /* !RADIO_TWO_SETS */
+
+/*
+ * Settings that differ between the devices.
+ */
+#if CH5_RADIO_TYPE == 572U
+
+/* Settling times of the engine, in half microseconds.*/
+#define ENGINE_TIMING           {100U, 110U, 100U, 100U, 100U, 100U, 100U, 110U}
+
+/* The engine waits before each frame and packet, in half microseconds. The
+   receiver misses a packet at 2Mbit/s that begins at certain times, 64us apart
+   and counted from its opening. The start delay keeps those times away from an
+   answer after BLE_RADIO_TURNAROUND_TIME. It must not be near 98 here, near
+   106 on a CH585 or near 42 and 170 on a CH592. A CH587 lost about 1% of
+   the answers with each even value from 96 to 222, none was worse. The other
+   delays are from the command to the first bit of the preamble, for the first
+   frame, and to an open receiver, in microseconds.*/
+#define START_DELAY             160U
+#define TX_DELAY_US             136U
+#define RX_DELAY_US             100U
+
+/* Longest time for which the interrupt is expected to be held off. It has been
+   73us with a system tick of RT that wakes a thread, the tick alone takes 34us.
+   The steps begin earlier by this time, the receiver can then also open
+   earlier.*/
+#define IRQ_DELAY_US            80U
+
+/* The same before a reply, where less time is left. With the longest packet
+   and a callback of BLE_RADIO_REPLY_TIME the first replies were late when the
+   interrupt had been held off for 48us.*/
+#define REPLY_IRQ_DELAY_US      45U
+
+/* Latest release of a reply after the interrupt of the packet received. The
+   engine turns the transmitter on after 98us and sends what is released later
+   at the wrong time. The check of LL20_ON finds that.*/
+#define REPLY_LIMIT_US          97U
+
+/* Points of the transmitter calibration, the middle one is the last.*/
+#define TUNE_HIGH               40U
+#define TUNE_MIDDLE             20U
+
+#else /* CH5_RADIO_TYPE != 572U */
+
 /* Settling times, delays and calibration points as above. The CH585 has one
-   more point.*/
-#if CH5_RADIO_TYPE == 585U
+   more point. The delays of the CH585 fit the CH587 too. On a CH587W the start
+   of an answer at 1Mbit/s, counted from the start time of the frame before it,
+   was reported 0.5us later on average than measured on air. At 2Mbit/s it was
+   reported about 1us earlier than on air. A packet at 1Mbit/s was received if
+   the command came 82us or more before its preamble, not always if it came
+   less than 81us before.*/
+#if (CH5_RADIO_TYPE == 585U) || (CH5_RADIO_TYPE == 587U)
 #define ENGINE_TIMING           {140U, 118U, 140U, 108U, 140U, 108U, 140U, 118U}
 #define START_DELAY             160U
 #define TX_DELAY_US             106U
 #define RX_DELAY_US             100U
 #define TUNE_HIGH               41U
 #define TUNE_MIDDLE             21U
+#if CH5_RADIO_TYPE == 585U
 #define TUNE_LAST               61U
+#define POWER_CODE_0DBM         21U
+#else
+#define POWER_CODE_0DBM         19U
+#endif
 #else
 #define ENGINE_TIMING           {140U, 118U, 140U, 110U, 140U, 110U, 140U, 118U}
 #define START_DELAY             110U
@@ -187,22 +229,36 @@
 #define TUNE_MIDDLE             20U
 #endif
 
-/* As above, 52us have been seen on a CH592 and 28us on a CH585.*/
-#if CH5_RADIO_TYPE == 585U
+/* As above, 52us have been seen on a CH592, 28us on a CH585 and 29us on a
+   CH587.*/
+#if (CH5_RADIO_TYPE == 585U) || (CH5_RADIO_TYPE == 587U)
 #define IRQ_DELAY_US            40U
 #else
 #define IRQ_DELAY_US            56U
 #endif
+#define REPLY_IRQ_DELAY_US      IRQ_DELAY_US
 
 /* As above. A CH592 still sent a reply after 121us and sent nothing after
    124us, at 2Mbit/s it dropped the first ones from 118us on. The watchdog ends
-   those operations as late. A CH585 has the same limits within 4us.*/
+   those operations as late. A CH585 has the same limits within 4us. A CH587
+   does not drop a reply, it sends it later. At 1Mbit/s it was on time after
+   124us and too late after 125us.*/
 #define REPLY_LIMIT_US          118U
 
 #endif /* CH5_RADIO_TYPE != 572U */
 
 /* BB0, channel in the low bits.*/
 #define BB0_CHANNEL_MASK        0xFFU
+
+/* RF2, clocks of the transceiver. Bit 21 is the one of the filter calibration,
+   WCH does not touch it here on a CH587.*/
+#if CH5_RADIO_TYPE == 587U
+#define RF2_MODE_ON             0x130000U
+#define RF2_MODE_IDLE           0x120000U
+#else
+#define RF2_MODE_ON             0x330000U
+#define RF2_MODE_IDLE           0x320000U
+#endif
 
 /* BB_TX. While the turn is held the engine does not send.*/
 #define TX_TURN_MASK            3U
@@ -246,8 +302,8 @@
 /* Without LL1_AUTO the end of the only frame.*/
 #define LL2_TX_DONE             (1U << 1)
 
-/* LL20, transceiver modes. On a CH572 LL20_ON reads zero after a packet, until
-   the engine turns the transmitter on for the reply.*/
+/* LL20, transceiver modes. On a CH572 or CH587 LL20_ON reads zero after a
+   packet, until the engine turns the transmitter on for the reply.*/
 #define LL20_ON                 (1U << 3)
 #define LL20_IDLE               0x30000U
 #define LL20_RX                 0x30158U
@@ -297,8 +353,12 @@
 
 /* Driver code between the interrupt of a packet and the release of the reply,
    without the callback. It has been 10.4us on a CH572, 8.1us on a CH585 and
-   15.6us on a CH592 with the longest packet.*/
-#if CH5_RADIO_TYPE == 592U
+   15.6us on a CH592 with the longest packet, from the start of the handler. A
+   CH572 needs 25us from the interrupt itself, that counts for its limit. The
+   CH587 uses the value of the CH585, this time has not been measured there.*/
+#if CH5_RADIO_TYPE == 572U
+#define REPLY_COMPUTE_US        25U
+#elif CH5_RADIO_TYPE == 592U
 #define REPLY_COMPUTE_US        17U
 #else
 #define REPLY_COMPUTE_US        12U
@@ -310,7 +370,7 @@
 #define FRAME_MARGIN_US         100U
 
 #if (CH5_RADIO_TYPE != 572U) && (CH5_RADIO_TYPE != 585U) &&                 \
-    (CH5_RADIO_TYPE != 592U)
+    (CH5_RADIO_TYPE != 587U) && (CH5_RADIO_TYPE != 592U)
 #error "unknown CH5_RADIO_TYPE"
 #endif
 
@@ -331,7 +391,8 @@
 #error "BLE_RADIO_TIME_ERROR too small"
 #endif
 
-#if REPLY_LIMIT_US < BLE_RADIO_REPLY_TIME + IRQ_DELAY_US + REPLY_COMPUTE_US
+#if REPLY_LIMIT_US < BLE_RADIO_REPLY_TIME + REPLY_IRQ_DELAY_US +              \
+                     REPLY_COMPUTE_US
 #error "BLE_RADIO_REPLY_TIME too long"
 #endif
 
@@ -374,6 +435,8 @@ static const hal_ble_radio_config_t default_config = {
  * @brief   Transmit power levels, from the lowest one.
  * @note    The CH572 has one more, 7dBm. WCH's code raises the supply of the
  *          transceiver for it, which is not done here.
+ * @note    On a CH587W the levels were within 1.5dB of these values, measured
+ *          relative to the one for 0dBm. The absolute power was not measured.
  */
 static const struct {
   int8_t                    dbm;
@@ -383,6 +446,10 @@ static const struct {
   {-25, 0x01U}, {-20, 0x02U}, {-15, 0x03U}, {-10, 0x05U}, {-8, 0x07U},
   {-5, 0x09U}, {-3, 0x0CU}, {-1, 0x0FU}, {0, 0x12U}, {1, 0x14U},
   {2, 0x17U}, {3, 0x1BU}, {4, 0x20U}, {5, 0x28U}, {6, 0x36U}
+#elif CH5_RADIO_TYPE == 587U
+  {-20, 0x01U}, {-15, 0x03U}, {-10, 0x05U}, {-8, 0x07U}, {-5, 0x0BU},
+  {-3, 0x0DU}, {-1, 0x11U}, {0, 0x13U}, {1, 0x15U}, {2, 0x19U},
+  {3, 0x1DU}, {4, 0x21U}, {5, 0x27U}, {6, 0x31U}, {7, 0x3FU}
 #else
   {-20, 0x01U}, {-15, 0x03U}, {-10, 0x05U}, {-8, 0x07U}, {-5, 0x0BU},
   {-3, 0x0FU}, {-1, 0x13U}, {0, 0x15U}, {1, 0x1BU}, {2, 0x23U},
@@ -499,10 +566,12 @@ static inline void radio_set_link(hal_ble_radio_driver_c *radiop,
   BB(0) = (BB(0) & ~BB0_CHANNEL_MASK) | op->channel;
   BB(1) = op->crc_init;
   BB(BB_ADDRESS) = op->access_address;
-#if CH5_RADIO_TYPE == 572U
+#if RADIO_TWO_SETS
   /* A sequence uses both sets.*/
   BB(22) = op->crc_init;
   BB(24) = op->access_address;
+#endif
+#if CH5_RADIO_TYPE == 572U
   if (radio_is_2m(op)) {
     BB(9) &= ~(3U << 25);
     BB(5) = (BB(5) & ~0x3FU) | 0x0DU;
@@ -520,7 +589,19 @@ static inline void radio_set_link(hal_ble_radio_driver_c *radiop,
            (radio_is_2m(op) && (radiop->filter > 3U) ? radiop->filter - 3U :
                                                        radiop->filter);
 #endif
-#else /* CH5_RADIO_TYPE != 572U */
+#elif CH5_RADIO_TYPE == 587U
+  /* The preamble ends with the inverse of the first address bit. BB9 has the
+     rate and the size of the preamble, BB7 the detection of a packet.*/
+  BB(31) = (op->access_address & 1U) != 0U ? 0x5555U : 0xAAAAU;
+  if (radio_is_2m(op)) {
+    BB(9) = (BB(9) & ~0x06C00000U) | 0x00800000U;
+    BB(7) = (BB(7) & ~0x00FFFDFFU) | 0x007F2CA0U;
+  }
+  else {
+    BB(9) = (BB(9) & ~0x06C00000U) | 0x02400000U;
+    BB(7) = (BB(7) & ~0x00FFFDFFU) | 0x00782C9CU;
+  }
+#else /* (CH5_RADIO_TYPE != 572U) && (CH5_RADIO_TYPE != 587U) */
   if (radio_is_2m(op)) {
     BB(6) = (BB(6) & ~0x3FFU) | 0x13AU;
     BB(4) = (BB(4) & ~0xFF000000U) | 0x78000000U;
@@ -529,7 +610,7 @@ static inline void radio_set_link(hal_ble_radio_driver_c *radiop,
     BB(6) = (BB(6) & ~0x3FFU) | 0x132U;
     BB(4) = (BB(4) & ~0xFF000000U) | 0x7F000000U;
   }
-#endif /* CH5_RADIO_TYPE != 572U */
+#endif /* (CH5_RADIO_TYPE != 572U) && (CH5_RADIO_TYPE != 587U) */
   (void)radiop;
 }
 
@@ -574,17 +655,17 @@ static inline void radio_release_turn(void) {
 static RADIO_RAM void radio_set_mode(uint32_t mode) {
 
   if (mode != LL20_IDLE) {
-#if CH5_RADIO_TYPE == 585U
+#if (CH5_RADIO_TYPE == 585U) || (CH5_RADIO_TYPE == 587U)
     /* It must pass through zero.*/
     BB(0) &= ~BB0_MODE_MASK;
 #endif
     BB(0) = (BB(0) & ~BB0_MODE_MASK) | BB0_MODE_ON;
-    RF(2) |= 0x330000U;
+    RF(2) |= RF2_MODE_ON;
   }
   else {
     /* RF2 bit 16 belongs to the receiver calibration and is not changed.*/
     BB(0) = (BB(0) & ~BB0_MODE_MASK) | BB0_MODE_IDLE;
-    RF(2) &= ~0x320000U;
+    RF(2) &= ~RF2_MODE_IDLE;
   }
   LL(20) = mode;
 }
@@ -824,6 +905,8 @@ static RADIO_RAM bool radio_serve_packet(hal_ble_radio_driver_c *radiop,
                   TICKS_PER_US);
 #if CH5_RADIO_TYPE == 572U
   packet.rssi  = (int8_t)frame[size + 2U];
+#elif CH5_RADIO_TYPE == 587U
+  packet.rssi  = (int8_t)(uint8_t)(BB(20) >> 15);
 #else
   packet.rssi  = (int8_t)(uint8_t)(BB(12) >> 15);
 #endif
@@ -857,7 +940,7 @@ static RADIO_RAM bool radio_serve_packet(hal_ble_radio_driver_c *radiop,
     return true;
   }
 
-#if CH5_RADIO_TYPE == 572U
+#if (CH5_RADIO_TYPE == 572U) || (CH5_RADIO_TYPE == 587U)
   /* This engine does not drop a late reply, it sends it later than it must. It
      is too late if the transmitter is on already. The time above cannot tell,
      the delay of this interrupt is not in it.*/
@@ -869,7 +952,7 @@ static RADIO_RAM bool radio_serve_packet(hal_ble_radio_driver_c *radiop,
 
   /* The engine sends the frame at its own time after the packet. If this
      interrupt was late as well then it can still drop the frame and the
-     watchdog ends the operation. A CH572 does not drop it.*/
+     watchdog ends the operation. A CH572 or CH587 does not drop it.*/
   radiop->exchange = next;
   radiop->step     = BLE_RADIO_LLD_REPLY;
   LL(30) = (uint32_t)(uintptr_t)next->tx;
@@ -927,8 +1010,8 @@ static RADIO_RAM bool radio_serve_watchdog(hal_ble_radio_driver_c *radiop,
                                            ble_radio_status_t *stsp) {
 
   if (radiop->step != BLE_RADIO_LLD_RX) {
-    /* The engine drops a reply that is released too late, except on a CH572.
-       The first frame has no such limit.*/
+    /* The engine drops a reply that is released too late, except on a CH572
+       or CH587. The first frame has no such limit.*/
     *stsp = radiop->step == BLE_RADIO_LLD_REPLY ? BLE_RADIO_STATUS_LATE :
                                               BLE_RADIO_STATUS_FAILURE;
     return true;
@@ -1057,6 +1140,10 @@ static bool radio_calibrate(hal_ble_radio_driver_c *radiop) {
 
   /* Transmitter. The last point stays selected.*/
   radio_set_mode(LL20_TUNE);
+#if CH5_RADIO_TYPE == 587U
+  /* The start code of WCH selects 2Mbit/s for the calibration.*/
+  BB(0) = (BB(0) & ~BB0_RATE_MASK) | BB0_LE_2M;
+#endif
   RF(1) &= ~0x100U;
   RF(10) &= ~0x1000U;
   RF(11) &= ~0x10U;
@@ -1136,14 +1223,16 @@ static void radio_set_power(const hal_ble_radio_config_t *config) {
   }
   code = power_levels[i].code;
 
-#if CH5_RADIO_TYPE != 572U
+#if (CH5_RADIO_TYPE == 585U) || (CH5_RADIO_TYPE == 592U)
   /* Bias for the power.*/
   RF(23) = (RF(23) & ~(7U << 24)) |
            ((code > 58U ? 7U : (code > 34U ? 5U : (code > 26U ? 3U : 1U))) <<
             24);
 #endif
-#if CH5_RADIO_TYPE == 585U
-  RF(12) = (RF(12) & ~0x76666600U) | (code > 21U ? 0x20600000U : 0x12466000U);
+#if (CH5_RADIO_TYPE == 585U) || (CH5_RADIO_TYPE == 587U)
+  /* Loop filter of the PLL, there are other settings above 0dBm.*/
+  RF(12) = (RF(12) & ~0x76666600U) |
+           (code > POWER_CODE_0DBM ? 0x20600000U : 0x12466000U);
 #endif
   BB(BB_TX) = (BB(BB_TX) & ~TX_POWER_MASK) | TX_ENABLE |
               (code << TX_POWER_POS);
@@ -1215,6 +1304,15 @@ msg_t ble_radio_lld_start(hal_ble_radio_driver_c *radiop) {
   RF(18) &= ~0x70000U;
   RF(19) &= ~0x30077U;
   RF(23) &= ~0x770000U;
+#elif CH5_RADIO_TYPE == 587U
+  /* WCH clears LL1 bits 1 to 4 for a frame space of 150us. The bias of the
+     transmitter does not depend on the power here.*/
+  LL(1) &= ~0x1EU;
+  RF(15) = (RF(15) & ~0xE700F000U) | 0x42008000U;
+  RF(18) &= ~0x70000U;
+  RF(19) &= ~7U;
+  RF(21) = (RF(21) & ~0x700U) | 0x100U;
+  RF(23) = (RF(23) & ~0x7770000U) | 0x7000000U;
 #endif
   RF(10) = 0x480U;
 #if CH5_RADIO_TYPE == 572U
@@ -1226,6 +1324,21 @@ msg_t ble_radio_lld_start(hal_ble_radio_driver_c *radiop) {
   RF(20) = (RF(20) & ~(7U << 8)) | (3U << 8);
   BB(14) = 0x2071FU;
   BB(15) = 0x50U;
+#elif CH5_RADIO_TYPE == 587U
+  /* CRC polynomials, the high parts of the addresses, timing of the
+     transmitter and the settings of the receiver that do not depend on the
+     rate.*/
+  BB(0) |= BB0_START_TX;
+  BB(2) = (BB(2) & 0xFF000000U) | 0x80032DU;
+  BB(23) = (BB(23) & 0xFF000000U) | 0x80032DU;
+  BB(4) = 0U;
+  BB(25) = 0U;
+  BB(8) = 0x2003FU;
+  BB(14) = 0x2020CU;
+  BB(15) = 0x50U;
+  BB(29) = (BB(29) & ~0xFFFF003FU) | 0xFFFF0029U;
+  BB(30) = 0x64141064U;
+  BB(BB_STATUS) = 0x3FFU;
 #else
   BB(0) |= BB0_START_TX;
   BB(13) = 0x50U;
@@ -1518,7 +1631,7 @@ RADIO_RAM void ble_radio_lld_serve_interrupt(hal_ble_radio_driver_c *radiop) {
   }
   else {
     /* The engine is not in the direction that the driver expects. It received
-       again if it dropped a reply, a CH572 does not drop one.*/
+       again if it dropped a reply, a CH572 or CH587 does not drop one.*/
     if (radiop->step == BLE_RADIO_LLD_REPLY) {
       status = BLE_RADIO_STATUS_LATE;
     }
