@@ -178,7 +178,8 @@
 #define IRQ_DELAY_US            80U
 
 /* Latest release of a reply after the interrupt of the packet received. It was
-   still sent after 122us, not always after 126us.*/
+   still sent after 122us, but it is in time only until the engine turns the
+   transmitter on, after about 100us. The check of LL20_ON finds that.*/
 #define REPLY_LIMIT_US          120U
 
 /* Points of the transmitter calibration, the middle one is the last.*/
@@ -922,7 +923,7 @@ static RADIO_RAM bool radio_serve_packet(hal_ble_radio_driver_c *radiop,
     return true;
   }
 
-#if CH5_RADIO_TYPE == 587U
+#if (CH5_RADIO_TYPE == 572U) || (CH5_RADIO_TYPE == 587U)
   /* This engine does not drop a late reply, it sends it later than it must. It
      is too late if the transmitter is on already. The time above cannot tell,
      the delay of this interrupt is not in it.*/
