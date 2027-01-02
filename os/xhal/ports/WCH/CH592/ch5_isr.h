@@ -66,6 +66,12 @@
 #define CH5_UART2_NUMBER            33U
 #define CH5_UART3_HANDLER           Vector88
 #define CH5_UART3_NUMBER            34U
+
+/*
+ * ADC unit.
+ */
+#define CH5_ADC1_HANDLER            Vector74
+#define CH5_ADC1_NUMBER             29U
 /** @} */
 
 /*===========================================================================*/

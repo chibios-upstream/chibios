@@ -385,6 +385,21 @@
  *   rely on them. Wait for the end of a transmission
  *   before stopping or reconfiguring. `MCR` has no loopback, so a receive
  *   test needs a wire or a host.
+ * - **ADCv2 on CH592** drives the only ADC as `ADCD1`. A group is a sequence of
+ *   up to 12 channels, its settings are in `cfg` and `convert`. A conversion
+ *   takes 18 cycles of the ADC clock, which is 3.2 to 8 MHz. `interval` starts
+ *   one sequence every 16 to 4096 cycles of HCLK, zero converts without pauses.
+ *   Make the pads `PAL_MODE_INPUT`. WCH recommends `CH5_ADC_BUF_EN` for sources
+ *   above 1 kOhm, but not for differential inputs. The samples must be in SRAM.
+ *   The supply, `ADC_CHANNEL_VBAT`, needs `ADC_CFG_GAIN_1_4`. The temperature
+ *   sensor needs `sensor` in the configuration and `ADC_CFG_SENSOR`.
+ * - **Circular buffers of ADCv2**: the unit has no interrupt for the half of a
+ *   buffer. The driver uses the one at the end of a scan while the first half
+ *   is filled. A scan has up to 12 samples, or one sequence with an interval.
+ *   The handler is in SRAM, but this still takes a part of the CPU time, more
+ *   with a low HCLK or a fast ADC clock. The event is late by up to one scan if
+ *   the half is not a multiple of it. Use an interval or `ADC_CFG_CLK_3M2` if
+ *   the full speed is not needed.
  * - **SRAM use on CH5xx** follows `CH5_SIO_COMPACT_FROM` in
  *   `cfg/xmcuconf.h`. At this HCLK and above only the FIFO read and the
  *   interrupt service run from SRAM. The rest of the fast path runs from

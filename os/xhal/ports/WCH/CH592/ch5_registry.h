@@ -37,6 +37,12 @@
  * @name    CH592F capabilities
  * @{
  */
+/* ADC attributes. The queue of a scan has up to this number of channels. The
+   DMA addresses are offsets into the SRAM, whose size limits them.*/
+#define CH5_HAS_ADC1                TRUE
+#define CH5_ADC_MAX_CHANNELS        12U
+#define CH5_ADC_SRAM_SIZE           (26U * 1024U)
+
 /* GPIO attributes. Masks of the pads bonded out in the package.*/
 #define CH5_GPIOA_MASK              0x00FF30U
 #define CH5_GPIOB_MASK              0xC0FC90U
