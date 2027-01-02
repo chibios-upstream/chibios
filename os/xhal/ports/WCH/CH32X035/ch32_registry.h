@@ -117,6 +117,17 @@
 #define CH32_HAS_USBFS                      TRUE
 #define WCH_USBFS_CH5                       FALSE
 
+/* EFL attributes. Every device has 62kB, programmed in 256 bytes pages and
+   erased in 1kB sectors (reference manual sections 20.1 and 20.4.3). The
+   HSI, which the controller needs, is the only system clock source and is
+   always on.*/
+#define CH32_HAS_EFL                        TRUE
+#define CH32_FLASH_MEMORY_BASE              0x08000000U
+#define CH32_FLASH_SIZE                     (62U * 1024U)
+#define CH32_FLASH_PAGE_SIZE                256U
+#define CH32_FLASH_SECTOR_SIZE              1024U
+#define CH32_HSI_ALWAYS_ON                  TRUE
+
 /* WDG attributes. There is no low speed oscillator, the unit divides the HSI.*/
 #define CH32_HAS_IWDG                       TRUE
 #define CH32_IWDG_CLOCK                     (CH32_HSICLK / 1024U)

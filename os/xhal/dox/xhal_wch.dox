@@ -209,6 +209,20 @@
  *   the board, an unpowered source or a failed readback calls
  *   `chSysHalt()`. Read `ch0.dbg.panic_msg` with the debugger, it points
  *   to `CH572 clock` or `CH570 clock`.
+ * - **Loops in flash on the CH572 and CH570** run from a buffer in the core.
+ *   `crt0_qingke.S` turns this loop acceleration on with bit 3 of
+ *   `CSR_CORECFGR`, the WCH startup code leaves it off. A loop of up to 128
+ *   bytes then no longer waits for the serial flash, a loop of up to 256
+ *   bytes waits less. Set `UADEFS = -DCRT0_CORECFGR_INIT=0x25` in the
+ *   makefile to leave it off. The buffer is not emptied when flash is
+ *   erased or programmed, and `fence.i` does not empty it either: the core
+ *   can go on with the old loop. Code that programs flash has to clear the
+ *   bit after the last write and then restore the register, before it leaves
+ *   SRAM and with interrupts masked: `csrr t0, 0xBC0`, `csrci 0xBC0, 8`,
+ *   `csrw 0xBC0, t0`. The bit then stays off in an image that leaves it
+ *   off. Writing the same value again does not empty the buffer. So do not
+ *   rely on the startup code when a debugger starts a new image without a
+ *   reset. A reset clears the bit too.
  *
  * Kernel tests assume reset clocks of 8 MHz on the CH32V205 and CH32X035,
  * 20 MHz on the CH32V407, 6.4 MHz on CH582 and CH592 and 5.33 MHz on CH585.
@@ -312,7 +326,11 @@
  *   interrupt and DMA controls. Reading `STATR` then `DATAR` clears idle
  *   and receive errors and can consume a byte. Avoid independent register
  *   reads, including automatic debugger refresh. `TXE` allows a refill.
- *   Wait for `TC` before changing a half-duplex direction.
+ *   Wait for `TC` before changing a half-duplex direction. After setting a
+ *   callback write the event enable mask, even if it does not change: enabled
+ *   RX events whose interrupt was served without a callback are notified
+ *   then, if they are still pending. Setting the callback alone does not
+ *   notify them.
  * - **TIMv1 on V205 and X035** has the GPT, ICU and PWM drivers. The V205 has
  *   TIM1 to TIM4, the counter of TIM4 has 32 bits. The signals of TIM1 are
  *   AF0, those of TIM2 to TIM4 are AF1, capture inputs included: use
@@ -333,7 +351,8 @@
  *   `xmcuconf.h`. The injected groups are not supported.
  * - **CANv1 on V205** drives CAN1 as `CAND1`. Parts whose lot number has a
  *   zero as fifth digit have no CAN. The time segment 2 and the jump width
- *   go up to 16 time units, on the V407 up to 8 and 4.
+ *   go up to 16 time units, on the V407 up to 8 and 4. On both, frames that
+ *   arrive before `drvStart()` has returned can be discarded.
  * - **SPIv1 on V205 and X035** drives SPI1 and SPI2 as `SPID1` and `SPID2`
  *   on the V205, SPI1 as `SPID1` on the X035. SPI1 takes the DMA1 channels 2
  *   and 3, SPI2 the channels 4 and 5. On the V205 the signals are AF5, inputs
@@ -342,6 +361,14 @@
  *   `CH32_IRQ_SPI2_PRIORITY` in `xmcuconf.h`, the driver defaults do not fit.
  *   WCH requires CPOL=1, SPI mode 2 or 3, on both devices for a slave that
  *   transmits, a slave that only receives can use any mode.
+ *   Received frames are lost if other channels of the DMA controller keep the
+ *   receive channel waiting for too long. The driver looks for it every 2 ms,
+ *   or every system tick if that is longer. If frames are missing at the end
+ *   of a master transfer in two checks, it ends the transfer with an error:
+ *   the callback sees `HAL_DRV_STATE_ERROR`, the synchronous functions return
+ *   `MSG_RESET`. Slave and circular transfers are not checked. Set
+ *   `CH32_SPI_SPI1_DMA_PRIORITY` above the priority of the other channels in
+ *   order to make a loss less likely.
  * - **I2Cv1** is a master, up to 400 kHz, on the V205 as `I2CD1` and `I2CD2`,
  *   on the V407 and the X035 as `I2CD1`. I2C1 takes the DMA1 channels 6 and 7,
  *   I2C2 the channels 4 and 5, which are those of SPI2. The lines need external
@@ -360,6 +387,16 @@
  *   Its clock is `CH32_IWDG_CLOCK`, on the V205 the LSI, 40 kHz nominal, on
  *   the X035 the HSI divided by 1024, 46.875 kHz. The watchdog turns its clock
  *   on by itself and cannot be stopped once it is started.
+ * - **RTCv1 on V205** drives the RTC as `RTCD1`, a 32 bits seconds counter
+ *   without calendar, with one alarm. Select the clock with `CH32_RTCSEL` and
+ *   enable it with `CH32_LSI_ENABLED` or `CH32_LSE_ENABLED`, both are off by
+ *   default. The LSE needs `CH32_LSECLK` in `board.h`. The LSI is not accurate,
+ *   use the LSE to keep the time. The interrupt priorities are 0 to 3 only, set
+ *   `CH32_IRQ_RTC_PRIORITY` in `xmcuconf.h`.
+ *   `RTC_ALARM()` makes the value for `rtcSetAlarm()` from a time in seconds
+ *   since the UNIX epoch, it must be later than the current time. The alarm
+ *   triggers when that second starts. Set it again after a reset or a restart
+ *   of the driver.
  * - **UARTv1 on CH5xx** has an eight-byte FIFO with a four-byte receive
  *   trigger. `MCR` gates interrupt output. Reading `LSR` consumes error
  *   flags, so the driver saves them even when checking TX. `THRE` signals
@@ -377,12 +414,23 @@
  *   test needs a wire or a host.
  * - **SRAM use on CH5xx** follows `CH5_SIO_COMPACT_FROM` in
  *   `cfg/xmcuconf.h`. At this HCLK and above only the FIFO read and the
- *   interrupt service run from SRAM and the rest of the fast path runs
- *   from flash. The CH572 and CH570 default is 60 MHz, so the split applies
- *   to both PLL profiles. Set it to zero to keep the reads, writes, status
- *   checks and interrupt service of the driver in SRAM, as the CH582, CH585
- *   and CH592 defaults do. The interrupt entry of the kernel and the error
- *   and enable functions of the driver still run from flash.
+ *   interrupt service run from SRAM. The rest of the fast path runs from
+ *   flash, including the code that wakes the threads and calls the callback
+ *   at the end of the interrupt service. The CH572 and CH570 default is
+ *   60 MHz, so the split applies to both PLL profiles. Set it to zero to
+ *   keep the reads, writes, status checks and interrupt service of the
+ *   driver in SRAM, as the CH582, CH585 and CH592 defaults do. The interrupt
+ *   entry of the kernel and the error and enable functions of the driver
+ *   still run from flash.
+ * - **EFLv1 on the V205 and X035/X033** programs 256-byte pages and erases
+ *   sectors of 2 KiB (V205) or 1 KiB (X035/X033) of the flash the firmware
+ *   runs from. Both run from `.ramtext` with all interrupts disabled, the fast
+ *   ones included. A page takes about 2.2 ms and a sector 6.6 ms on the V205
+ *   at 144 MHz, 1.9 ms and 3.4 ms on the X035 at 48 MHz. Link with
+ *   `--no-warn-rwx-segments`. A page is programmed once between two erases
+ *   unless `CH32_EFL_REWRITABLE` is set, which MFS needs. The driver does not
+ *   keep the application out of its own image, reserve the sectors for data in
+ *   the linker script. It does not start on a read-protected device.
  *
  * @section wch_radio Using the CH5xx Bluetooth LE radio
  *
@@ -409,10 +457,12 @@
  * - Keep critical sections and other handlers short. The driver allows for
  *   80 microseconds without its interrupt on the CH572, 56 on the CH592 and
  *   40 on the CH585, enough for the 1 kHz tick of a release build. The tick
- *   of a kernel with checks can take longer. An operation can then end as
- *   late, which a link layer has to accept as it accepts a lost packet. If
- *   nothing was to be sent then it ends as done, but the reported start of
- *   the packet is too late by the excess.
+ *   of a kernel with checks can take longer. Before a reply the CH572 allows
+ *   for 45 microseconds only, because its transmitter turns on early. The tick
+ *   alone fits, a tick that also wakes a thread may not. An operation can
+ *   then end as late, which a link layer has to accept as it accepts a lost
+ *   packet. If nothing was to be sent then it ends as done, but the reported
+ *   start of the packet is too late by the excess.
  * - Software times the start of a first frame. The interrupt comes early by
  *   the time above and waits for the start, for up to about 90
  *   microseconds with interrupts masked.
@@ -527,6 +577,7 @@
  * | ICU | ICUD1 to ICUD5, ICUD8 on TIM1 to TIM5, TIM8 | TIMv1 | - |
  * | PAL | Ports A to E, EXTI lines | GPIOv1 | - |
  * | PWM | PWMD1 to PWMD5, PWMD8 on TIM1 to TIM5, TIM8 | TIMv1 | - |
+ * | RTC | RTCD1 | RTCv1 | - |
  * | SIO | SIOD1 to SIOD10 | USARTv1 | - |
  * | SPI | SPID1 to SPID3 | SPIv1 | DMA1 2 to 5, DMA2 1 and 2 |
  * | TRNG | TRNGD1 | RNGv1 | - |
@@ -547,11 +598,25 @@
  *   `ethCH32GetFactoryAddressX()` returns the address programmed by WCH.
  * - **I2C** uses PB6 for SCL and PB7 for SDA, with `AFIO_PCFR1_I2C_RM` set
  *   PB8 and PB9. See the notes on I2Cv1 above.
+ * - **RTC** is a 32 bits seconds counter without calendar, with one alarm.
+ *   The clock is selected by `CH32_RTCSEL`. The LSI is not accurate, use the
+ *   LSE to keep the time.
+ *   `RTC_ALARM()` makes the value for `rtcSetAlarm()` from a time in seconds
+ *   since the UNIX epoch, it must be later than the current time. The alarm
+ *   triggers when that second starts. Set it again after a reset or a restart
+ *   of the driver.
  * - **SPI master** divides PCLK in another way when `SPI_HSCR_HSRXEN` is set
  *   in the `hscr` field: the codes of the `BR` field give 2, 3, 4 and so on up
  *   to 9, not the powers of two of the `SPI_CTLR1_BR_DIV_xxx` names. Without
  *   the bit the data read at 50 MHz is wrong, at 25 MHz it is right.
- * - **SPI** divides PCLK by 256 at most, 781 kHz with a 200 MHz PCLK.
+ * - **SPI** divides PCLK by 256 at most, 781 kHz with a 200 MHz PCLK. A
+ *   master transfer that lost received frames, because other DMA channels kept
+ *   the receive channel waiting, ends with an error.
+ * - **TRNG** combines 128 words of the generator for each word of output,
+ *   because its words repeat often and depend on each other. In the tests the
+ *   result had about as many repeats as random numbers have, this is no proof
+ *   of their quality: do not make keys from them alone. A word takes about
+ *   13 us with a SYSCLK of 400 MHz, and longer with a slower one.
  * - **WDG** cannot be stopped once it is started.
  *
  * The low power modes, the window watchdog, the backup registers, the
@@ -580,9 +645,9 @@
  *
  * | Device document | Where to look |
  * |-----------------|---------------|
- * | [CH32V205 reference manual](https://github.com/ch32-riscv-ug/CH32V205) | Clocks 3, PFIC 9, GPIO 10, USART 17, USBHS 22, CAN 25 |
+ * | [CH32V205 reference manual](https://github.com/ch32-riscv-ug/CH32V205) | Clocks 3, PFIC 9, GPIO 10, USART 17, USBHS 22, CAN 25, flash 27 |
  * | [CH32V407 reference manual](https://github.com/ch32-riscv-ug/CH32V407) | Clocks 3, PFIC 9, GPIO 10, flash 32 |
- * | [CH32X035 reference manual](https://github.com/openwch/ch32x035) | Clocks 3, PFIC 7, GPIO 8, USART 14, USBFS 18 |
+ * | [CH32X035 reference manual](https://github.com/openwch/ch32x035) | Clocks 3, PFIC 7, GPIO 8, USART 14, USBFS 18, flash 20 |
  * | [CH592](https://github.com/openwch/ch592) and [CH572/CH570](https://github.com/openwch/ch570) datasheets | Interrupts 3, safe access 4.2, GPIO 7, UART 9, USBFS 17 (CH592), 16 (CH572/CH570) |
  * | [CH583/CH582](https://github.com/openwch/ch583) datasheet | Interrupts 3, safe access 4.2, clocks 6, GPIO 7, UART 9 |
  * | [CH585](https://github.com/openwch/ch585) datasheet | Interrupts 3, safe access 4.2, clocks 6, GPIO 7, UART 9 |
