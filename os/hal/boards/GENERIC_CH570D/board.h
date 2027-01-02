@@ -49,6 +49,7 @@
 #define LINE_UART1_TX               PAL_LINE(GPIOA, 3U)
 #define LINE_USB_DM                 PAL_LINE(GPIOA, 0U)
 #define LINE_USB_DP                 PAL_LINE(GPIOA, 1U)
+#define LINE_BUTTON                 PAL_LINE(GPIOA, 9U)
 
 /*===========================================================================*/
 /* External declarations.                                                    */

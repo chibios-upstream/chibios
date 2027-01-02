@@ -471,7 +471,8 @@
  * and CH592, at 78 or 52 MHz on the CH585 and at 80 or 78 MHz on the CH587,
  * and counts its time with SysTick. It supports LE 1M, and LE 2M if
  * `CH5_BLE_RADIO_USE_LE_2M` is set. That rate is off by default because it
- * takes more SRAM.
+ * takes more SRAM. If SRAM is short then `CH5_BLE_RADIO_COMPACT` moves the
+ * start of the operations to flash, for a longer `BLE_RADIO_START_LEAD_TIME`.
  *
  * - `drvStart()` calibrates the transceiver. After a large change of
  *   temperature stop the driver and start it again.

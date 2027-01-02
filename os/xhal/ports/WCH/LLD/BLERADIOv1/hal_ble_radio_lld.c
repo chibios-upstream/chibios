@@ -101,6 +101,13 @@
    use a good part of that time.*/
 #define RADIO_RAM               CC_SECTION(".ramtext")
 
+/* Only the lead time covers the start of an operation.*/
+#if CH5_BLE_RADIO_COMPACT == TRUE
+#define RADIO_START
+#else
+#define RADIO_START             RADIO_RAM
+#endif
+
 /* The registers are not in the reference documents of the devices. BB is the
    baseband, LL the link engine and RF the transceiver, the argument is the
    index of a word.*/
@@ -1465,7 +1472,8 @@ void ble_radio_lld_set_callback(hal_ble_radio_driver_c *radiop, drv_cb_t cb) {
  *
  * @notapi
  */
-RADIO_RAM msg_t ble_radio_lld_start_operation(hal_ble_radio_driver_c *radiop,
+RADIO_START msg_t ble_radio_lld_start_operation(
+                                          hal_ble_radio_driver_c *radiop,
                                           const ble_radio_operation_t *op) {
   bool sends = op->first.tx != NULL;
   ble_radio_time_t now;
