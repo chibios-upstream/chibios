@@ -30,6 +30,13 @@ driver does not use them.
 """
 # Block, offset from peripheral base, field name, width in bits.
 blocks = {
+    # From the CH587DS1 V1.1, chapter 15, and checked on the CH587.
+    'ADC': [(0, 'CHANNEL', 8), (1, 'CFG', 8), (2, 'CONVERT', 8),
+            (3, 'TEM_SENSOR', 8), (4, 'DATA', 16), (6, 'INT_FLAG', 8),
+            (9, 'CTRL_DMA', 8), (10, 'DMA_IF', 8), (11, 'AUTO_CYCLE', 8),
+            (12, 'DMA_NOW', 32), (16, 'DMA_BEG', 32), (20, 'DMA_END', 32),
+            (24, 'SCAN_CFG1', 32), (28, 'SCAN_CFG2', 32),
+            (232, 'SCAN_CFG3', 32), (236, 'SCAN_CFG4', 32)],
     'GPIO': [(0, 'DIR', 32), (4, 'PIN', 32), (8, 'OUT', 32), (12, 'CLR', 32),
              (16, 'PU', 32), (20, 'PD_DRV', 32), (24, 'SET', 32)],
     'GPIOIRQ': [(0, 'EN', 16), (4, 'MODE', 16),
@@ -44,7 +51,8 @@ addresses = {'GPIOA': ('GPIO', 0x400010A0), 'GPIOB': ('GPIO', 0x400010C0),
              **{f'UART{i}': ('UART', 0x40003000 + i * 0x400) for i in range(4)}}
 # The interrupt registers of port C are 32 bits wide. The low halves hold PC0
 # to PC15 at the offsets of ports A and B.
-addresses_ch587 = {'GPIOC': ('GPIO', 0x400011A0),
+addresses_ch587 = {'ADC1': ('ADC', 0x40001058),
+                   'GPIOC': ('GPIO', 0x400011A0),
                    'GPIOC_IRQ': ('GPIOIRQ', 0x40001190)}
 
 
@@ -160,6 +168,28 @@ print('''
    Both have no name there and are not in the datasheet.*/''')
 print_addresses(addresses_ch587)
 print('''#define CH5_GPIOC_IRQ_EN    (*(volatile uint32_t *)0x40001190U)
+#define CH5_ADC_POWER_ON    (1U << 0)
+#define CH5_ADC_BUF_EN      (1U << 1)
+#define CH5_ADC_DIFF_EN     (1U << 2)
+#define CH5_ADC_OFFSET_TEST (1U << 3)
+#define CH5_ADC_PGA_FAST    (1U << 5)
+#define CH5_ADC_START       (1U << 0)
+#define CH5_ADC_TIME_MASK   0x70U
+#define CH5_ADC_SENSOR_ON   (1U << 7)
+#define CH5_ADC_DMA_EN      (1U << 0)
+#define CH5_ADC_DMA_LOOP    (1U << 2)
+#define CH5_ADC_IE_DMA_END  (1U << 3)
+#define CH5_ADC_CONT_EN     (1U << 6)
+#define CH5_ADC_AUTO_EN     (1U << 7)
+#define CH5_ADC_IF_DMA_END  (1U << 3)
+#define CH5_ADC_IF_END      (1U << 4)
+#define CH5_ADC_SCAN_NUM_H  (1U << 22)
+#define CH5_ADC_SCAN_EN     (1U << 23)
+#define CH5_ADC_SCAN_NUM_POS 24U
+#define CH5_ADC_SCAN_SEL    (1U << 28)
+#define CH5_ADC_IE_SCAN_END (1U << 29)
+#define CH5_ADC_IF_SCAN_END (1U << 31)
+#define CH5_ADC_CALIBRATION (*(volatile const uint32_t *)0x000FF014U)
 #define CH5_PLL_624M        (1U << 7)
 #define CH5_CLK_READY       (1U << 11)
 #define CH5_CLK_PLL_NO_GATE (1U << 12)
