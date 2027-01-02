@@ -97,6 +97,22 @@
 #define CH32_CAN_USE_CAN1                   FALSE
 #endif
 
+/**
+ * @brief   CAN2 driver enable switch.
+ * @details If set to @p TRUE the support for CAN2 is included.
+ */
+#if !defined(CH32_CAN_USE_CAN2) || defined(__DOXYGEN__)
+#define CH32_CAN_USE_CAN2                   FALSE
+#endif
+
+/**
+ * @brief   CAN3 driver enable switch.
+ * @details If set to @p TRUE the support for CAN3 is included.
+ */
+#if !defined(CH32_CAN_USE_CAN3) || defined(__DOXYGEN__)
+#define CH32_CAN_USE_CAN3                   FALSE
+#endif
+
 /** @} */
 
 /*===========================================================================*/
@@ -108,11 +124,36 @@
 #error "CAN1 attributes not defined in registry"
 #endif
 
+#if !defined(CH32_HAS_CAN2)
+#define CH32_HAS_CAN2                       FALSE
+#endif
+
+#if !defined(CH32_HAS_CAN3)
+#define CH32_HAS_CAN3                       FALSE
+#endif
+
 #if CH32_CAN_USE_CAN1 && !CH32_HAS_CAN1
 #error "CAN1 not present in the selected device"
 #endif
 
-#if !CH32_CAN_USE_CAN1
+#if CH32_CAN_USE_CAN2 && !CH32_HAS_CAN2
+#error "CAN2 not present in the selected device"
+#endif
+
+#if CH32_CAN_USE_CAN3 && !CH32_HAS_CAN3
+#error "CAN3 not present in the selected device"
+#endif
+
+#if (CH32_HAS_CAN2 || CH32_HAS_CAN3) &&                                     \
+    (!defined(CH32_CAN_FILTERS_SPLIT) || !defined(CH32_CAN_FILTERS_STRIDE))
+#error "CAN filters allocation not defined in registry"
+#endif
+
+#if !defined(CH32_CAN_FILTERS_STRIDE)
+#define CH32_CAN_FILTERS_STRIDE             CH32_CAN_MAX_FILTERS
+#endif
+
+#if !CH32_CAN_USE_CAN1 && !CH32_CAN_USE_CAN2 && !CH32_CAN_USE_CAN3
 #error "CAN driver activated but no CAN peripheral assigned"
 #endif
 
@@ -185,6 +226,8 @@ typedef struct {
 typedef struct {
   /**
    * @brief   Number of the filter bank to be programmed.
+   * @note    Each unit has its own banks, from zero to
+   *          @p CH32_CAN_MAX_FILTERS - 1.
    */
   uint32_t                  filter:16;
   /**
@@ -235,7 +278,8 @@ typedef struct {
  * @brief   Platform-dependent CAN driver fields.
  */
 #define can_lld_driver_fields                                               \
-  CAN_TypeDef              *can
+  CAN_TypeDef              *can;                                            \
+  uint32_t                  unit
 
 /*===========================================================================*/
 /* External declarations.                                                    */
@@ -243,6 +287,14 @@ typedef struct {
 
 #if CH32_CAN_USE_CAN1 && !defined(__DOXYGEN__)
 extern hal_can_driver_c CAND1;
+#endif
+
+#if CH32_CAN_USE_CAN2 && !defined(__DOXYGEN__)
+extern hal_can_driver_c CAND2;
+#endif
+
+#if CH32_CAN_USE_CAN3 && !defined(__DOXYGEN__)
+extern hal_can_driver_c CAND3;
 #endif
 
 #ifdef __cplusplus
