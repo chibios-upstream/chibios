@@ -732,6 +732,58 @@ static inline uint32_t usb_idle_tx(const wch_usbfs_ep_side_t *sidep) {
 }
 
 /**
+ * @brief   Transmit response of an endpoint that has a packet to send.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ * @param[in] ep        endpoint number
+ * @return              The response field value.
+ */
+static inline uint32_t usb_ready_tx(const hal_usb_driver_c *usbp, usbep_t ep) {
+
+#if WCH_USBFS_EP0_HOLD_IN == TRUE
+  if (usbp->in_hold && (ep != 0U)) {
+    return USBFS_EP_T_RES_NAK;
+  }
+#else
+  (void)usbp;
+  (void)ep;
+#endif
+
+  return USBFS_EP_T_RES_ACK;
+}
+
+/**
+ * @brief   Holds or releases the IN endpoints other than endpoint zero.
+ * @details Held endpoints answer NAK and keep their packet, it is sent after
+ *          the release. Halted endpoints go on answering STALL.
+ *
+ * @param[in] usbp      pointer to the @p hal_usb_driver_c object
+ * @param[in] hold      @p true to hold the endpoints
+ */
+static inline void usb_hold_in(hal_usb_driver_c *usbp, bool hold) {
+
+#if WCH_USBFS_EP0_HOLD_IN == TRUE
+  usbep_t ep;
+
+  if (usbp->in_hold == hold) {
+    return;
+  }
+  usbp->in_hold = hold;
+
+  for (ep = 1U; ep <= (usbep_t)USB_MAX_ENDPOINTS; ep++) {
+    if (usbp->epd[ep].in.armed && !usbp->epd[ep].in.halted) {
+      usb_write_tx(usbp->usbfs, ep,
+                   (usb_ep_regs(usbp->usbfs, ep)->CTRL & USBFS_EP_T_TOG) |
+                   usb_ready_tx(usbp, ep));
+    }
+  }
+#else
+  (void)usbp;
+  (void)hold;
+#endif
+}
+
+/**
  * @brief   Receive response of an endpoint direction that is not waiting
  *          for a packet.
  *
@@ -962,7 +1014,7 @@ static void usb_prepare_in(hal_usb_driver_c *usbp, usbep_t ep) {
   usb_ep_regs(u, ep)->TX_LEN = (uint16_t)n;
   usb_write_tx(u, ep, USBFS_EP_T_TOG_PID(pid) |
                       (sidep->halted ? USBFS_EP_T_RES_STALL :
-                                       USBFS_EP_T_RES_ACK));
+                                       usb_ready_tx(usbp, ep)));
 }
 
 /**
@@ -1015,6 +1067,12 @@ static void usb_prepare_out(hal_usb_driver_c *usbp, usbep_t ep) {
 static void usb_serve_in(hal_usb_driver_c *usbp, usbep_t ep) {
   wch_usbfs_ep_side_t *sidep = &usbp->epd[ep].in;
   USBInEndpointState *iesp;
+
+  /* Endpoint zero sends nothing but the status stage while the other
+     endpoints are held: the request is over.*/
+  if (ep == 0U) {
+    usb_hold_in(usbp, false);
+  }
 
   sidep->armed = false;
   usb_write_tx(usbp->usbfs, ep, USBFS_EP_T_TOG_PID(sidep->next_pid) |
@@ -1172,10 +1230,14 @@ static void usb_serve_setup(hal_usb_driver_c *usbp) {
        starts it when it has all the data it wants, also when the handshake
        of the last data packet got lost and the transfer does not look
        complete from this side.*/
+    usb_hold_in(usbp, false);
     u->UEP[0].CTRL = (uint16_t)(USBFS_EP_T_TOG | USBFS_EP_T_RES_NAK |
                                 USBFS_EP_R_TOG | USBFS_EP_R_RES_ACK);
   }
   else {
+    /* The status stage is an IN packet. The transaction flag is still set,
+       nothing was sent by another endpoint after the SETUP packet.*/
+    usb_hold_in(usbp, true);
     u->UEP[0].CTRL = (uint16_t)(USBFS_EP_T_TOG | USBFS_EP_T_RES_NAK |
                                 USBFS_EP_R_TOG | USBFS_EP_R_RES_NAK);
   }
@@ -1239,6 +1301,9 @@ static void usb_withdraw_packets(hal_usb_driver_c *usbp) {
                           usb_idle_rx(&epdp->out));
     }
   }
+
+  /* No packet is left to hold.*/
+  usb_hold_in(usbp, false);
 }
 
 /**
@@ -1391,7 +1456,9 @@ void usb_lld_init(void) {
  */
 msg_t usb_lld_start(hal_usb_driver_c *usbp) {
   wch_usbfs_t *u = usbp->usbfs;
+#if (WCH_USBFS_OTG == FALSE) || (WCH_USBFS_SOF_NOTIFY == TRUE)
   syssts_t sts;
+#endif
 
   if (usbp->config == NULL) {
     usbp->config = &default_usb_config;
@@ -1533,6 +1600,9 @@ void usb_lld_stop(hal_usb_driver_c *usbp) {
     usb_release_pins();
     chSysRestoreStatusX(sts);
 #elif WCH_USBFS_OTG == TRUE
+    /* The pull-downs also act on pads used as GPIO, they are left off as
+       after a reset.*/
+    u->UDEV_CTRL = (uint8_t)USBFS_UDEV_CTRL_PD_DIS;
     rccDisableUSBFS();
 #else
     /* The pads are given back as GPIO in their reset state: floating
@@ -1622,6 +1692,9 @@ void usb_lld_reset(hal_usb_driver_c *usbp) {
 
   /* All the endpoints but endpoint zero are disabled.*/
   usb_lld_disable_endpoints(usbp);
+#if WCH_USBFS_EP0_HOLD_IN == TRUE
+  usbp->in_hold = false;
+#endif
 
   /* EP0 initialization.*/
   usbp->epc[0] = &ep0config;
@@ -1907,6 +1980,14 @@ void usb_lld_stall_out(hal_usb_driver_c *usbp, usbep_t ep) {
   usbp->epd[ep].out.halted = true;
   usb_write_rx(u, ep, (usb_ep_regs(u, ep)->CTRL & USBFS_EP_R_TOG) |
                       USBFS_EP_R_RES_STALL);
+
+  /* A refused request has no status stage to wait for, the other endpoints
+     go on now. The upper layer stalls the IN direction first. A packet sent
+     by one of them before the host asks for the status can still turn the
+     STALL into a missing handshake, the request fails in both cases.*/
+  if (ep == 0U) {
+    usb_hold_in(usbp, false);
+  }
 }
 
 /**
@@ -1992,7 +2073,7 @@ void usb_lld_clear_in(hal_usb_driver_c *usbp, usbep_t ep) {
   if (sidep->armed && !usb_is_pending(usbp, USBFS_INT_ST_TOKEN_IN | ep)) {
     /* The waiting packet is sent as DATA0.*/
     sidep->next_pid = 1U;
-    usb_write_tx(u, ep, USBFS_EP_T_RES_ACK);
+    usb_write_tx(u, ep, usb_ready_tx(usbp, ep));
   }
   else {
     sidep->next_pid = 0U;

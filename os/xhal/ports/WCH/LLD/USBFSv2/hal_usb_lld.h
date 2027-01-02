@@ -331,6 +331,19 @@ typedef enum {
 #endif
 
 /**
+ * @brief   Low level fields of the USB driver structure, devices on which
+ *          other IN endpoints disturb a control request.
+ */
+#if (WCH_USBFS_EP0_HOLD_IN == TRUE) || defined(__DOXYGEN__)
+#define usb_lld_driver_hold_fields                                          \
+  /* The IN endpoints other than zero answer NAK until the control request  \
+     in progress is over.*/                                                 \
+  bool                          in_hold;
+#else
+#define usb_lld_driver_hold_fields
+#endif
+
+/**
  * @brief   Low level fields of the USB driver structure.
  */
 #define usb_lld_driver_fields                                               \
@@ -368,6 +381,7 @@ typedef enum {
      immediate retries.*/                                                   \
   volatile bool                 ep0_in_due;                                 \
   usb_lld_driver_ch5_fields                                                 \
+  usb_lld_driver_hold_fields                                                \
   /* Endpoints hardware contexts, index zero is endpoint zero.*/            \
   wch_usbfs_ep_context_t        epd[USB_MAX_ENDPOINTS + 1U]
 

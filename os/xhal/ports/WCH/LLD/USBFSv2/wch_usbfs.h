@@ -46,6 +46,25 @@
 #endif
 
 /**
+ * @brief   Other IN endpoints disturb a control request.
+ * @details On some devices a transaction completed on another IN endpoint
+ *          during a control request without a data stage from the device is
+ *          taken for the status stage. Endpoint zero then gives no handshake
+ *          until the next SETUP packet and the request times out. If set to
+ *          @p TRUE the driver makes the other IN endpoints answer NAK until
+ *          the request is over.
+ * @note    Seen on CH32V205. Not checked on the other devices.
+ * @note    The application must not wait for an IN transfer of another
+ *          endpoint before it acknowledges such a request, the transfer
+ *          waits for the status stage. After a request acknowledged later
+ *          than the host waits for it the endpoints go on with the next
+ *          control request.
+ */
+#if !defined(WCH_USBFS_EP0_HOLD_IN)
+#define WCH_USBFS_EP0_HOLD_IN           FALSE
+#endif
+
+/**
  * @brief   Number of the available endpoints.
  * @details This value does not include the endpoint 0 which is always present.
  */
