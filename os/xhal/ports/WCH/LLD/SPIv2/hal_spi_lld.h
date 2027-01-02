@@ -153,9 +153,22 @@ typedef enum {
 /*===========================================================================*/
 
 /**
+ * @brief   Fields of the configuration structure on the CH587W only.
+ */
+#if (CH5_SPI_TYPE == 587U) || defined(__DOXYGEN__)
+#define spi_lld_config_fields_587                                           \
+  /* CTRL_MOD2 initialization data, CH5_SPI_SCK_INVERT makes mode 2 of SPI  \
+     mode 0 and mode 1 of SPI mode 3.*/                                     \
+  uint16_t                  ctrl_mod2;
+#else
+#define spi_lld_config_fields_587
+#endif
+
+/**
  * @brief   Low level fields of the SPI configuration structure.
  */
 #define spi_lld_config_fields                                               \
+  spi_lld_config_fields_587                                                 \
   /* The chip select line.*/                                                \
   ioline_t                  ssline;                                         \
   /* Clock divider, 2 to 254, SCK is HCLK divided by it.*/                  \

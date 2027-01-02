@@ -67,6 +67,7 @@
 /* SPI attributes. The pads are PA4 to PA7, as SCS, SCK, MISO and MOSI.
    The DMA addresses are offsets into the SRAM, whose size limits them.*/
 #define CH5_HAS_SPI0                TRUE
+#define CH5_SPI_TYPE                592U
 #define CH5_SPI0_SCS_PAD            4U
 #define CH5_SPI_SRAM_SIZE           (12U * 1024U)
 

@@ -30,8 +30,15 @@
 /* Driver local definitions.                                                 */
 /*===========================================================================*/
 
-/* The DMA address registers hold offsets into the SRAM, which is at this
-   address.*/
+/* The DMA address registers hold offsets into the SRAM, on the CH587W
+   addresses.*/
+#if CH5_SPI_TYPE == 587U
+#define SPI_DMA_ADDRESS(addr)       (addr)
+#else
+#define SPI_DMA_ADDRESS(addr)       ((uint16_t)(addr))
+#endif
+
+/* Base address of the SRAM.*/
 #define SPI_SRAM_BASE               0x20000000U
 
 /* Largest value of the 12 bits byte counter.*/
@@ -90,6 +97,9 @@ static bool spi_lld_is_valid(const hal_spi_config_t *config) {
          (config->divider >= 2U) &&
          (config->divider <= SPI_MAX_DIVIDER) &&
          ((config->ctrl_mod & ~SPI_CTRL_MOD_USER) == 0U) &&
+#if CH5_SPI_TYPE == 587U
+         ((config->ctrl_mod2 & ~CH5_SPI_SCK_INVERT) == 0U) &&
+#endif
          ((config->ctrl_cfg & ~SPI_CTRL_CFG_USER) == 0U);
 }
 
@@ -110,6 +120,9 @@ static void spi_lld_idle(hal_spi_driver_c *spip,
   spip->spi->INTER_EN  = 0U;
   spip->spi->CTRL_CFG  = (uint8_t)(CH5_SPI_AUTO_IF | config->ctrl_cfg);
   spip->spi->CTRL_MOD  = (uint8_t)(mod | CH5_SPI_CLEAR);
+#if CH5_SPI_TYPE == 587U
+  spip->spi->CTRL_MOD2 = config->ctrl_mod2;
+#endif
   spip->spi->CLOCK_DIV = config->divider;
   spip->spi->INT_FLAG  = SPI_INT_ALL;
   spip->spi->CTRL_MOD  = (uint8_t)mod;
@@ -250,8 +263,8 @@ static void spi_lld_next(hal_spi_driver_c *spip) {
       dma |= CH5_SPI_DMA_LOOP;
     }
   }
-  spi->DMA_BEG   = (uint16_t)beg;
-  spi->DMA_END   = (uint16_t)end;
+  spi->DMA_BEG   = SPI_DMA_ADDRESS(beg);
+  spi->DMA_END   = SPI_DMA_ADDRESS(end);
   spi->CTRL_CFG |= (uint8_t)dma;
   spi->TOTAL_CNT = (uint16_t)n;
   spi->INT_FLAG  = CH5_SPI_INT_CNT;

@@ -371,10 +371,11 @@
  *   The X035 has TIM1 to TIM3, TIM2 is an advanced timer like TIM1 with its
  *   own update and compare vectors, TIM3 has two channels only. The ICU
  *   measures on channel 1 or 2. A timer is used by one driver at a time.
- * - **SPIv2 on CH592, CH572 and CH570** is the SPI master of SPI0, as SPID0,
- *   in SPI modes 0 and 3 with 8 bits frames. SCK is HCLK divided by 2 to 254.
- *   The pads are PA4 to PA7 on the CH572 and CH570, as SCS, SCK, MISO and
- *   MOSI, and PA12 to PA15 on the CH592, as SCS, SCK, MOSI and MISO.
+ * - **SPIv2 on CH587W, CH592, CH572 and CH570** is the SPI master of SPI0, as
+ *   SPID0, in SPI modes 0 and 3 with 8 bits frames. The CH587W also has modes 2
+ *   and 1, with `CH5_SPI_SCK_INVERT` in `ctrl_mod2`. SCK is HCLK divided by 2
+ *   to 254. The pads are PA4 to PA7 on the CH572 and CH570, as SCS, SCK, MISO
+ *   and MOSI, and PA12 to PA15 on the others, as SCS, SCK, MOSI and MISO.
  *   `CH5_PIN_SPI0` in `CH5_PIN_ALTERNATE` moves the latter to PB12 to PB15.
  *   Make SCS, SCK and MOSI outputs, SCS is a PAL line.
  * - **Transfers of SPIv2**: sending from SRAM and receiving use the DMA of the

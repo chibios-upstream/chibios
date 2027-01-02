@@ -34,6 +34,13 @@ blocks = {
              (16, 'PU', 32), (20, 'PD_DRV', 32), (24, 'SET', 32)],
     'GPIOIRQ': [(0, 'EN', 16), (4, 'MODE', 16),
                 (12, 'IF', 16)],
+    # From the WCH EVT. The registers used by the driver were checked on the
+    # CH587.
+    'SPI': [(0, 'CTRL_MOD', 8), (1, 'CTRL_CFG', 8), (2, 'INTER_EN', 8),
+            (3, 'CLOCK_DIV', 8), (4, 'RD_BUFFER', 8), (6, 'INT_FLAG', 8),
+            (7, 'FIFO_CNT', 8), (8, 'BUFFER', 8), (10, 'CTRL_MOD2', 16),
+            (12, 'TOTAL_CNT', 16), (16, 'FIFO', 8), (24, 'DMA_BEG', 32),
+            (28, 'DMA_END', 32)],
     'UART': [(0, 'MCR', 8), (1, 'IER', 8), (2, 'FCR', 8), (3, 'LCR', 8),
              (4, 'IIR', 8), (5, 'LSR', 8), (6, 'MSR', 8), (8, 'DATA', 8),
              (10, 'RFC', 8), (11, 'TFC', 8), (12, 'DL', 16), (14, 'DIV', 8),
@@ -45,6 +52,7 @@ addresses = {'GPIOA': ('GPIO', 0x400010A0), 'GPIOB': ('GPIO', 0x400010C0),
 # The interrupt registers of port C are 32 bits wide. The low halves hold PC0
 # to PC15 at the offsets of ports A and B.
 addresses_ch587 = {'GPIOC': ('GPIO', 0x400011A0),
+                   'SPI0': ('SPI', 0x40004000),
                    'GPIOC_IRQ': ('GPIOIRQ', 0x40001190)}
 
 
@@ -160,6 +168,22 @@ print('''
    Both have no name there and are not in the datasheet.*/''')
 print_addresses(addresses_ch587)
 print('''#define CH5_GPIOC_IRQ_EN    (*(volatile uint32_t *)0x40001190U)
+#define CH5_PIN_SPI0        (1U << 8)
+#define CH5_SPI_CLEAR       (1U << 1)
+#define CH5_SPI_SCK_MODE3   (1U << 3)
+#define CH5_SPI_DIR_IN      (1U << 4)
+#define CH5_SPI_SCK_OE      (1U << 5)
+#define CH5_SPI_MOSI_OE     (1U << 6)
+#define CH5_SPI_SCK_INVERT  (1U << 8)
+#define CH5_SPI_DMA_EN      (1U << 0)
+#define CH5_SPI_DMA_LOOP    (1U << 2)
+#define CH5_SPI_AUTO_IF     (1U << 4)
+#define CH5_SPI_LSB_FIRST   (1U << 5)
+#define CH5_SPI_INPUT_DELAY (1U << 6)
+#define CH5_SPI_INT_CNT     (1U << 0)
+#define CH5_SPI_INT_BYTE    (1U << 1)
+#define CH5_SPI_INT_HALF    (1U << 2)
+#define CH5_SPI_FIFO_SIZE   8U
 #define CH5_PLL_624M        (1U << 7)
 #define CH5_CLK_READY       (1U << 11)
 #define CH5_CLK_PLL_NO_GATE (1U << 12)

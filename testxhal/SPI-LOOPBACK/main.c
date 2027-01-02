@@ -47,7 +47,11 @@
 #endif
 
 /* Last byte received by the unit.*/
+#if CH5_SPI_TYPE == 587U
+#define SPI0_DATA               (SPI0->RD_BUFFER)
+#else
 #define SPI0_DATA               (SPI0->BUFFER)
+#endif
 
 /* Divider of the transfers that are checked by software, bit by bit.*/
 #define SLOW                    254U
@@ -146,11 +150,24 @@ static hal_spi_config_t config = {
   .ssline       = PAL_LINE(GPIOA, SCS_PAD)
 };
 
+/* The CH587W runs the tests a second time with SCK inverted, SPI modes 2 and
+   1.*/
+#if CH5_SPI_TYPE == 587U
+#define POLARITIES              2U
+#else
+#define POLARITIES              1U
+#endif
+
+static uint32_t inverted;
+
 static bool set_config(uint8_t divider, uint8_t ctrl_mod, uint8_t ctrl_cfg) {
 
   config.divider  = divider;
   config.ctrl_mod = ctrl_mod;
   config.ctrl_cfg = ctrl_cfg;
+#if CH5_SPI_TYPE == 587U
+  config.ctrl_mod2 = inverted != 0U ? CH5_SPI_SCK_INVERT : 0U;
+#endif
 
   return drvSetCfgX(&SPID0, &config) == HAL_RET_SUCCESS;
 }
@@ -158,7 +175,7 @@ static bool set_config(uint8_t divider, uint8_t ctrl_mod, uint8_t ctrl_cfg) {
 static bool is_idle(void) {
   bool high = (config.ctrl_mod & CH5_SPI_SCK_MODE3) != 0U;
 
-  return (palReadPad(GPIOA, SCK_PAD) == PAL_HIGH) == high;
+  return (palReadPad(GPIOA, SCK_PAD) == PAL_HIGH) == (high != (inverted != 0U));
 }
 
 /* Exchange with guard bytes, the received data is the sent one.*/
@@ -182,15 +199,17 @@ static bool exchange(size_t n, unsigned offset) {
          is_idle();
 }
 
-/* Reads MOSI at the rising edges of SCK, where it is valid in all the modes.
+/* Reads MOSI at the rising edges of SCK, where it is valid in all the modes, at
+   the falling ones when SCK is inverted.
    The transfer is started with the system locked. Returns the number of bits
    until the clock stops.*/
 RAM_CODE static unsigned sniff(uint8_t *p, size_t size) {
-  uint32_t last = (GPIOA->PIN >> SCK_PAD) & 1U, start = counter();
+  uint32_t last = ((GPIOA->PIN >> SCK_PAD) & 1U) ^ inverted;
+  uint32_t start = counter();
   unsigned bits = 0U;
 
   while ((counter() - start) < (SLOW * 4U)) {
-    uint32_t pins = GPIOA->PIN, sck = (pins >> SCK_PAD) & 1U;
+    uint32_t pins = GPIOA->PIN, sck = ((pins >> SCK_PAD) & 1U) ^ inverted;
 
     if (sck != last) {
       last  = sck;
@@ -234,7 +253,7 @@ static bool sniffed(msg_t msg, const uint8_t *p, size_t n, bool lsb) {
 CC_FORCE_INLINE static inline bool wait_sck(uint32_t level) {
   uint32_t start = counter();
 
-  while (((GPIOA->PIN >> SCK_PAD) & 1U) != level) {
+  while ((((GPIOA->PIN >> SCK_PAD) & 1U) ^ inverted) != level) {
     if ((counter() - start) > (SLOW * 4U)) {
       return false;
     }
@@ -316,7 +335,7 @@ static void test_config(void) {
   hal_spi_config_t bad;
   unsigned i;
 
-  for (i = 0U; i < 10U; i++) {
+  for (i = 0U; i < (9U + POLARITIES); i++) {
     bad = good;
     switch (i) {
     case 0U:
@@ -328,6 +347,11 @@ static void test_config(void) {
     case 9U:
       bad.divider = 255U;
       break;
+#if CH5_SPI_TYPE == 587U
+    case 10U:
+      bad.ctrl_mod2 = 1U;
+      break;
+#endif
     case 2U:
       bad.mode = SPI_MODE_FSIZE_16;
       break;
@@ -758,22 +782,24 @@ int main(void) {
     test_config();
     config.divider = SLOW;
     (void)drvStart(&SPID0, &config);
-    chprintf(chp, "Bits\r\n");
-    chThdSleepMilliseconds(20);
-    test_bits();
-    chprintf(chp, "Exchange\r\n");
-    chThdSleepMilliseconds(20);
-    test_exchange();
-    test_long_exchange();
-    chprintf(chp, "Send\r\n");
-    chThdSleepMilliseconds(20);
-    test_send();
-    chprintf(chp, "Receive\r\n");
-    chThdSleepMilliseconds(20);
-    test_receive();
-    chprintf(chp, "Asynchronous\r\n");
-    chThdSleepMilliseconds(20);
-    test_async();
+    for (inverted = 0U; inverted < POLARITIES; inverted++) {
+      chprintf(chp, "Bits\r\n");
+      chThdSleepMilliseconds(20);
+      test_bits();
+      chprintf(chp, "Exchange\r\n");
+      chThdSleepMilliseconds(20);
+      test_exchange();
+      test_long_exchange();
+      chprintf(chp, "Send\r\n");
+      chThdSleepMilliseconds(20);
+      test_send();
+      chprintf(chp, "Receive\r\n");
+      chThdSleepMilliseconds(20);
+      test_receive();
+      chprintf(chp, "Asynchronous\r\n");
+      chThdSleepMilliseconds(20);
+      test_async();
+    }
     drvStop(&SPID0);
   }
 
