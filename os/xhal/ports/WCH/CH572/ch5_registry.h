@@ -64,6 +64,13 @@
 #define WCH_USBFS_SRAM_SIZE         (12U * 1024U)
 #define WCH_USBFS_DEBUG_PINS        TRUE
 
+/* SPI attributes. The pads are PA4 to PA7, as SCS, SCK, MISO and MOSI.
+   The DMA addresses are offsets into the SRAM, whose size limits them.*/
+#define CH5_HAS_SPI0                TRUE
+#define CH5_SPI_TYPE                592U
+#define CH5_SPI0_SCS_PAD            4U
+#define CH5_SPI_SRAM_SIZE           (12U * 1024U)
+
 /* Radio attributes. The type selects the register layout and the settings,
    the base address is the one of the memory that the radio can access. The
    radio of the CH570 does not support Bluetooth.*/

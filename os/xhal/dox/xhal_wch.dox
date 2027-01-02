@@ -371,6 +371,19 @@
  *   The X035 has TIM1 to TIM3, TIM2 is an advanced timer like TIM1 with its
  *   own update and compare vectors, TIM3 has two channels only. The ICU
  *   measures on channel 1 or 2. A timer is used by one driver at a time.
+ * - **SPIv2 on CH587W, CH592, CH572 and CH570** is the SPI master of SPI0, as
+ *   SPID0, in SPI modes 0 and 3 with 8 bits frames. The CH587W also has modes 2
+ *   and 1, with `CH5_SPI_SCK_INVERT` in `ctrl_mod2`. SCK is HCLK divided by 2
+ *   to 254. The pads are PA4 to PA7 on the CH572 and CH570, as SCS, SCK, MISO
+ *   and MOSI, and PA12 to PA15 on the others, as SCS, SCK, MOSI and MISO.
+ *   `CH5_PIN_SPI0` in `CH5_PIN_ALTERNATE` moves the latter to PB12 to PB15.
+ *   Make SCS, SCK and MOSI outputs, SCS is a PAL line.
+ * - **Transfers of SPIv2**: sending from SRAM and receiving use the DMA of the
+ *   unit. It cannot read the flash, so data in flash passes through the FIFO in
+ *   interrupts. The FIFO has one direction, so software handles each byte of an
+ *   exchange and the clock waits for it, 170 cycles per byte on the CH572. One
+ *   interrupt takes up to `CH5_SPI_EXCHANGE_BURST` bytes, fewer with dividers
+ *   above 8. Prefer a send followed by a receive where the protocol allows it.
  * - **ADCv1 on V205** drives the only ADC as `ADCD1`, with the DMA1 channel 1.
  *   The clock is PCLK2 divided by `CH32_ADC_ADCPRE`, at most 64 MHz. At a
  *   PCLK2 of 144 MHz the divider 2 is too fast. Channel 16 is the temperature

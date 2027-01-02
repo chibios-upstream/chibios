@@ -66,6 +66,18 @@
 #define CH5_UART0_FIFO_SIZE         8U
 #endif
 
+/* SPI attributes. The pads are PA12 to PA15, as SCS, SCK, MOSI and MISO. The
+   type selects the register layout. The driver has not been tried on the
+   CH585.*/
+#if defined(CH587W)
+#define CH5_HAS_SPI0                TRUE
+#define CH5_SPI_TYPE                587U
+#define CH5_SPI0_SCS_PAD            12U
+#define CH5_SPI_SRAM_SIZE           (256U * 1024U)
+#else
+#define CH5_HAS_SPI0                FALSE
+#endif
+
 /* Radio attributes. The type selects the register layout and the settings,
    the base address is the one of the memory that the radio can access. The
    CH587 has the baseband registers of the CH572 and the transceiver

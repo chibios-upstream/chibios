@@ -38,6 +38,9 @@
 /* HSE / 5 (reset), HSE / 2, PLL / 10 or PLL / 6, in Hz.*/
 #define CH5_SYSCLK                          ${doc.CH5_SYSCLK!"6400000U"}
 
+/* SPI unit, as master.*/
+#define CH5_SPI_USE_SPI0                    ${doc.CH5_SPI_USE_SPI0!"FALSE"}
+
 #define CH5_SIO_USE_UART1                   ${doc.CH5_SIO_USE_UART1!"FALSE"}
 
 /* HCLK in Hz from which part of the UART fast path runs from flash,
@@ -55,6 +58,7 @@
 #define CH5_BLE_RADIO_USE_LE_2M             ${doc.CH5_BLE_RADIO_USE_LE_2M!"FALSE"}
 
 #define CH5_IRQ_RADIO_PRIORITY              ${doc.CH5_IRQ_RADIO_PRIORITY!"3"}
+#define CH5_IRQ_SPI0_PRIORITY               ${doc.CH5_IRQ_SPI0_PRIORITY!"5"}
 #define CH5_IRQ_USBFS_PRIORITY              ${doc.CH5_IRQ_USBFS_PRIORITY!"5"}
 #define CH5_IRQ_UART_PRIORITY               ${doc.CH5_IRQ_UART_PRIORITY!"5"}
 #define CH5_IRQ_GPIO_PRIORITY               ${doc.CH5_IRQ_GPIO_PRIORITY!"6"}

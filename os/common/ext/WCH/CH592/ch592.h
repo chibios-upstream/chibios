@@ -67,6 +67,37 @@ CH592_FIELD(CH5_GPIOIRQ_TypeDef, EDGE_TYPE, 0x08U, 2U);
 CH592_FIELD(CH5_GPIOIRQ_TypeDef, IF, 0x0CU, 2U);
 
 typedef struct {
+  volatile uint8_t         CTRL_MOD;
+  volatile uint8_t         CTRL_CFG;
+  volatile uint8_t         INTER_EN;
+  volatile uint8_t         CLOCK_DIV;
+  volatile uint8_t         BUFFER;
+  uint8_t               reserved5[1];
+  volatile uint8_t         INT_FLAG;
+  volatile uint8_t         FIFO_CNT;
+  uint8_t               reserved8[4];
+  volatile uint16_t        TOTAL_CNT;
+  uint8_t               reserved14[2];
+  volatile uint8_t         FIFO;
+  uint8_t               reserved17[7];
+  volatile uint16_t        DMA_BEG;
+  uint8_t               reserved26[2];
+  volatile uint16_t        DMA_END;
+} CH5_SPI_TypeDef;
+
+CH592_FIELD(CH5_SPI_TypeDef, CTRL_MOD, 0x00U, 1U);
+CH592_FIELD(CH5_SPI_TypeDef, CTRL_CFG, 0x01U, 1U);
+CH592_FIELD(CH5_SPI_TypeDef, INTER_EN, 0x02U, 1U);
+CH592_FIELD(CH5_SPI_TypeDef, CLOCK_DIV, 0x03U, 1U);
+CH592_FIELD(CH5_SPI_TypeDef, BUFFER, 0x04U, 1U);
+CH592_FIELD(CH5_SPI_TypeDef, INT_FLAG, 0x06U, 1U);
+CH592_FIELD(CH5_SPI_TypeDef, FIFO_CNT, 0x07U, 1U);
+CH592_FIELD(CH5_SPI_TypeDef, TOTAL_CNT, 0x0CU, 2U);
+CH592_FIELD(CH5_SPI_TypeDef, FIFO, 0x10U, 1U);
+CH592_FIELD(CH5_SPI_TypeDef, DMA_BEG, 0x18U, 2U);
+CH592_FIELD(CH5_SPI_TypeDef, DMA_END, 0x1CU, 2U);
+
+typedef struct {
   volatile uint8_t         MCR;
   volatile uint8_t         IER;
   volatile uint8_t         FCR;
@@ -103,6 +134,7 @@ CH592_FIELD(CH5_UART_TypeDef, ADR, 0x0FU, 1U);
 
 #define GPIOA               ((CH5_GPIO_TypeDef *)0x400010A0U)
 #define GPIOB               ((CH5_GPIO_TypeDef *)0x400010C0U)
+#define SPI0                ((CH5_SPI_TypeDef *)0x40004000U)
 #define GPIOA_IRQ           ((CH5_GPIOIRQ_TypeDef *)0x40001090U)
 #define GPIOB_IRQ           ((CH5_GPIOIRQ_TypeDef *)0x40001092U)
 #define UART0               ((CH5_UART_TypeDef *)0x40003000U)
@@ -120,9 +152,24 @@ CH592_FIELD(CH5_UART_TypeDef, ADR, 0x0FU, 1U);
 #define CH5_CLK_PLL_PWR     (1U << 20)
 #define CH5_CLK_PLL_SEL     (1U << 6)
 #define CH5_CLK_SYS_MASK    0xDFU
+#define CH5_PIN_SPI0        (1U << 8)
 #define CH5_PIN_ANALOG_IE   (*(volatile uint16_t *)0x4000101AU)
 #define CH5_PIN_USB_IE      (1U << 7)
 #define CH5_UDP_PU_EN       (1U << 6)
+#define CH5_SPI_CLEAR       (1U << 1)
+#define CH5_SPI_SCK_MODE3   (1U << 3)
+#define CH5_SPI_DIR_IN      (1U << 4)
+#define CH5_SPI_SCK_OE      (1U << 5)
+#define CH5_SPI_MOSI_OE     (1U << 6)
+#define CH5_SPI_DMA_EN      (1U << 0)
+#define CH5_SPI_DMA_LOOP    (1U << 2)
+#define CH5_SPI_AUTO_IF     (1U << 4)
+#define CH5_SPI_LSB_FIRST   (1U << 5)
+#define CH5_SPI_INPUT_DELAY (1U << 6)
+#define CH5_SPI_INT_CNT     (1U << 0)
+#define CH5_SPI_INT_BYTE    (1U << 1)
+#define CH5_SPI_INT_HALF    (1U << 2)
+#define CH5_SPI_FIFO_SIZE   8U
 #define USBFS_BASE          0x40008000U
 #define CH5_PIN_UART0       (1U << 4)
 #define CH5_UART_MCR_INT_OE (1U << 3)
