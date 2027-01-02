@@ -55,7 +55,7 @@ static THD_FUNCTION(resumer, arg) {
 
   while (!terminate) {
     chThdResume(&tr1, MSG_OK);
-    chThdSleepMilliseconds(250);
+    chThdSleep(TEST_MS2I(250));
   }
 }
 
@@ -123,10 +123,10 @@ static void nil_test_005_001_execute(void) {
 
     chSysLock();
     time = chVTGetSystemTimeX();
-    msg = chThdSuspendTimeoutS(&tr, TIME_MS2I(1000));
+    msg = chThdSuspendTimeoutS(&tr, TEST_MS2I(1000));
     chSysUnlock();
-    test_assert_time_window(chTimeAddX(time, TIME_MS2I(1000)),
-                            chTimeAddX(time, TIME_MS2I(1000) + 1),
+    time = chTimeAddX(time, TEST_MS2I(1000));
+    test_assert_time_window(time, chTimeAddX(time, CH_CFG_ST_TIMEDELTA + 1U),
                             "out of time window");
     test_assert(NULL == tr, "not NULL");
     test_assert(MSG_TIMEOUT == msg, "wrong returned message");

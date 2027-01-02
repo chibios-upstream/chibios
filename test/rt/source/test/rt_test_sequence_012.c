@@ -72,6 +72,9 @@ static void tmo(virtual_timer_t *vtp, void *param) {
 static CH_MEM_GLOBAL_COHERENT_BSS virtual_timer_t vt1, vt2;
 static CH_MEM_GLOBAL_COHERENT_BSS volatile uint32_t vt_counter;
 
+/* Allow five complete periods before checking the callback count.*/
+#define VT_TEST_PERIOD              TEST_STEP_MS(10, 5U)
+
 static void vt_continuous_cb(virtual_timer_t *vtp, void *param) {
 
   (void)vtp;
@@ -87,7 +90,7 @@ static void vt_continuous_rearm_cb(virtual_timer_t *vtp, void *param) {
   vt_counter++;
   if (vt_counter == 1U) {
     chSysLockFromISR();
-    chVTSetContinuousI(vtp, TIME_MS2I(10), vt_continuous_rearm_cb, NULL);
+    chVTSetContinuousI(vtp, VT_TEST_PERIOD, vt_continuous_rearm_cb, NULL);
     chSysUnlockFromISR();
   }
 }
@@ -98,7 +101,7 @@ static void vt_continuous_rearm_reset_cb(virtual_timer_t *vtp, void *param) {
 
   vt_counter++;
   chSysLockFromISR();
-  chVTSetContinuousI(vtp, TIME_MS2I(10),
+  chVTSetContinuousI(vtp, VT_TEST_PERIOD,
                      vt_continuous_rearm_reset_cb, NULL);
   chVTResetI(vtp);
   chSysUnlockFromISR();
@@ -128,7 +131,7 @@ static void vt_continuous_to_oneshot_cb(virtual_timer_t *vtp, void *param) {
 
   vt_counter++;
   chSysLockFromISR();
-  chVTSetI(vtp, TIME_MS2I(10), vt_oneshot_count_cb, NULL);
+  chVTSetI(vtp, VT_TEST_PERIOD, vt_oneshot_count_cb, NULL);
   chSysUnlockFromISR();
 }
 
@@ -138,7 +141,7 @@ static void vt_oneshot_to_continuous_cb(virtual_timer_t *vtp, void *param) {
 
   vt_counter++;
   if (vt_counter == 1U) {
-    chVTSetReloadIntervalX(vtp, TIME_MS2I(10));
+    chVTSetReloadIntervalX(vtp, VT_TEST_PERIOD);
   }
   else {
     chVTSetReloadIntervalX(vtp, (sysinterval_t)0);
@@ -158,19 +161,18 @@ static THD_FUNCTION(bmk_thread1, p) {
   } while (msg);
 }
 
-NOINLINE static unsigned int msg_loop_test(thread_t *tp) {
-  systime_t start, end;
-
+NOINLINE static uint32_t msg_loop_test(thread_t *tp) {
+  test_benchmark_t timer;
   uint32_t n = 0;
-  start = test_wait_tick();
-  end = chTimeAddX(start, TIME_MS2I(1000));
+
+  test_benchmark_start(&timer, test_wait_tick());
   do {
     (void)chMsgSend(tp, 1);
     n++;
 #if defined(SIMULATOR)
     _sim_check_for_interrupts();
 #endif
-  } while (chVTIsSystemTimeWithinX(start, end));
+  } while (test_benchmark_running(&timer));
   (void)chMsgSend(tp, 0);
   return n;
 }
@@ -462,11 +464,10 @@ static void rt_test_012_004_execute(void) {
      time window.*/
   test_set_step(2);
   {
-    systime_t start, end;
+    test_benchmark_t timer;
 
     n = 0;
-    start = test_wait_tick();
-    end = chTimeAddX(start, TIME_MS2I(1000));
+    test_benchmark_start(&timer, test_wait_tick());
     do {
       chSysLock();
       chSchWakeupS(tp, MSG_OK);
@@ -478,7 +479,7 @@ static void rt_test_012_004_execute(void) {
 #if defined(SIMULATOR)
       _sim_check_for_interrupts();
 #endif
-    } while (chVTIsSystemTimeWithinX(start, end));
+    } while (test_benchmark_running(&timer));
   }
   test_end_step(2);
 
@@ -530,7 +531,7 @@ static const testcase_t rt_test_012_004 = {
 static void rt_test_012_005_execute(void) {
   uint32_t n;
   tprio_t prio = chThdGetPriorityX() - 1;
-  systime_t start, end;
+  test_benchmark_t timer;
 
   /* [12.5.1] A thread is created at a lower priority level and its
      termination detected using @p chThdWait(). The operation is
@@ -538,15 +539,14 @@ static void rt_test_012_005_execute(void) {
   test_set_step(1);
   {
     n = 0;
-    start = test_wait_tick();
-    end = chTimeAddX(start, TIME_MS2I(1000));
+    test_benchmark_start(&timer, test_wait_tick());
     do {
       chThdWait(chThdCreateStatic(wa[0], WA_SIZE, prio, bmk_thread3, NULL));
       n++;
 #if defined(SIMULATOR)
       _sim_check_for_interrupts();
 #endif
-    } while (chVTIsSystemTimeWithinX(start, end));
+    } while (test_benchmark_running(&timer));
   }
   test_end_step(1);
 
@@ -589,7 +589,7 @@ static const testcase_t rt_test_012_005 = {
 static void rt_test_012_006_execute(void) {
   uint32_t n;
   tprio_t prio = chThdGetPriorityX() + 1;
-  systime_t start, end;
+  test_benchmark_t timer;
 
   /* [12.6.1] A thread is created at an higher priority level and let
      terminate immediately. The operation is repeated continuously in a
@@ -597,8 +597,7 @@ static void rt_test_012_006_execute(void) {
   test_set_step(1);
   {
     n = 0;
-    start = test_wait_tick();
-    end = chTimeAddX(start, TIME_MS2I(1000));
+    test_benchmark_start(&timer, test_wait_tick());
     do {
 #if CH_CFG_USE_REGISTRY
       chThdRelease(chThdCreateStatic(wa[0], WA_SIZE, prio, bmk_thread3, NULL));
@@ -609,7 +608,7 @@ static void rt_test_012_006_execute(void) {
 #if defined(SIMULATOR)
       _sim_check_for_interrupts();
 #endif
-    } while (chVTIsSystemTimeWithinX(start, end));
+    } while (test_benchmark_running(&timer));
   }
   test_end_step(1);
 
@@ -679,18 +678,17 @@ static void rt_test_012_007_execute(void) {
      operation is repeated continuously in a one-second time window.*/
   test_set_step(2);
   {
-    systime_t start, end;
+    test_benchmark_t timer;
 
     n = 0;
-    start = test_wait_tick();
-    end = chTimeAddX(start, TIME_MS2I(1000));
+    test_benchmark_start(&timer, test_wait_tick());
     do {
       chSemReset(&sem1, 0);
       n++;
 #if defined(SIMULATOR)
       _sim_check_for_interrupts();
 #endif
-    } while (chVTIsSystemTimeWithinX(start, end));
+    } while (test_benchmark_running(&timer));
   }
   test_end_step(2);
 
@@ -750,7 +748,8 @@ static void rt_test_012_008_execute(void) {
   test_set_step(1);
   {
     n = 0;
-    test_wait_tick();threads[0] = chThdCreateStatic(wa[0], WA_SIZE, chThdGetPriorityX()-1, bmk_thread8, (void *)&n);
+    test_wait_tick();
+    threads[0] = chThdCreateStatic(wa[0], WA_SIZE, chThdGetPriorityX()-1, bmk_thread8, (void *)&n);
 
     threads[1] = chThdCreateStatic(wa[1], WA_SIZE, chThdGetPriorityX()-1, bmk_thread8, (void *)&n);
     threads[2] = chThdCreateStatic(wa[2], WA_SIZE, chThdGetPriorityX()-1, bmk_thread8, (void *)&n);
@@ -762,7 +761,7 @@ static void rt_test_012_008_execute(void) {
   /* [12.8.2] Waiting one second then terminating the 5 threads.*/
   test_set_step(2);
   {
-    chThdSleepSeconds(1);
+    test_sleep_ticks(CH_CFG_ST_FREQUENCY);
     test_terminate_threads();
     test_wait_threads();
   }
@@ -827,8 +826,8 @@ static void rt_test_012_009_execute(void) {
   test_set_step(2);
   {
     chSysLock();
-    chVTDoSetI(&vt1, TIME_MS2I(100), tmo, NULL);
-    chVTDoSetI(&vt2, TIME_MS2I(200), tmo, NULL);
+    chVTDoSetI(&vt1, TEST_STEP_MS(100, 2U), tmo, NULL);
+    chVTDoSetI(&vt2, TEST_MS2I(200), tmo, NULL);
     armed = chVTIsArmedI(&vt1) && chVTIsArmedI(&vt2);
     remaining = chVTGetRemainingIntervalI(&vt2);
     chVTDoResetI(&vt2);
@@ -904,7 +903,7 @@ static void rt_test_012_010_execute(void) {
   test_set_step(1);
   {
     chSysLock();
-    chVTDoSetContinuousI(&vt2, TIME_MS2I(10), vt_continuous_cb, NULL);
+    chVTDoSetContinuousI(&vt2, VT_TEST_PERIOD, vt_continuous_cb, NULL);
     armed = chVTIsArmedI(&vt2);
     remaining = chVTGetRemainingIntervalI(&vt2);
     chSysUnlock();
@@ -921,7 +920,7 @@ static void rt_test_012_010_execute(void) {
      times.*/
   test_set_step(2);
   {
-    chThdSleepMilliseconds(50);
+    chThdSleep(5U * VT_TEST_PERIOD);
     count = vt_counter;
     test_assert(count >= 2U, "timer not reloaded");
   }
@@ -942,7 +941,7 @@ static void rt_test_012_010_execute(void) {
     test_assert(vt2.owner == NULL, "timer owner not released");
 #endif
     count = vt_counter;
-    chThdSleepMilliseconds(30);
+    chThdSleep(3U * VT_TEST_PERIOD);
     test_assert(vt_counter == count, "timer still running");
   }
   test_end_step(3);
@@ -953,8 +952,8 @@ static void rt_test_012_010_execute(void) {
   test_set_step(4);
   {
     vt_counter = 0;
-    chVTSetContinuous(&vt2, TIME_MS2I(10), vt_continuous_rearm_cb, NULL);
-    chThdSleepMilliseconds(50);
+    chVTSetContinuous(&vt2, VT_TEST_PERIOD, vt_continuous_rearm_cb, NULL);
+    chThdSleep(5U * VT_TEST_PERIOD);
     chSysLock();
     armed = chVTIsArmedI(&vt2);
     chVTResetI(&vt2);
@@ -972,8 +971,8 @@ static void rt_test_012_010_execute(void) {
   test_set_step(5);
   {
     vt_counter = 0;
-    chVTSetContinuous(&vt2, TIME_MS2I(10), vt_continuous_to_oneshot_cb, NULL);
-    chThdSleepMilliseconds(50);
+    chVTSetContinuous(&vt2, VT_TEST_PERIOD, vt_continuous_to_oneshot_cb, NULL);
+    chThdSleep(5U * VT_TEST_PERIOD);
     chSysLock();
     armed = chVTIsArmedI(&vt2);
     chSysUnlock();
@@ -990,9 +989,9 @@ static void rt_test_012_010_execute(void) {
   test_set_step(6);
   {
     vt_counter = 0;
-    chVTSetContinuous(&vt2, TIME_MS2I(10),
+    chVTSetContinuous(&vt2, VT_TEST_PERIOD,
                       vt_continuous_rearm_reset_cb, NULL);
-    chThdSleepMilliseconds(50);
+    chThdSleep(5U * VT_TEST_PERIOD);
     chSysLock();
     armed = chVTIsArmedI(&vt2);
     reload = chVTGetReloadIntervalX(&vt2);
@@ -1011,8 +1010,8 @@ static void rt_test_012_010_execute(void) {
   test_set_step(7);
   {
     vt_counter = 0;
-    chVTSet(&vt2, TIME_MS2I(10), vt_oneshot_to_continuous_cb, NULL);
-    chThdSleepMilliseconds(50);
+    chVTSet(&vt2, VT_TEST_PERIOD, vt_oneshot_to_continuous_cb, NULL);
+    chThdSleep(5U * VT_TEST_PERIOD);
     chSysLock();
     armed = chVTIsArmedI(&vt2);
     reload = chVTGetReloadIntervalX(&vt2);
@@ -1131,11 +1130,10 @@ static void rt_test_012_012_execute(void) {
      one-second time window.*/
   test_set_step(1);
   {
-    systime_t start, end;
+    test_benchmark_t timer;
 
     n = 0;
-    start = test_wait_tick();
-    end = chTimeAddX(start, TIME_MS2I(1000));
+    test_benchmark_start(&timer, test_wait_tick());
     do {
       chSysLock();
       chVTDoSetI(&vt1, 1, tmo, NULL);
@@ -1147,7 +1145,7 @@ static void rt_test_012_012_execute(void) {
 #if defined(SIMULATOR)
       _sim_check_for_interrupts();
 #endif
-    } while (chVTIsSystemTimeWithinX(start, end));
+    } while (test_benchmark_running(&timer));
   }
   test_end_step(1);
 
@@ -1202,11 +1200,10 @@ static void rt_test_012_013_execute(void) {
      repeated continuously in a one-second time window.*/
   test_set_step(1);
   {
-    systime_t start, end;
+    test_benchmark_t timer;
 
     n = 0;
-    start = test_wait_tick();
-    end = chTimeAddX(start, TIME_MS2I(1000));
+    test_benchmark_start(&timer, test_wait_tick());
     do {
       chSemWait(&sem1);
       chSemSignal(&sem1);
@@ -1220,7 +1217,7 @@ static void rt_test_012_013_execute(void) {
 #if defined(SIMULATOR)
       _sim_check_for_interrupts();
 #endif
-    } while (chVTIsSystemTimeWithinX(start, end));
+    } while (test_benchmark_running(&timer));
   }
   test_end_step(1);
 
@@ -1276,11 +1273,10 @@ static void rt_test_012_014_execute(void) {
      repeated continuously in a one-second time window.*/
   test_set_step(1);
   {
-    systime_t start, end;
+    test_benchmark_t timer;
 
     n = 0;
-    start = test_wait_tick();
-    end = chTimeAddX(start, TIME_MS2I(1000));
+    test_benchmark_start(&timer, test_wait_tick());
     do {
       chMtxLock(&mtx1);
       chMtxUnlock(&mtx1);
@@ -1294,7 +1290,7 @@ static void rt_test_012_014_execute(void) {
 #if defined(SIMULATOR)
       _sim_check_for_interrupts();
 #endif
-    } while (chVTIsSystemTimeWithinX(start, end));
+    } while (test_benchmark_running(&timer));
   }
   test_end_step(1);
 

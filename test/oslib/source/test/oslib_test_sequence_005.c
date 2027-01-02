@@ -235,11 +235,11 @@ static void oslib_test_005_002_execute(void) {
   test_set_step(2);
   {
     systime_t start = chVTGetSystemTimeX();
-    msg_t msg = chDelegateDispatchTimeout(TIME_MS2I(20));
+    msg_t msg = chDelegateDispatchTimeout(TEST_MS2I(20));
     sysinterval_t elapsed = chTimeDiffX(start, chVTGetSystemTimeX());
 
     test_assert(msg == MSG_TIMEOUT, "unexpected timeout result");
-    test_assert(elapsed >= TIME_MS2I(20), "early timeout");
+    test_assert(elapsed >= TEST_MS2I(20), "early timeout");
   }
   test_end_step(2);
 }
@@ -279,13 +279,13 @@ static void oslib_test_005_003_execute(void) {
   test_set_step(1);
   {
     const sysinterval_t timeouts[] = {
-      TIME_IMMEDIATE, TIME_MS2I(100), TIME_INFINITE
+      TIME_IMMEDIATE, TEST_MS2I(100), TIME_INFINITE
     };
     unsigned i;
 
     for (i = 0; i < 3U; i++) {
       delegate_test_context_t ctx = {
-        chThdGetSelfX(), i == 0U ? 0U : TIME_MS2I(10)
+        chThdGetSelfX(), i == 0U ? 0U : TEST_STEP_MS(10, 2U)
       };
       thread_descriptor_t td = {
         .name  = "delegate caller",

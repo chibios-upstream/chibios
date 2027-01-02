@@ -25,6 +25,9 @@
  */
 
 #include "ch_test.h"
+#if TEST_CFG_DELAY_BETWEEN_TESTS > 0
+#include "ch_test_time.h"
+#endif
 
 /*===========================================================================*/
 /* Module local definitions.                                                 */
@@ -182,7 +185,7 @@ static bool test_execute_inner(const testsuite_t *tsp) {
       test_print_line();
       test_printf("--- Test Case %u.%u (%s)"TEST_CFG_EOL_STRING, tseq + 1U, tcase + 1U, tsp->sequences[tseq]->cases[tcase]->name);
 #if TEST_CFG_DELAY_BETWEEN_TESTS > 0
-      chThdSleepMilliseconds(TEST_CFG_DELAY_BETWEEN_TESTS);
+      test_sleep_ticks(TEST_MS_TICKS(TEST_CFG_DELAY_BETWEEN_TESTS));
 #endif
 #if defined(TEST_REPORT_HOOK_TESTCASE)
       TEST_REPORT_HOOK_TESTCASE(tsp->sequences[tseq]->cases[tcase]);

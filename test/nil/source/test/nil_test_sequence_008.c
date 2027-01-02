@@ -68,19 +68,18 @@ static THD_FUNCTION(bmk_thread1, p) {
   } while (msg);
 }
 
-NOINLINE static unsigned int msg_loop_test(thread_t *tp) {
-  systime_t start, end;
-
+NOINLINE static uint32_t msg_loop_test(thread_t *tp) {
+  test_benchmark_t timer;
   uint32_t n = 0;
-  start = test_wait_tick();
-  end = chTimeAddX(start, TIME_MS2I(1000));
+
+  test_benchmark_start(&timer, test_wait_tick());
   do {
     (void)chMsgSend(tp, 1);
     n++;
 #if defined(SIMULATOR)
     _sim_check_for_interrupts();
 #endif
-  } while (chVTIsSystemTimeWithinX(start, end));
+  } while (test_benchmark_running(&timer));
   (void)chMsgSend(tp, 0);
   return n;
 }
@@ -296,11 +295,10 @@ static void nil_test_008_003_execute(void) {
      time window.*/
   test_set_step(2);
   {
-    systime_t start, end;
+    test_benchmark_t timer;
 
     n = 0;
-    start = test_wait_tick();
-    end = chTimeAddX(start, TIME_MS2I(1000));
+    test_benchmark_start(&timer, test_wait_tick());
     do {
       chSysLock();
       chSchWakeupS(tp, MSG_OK);
@@ -309,7 +307,7 @@ static void nil_test_008_003_execute(void) {
       chSchWakeupS(tp, MSG_OK);
       chSysUnlock();
       n += 4;
-    } while (chVTIsSystemTimeWithinX(start, end));
+    } while (test_benchmark_running(&timer));
   }
   test_end_step(2);
 
@@ -366,7 +364,7 @@ static void nil_test_008_004_execute(void) {
      repeated continuously in a one-second time window.*/
   test_set_step(1);
   {
-    systime_t start, end;
+    test_benchmark_t timer;
     thread_descriptor_t td = {
       .name  = "messenger",
       .wbase = wa_common,
@@ -377,12 +375,11 @@ static void nil_test_008_004_execute(void) {
     };
 
     n = 0;
-    start = test_wait_tick();
-    end = chTimeAddX(start, TIME_MS2I(1000));
+    test_benchmark_start(&timer, test_wait_tick());
     do {
       chThdWait(chThdCreate(&td));
       n++;
-    } while (chVTIsSystemTimeWithinX(start, end));
+    } while (test_benchmark_running(&timer));
   }
   test_end_step(1);
 
@@ -430,7 +427,7 @@ static void nil_test_008_005_execute(void) {
      one-second time window.*/
   test_set_step(1);
   {
-    systime_t start, end;
+    test_benchmark_t timer;
     thread_descriptor_t td = {
       .name  = "messenger",
       .wbase = wa_common,
@@ -441,12 +438,11 @@ static void nil_test_008_005_execute(void) {
     };
 
     n = 0;
-    start = test_wait_tick();
-    end = chTimeAddX(start, TIME_MS2I(1000));
+    test_benchmark_start(&timer, test_wait_tick());
     do {
       chThdWait(chThdCreate(&td));
       n++;
-    } while (chVTIsSystemTimeWithinX(start, end));
+    } while (test_benchmark_running(&timer));
   }
   test_end_step(1);
 
@@ -501,11 +497,10 @@ static void nil_test_008_006_execute(void) {
      repeated continuously in a one-second time window.*/
   test_set_step(1);
   {
-    systime_t start, end;
+    test_benchmark_t timer;
 
     n = 0;
-    start = test_wait_tick();
-    end = chTimeAddX(start, TIME_MS2I(1000));
+    test_benchmark_start(&timer, test_wait_tick());
     do {
       chSemWait(&sem1);
       chSemSignal(&sem1);
@@ -519,7 +514,7 @@ static void nil_test_008_006_execute(void) {
 #if defined(SIMULATOR)
       _sim_check_for_interrupts();
 #endif
-    } while (chVTIsSystemTimeWithinX(start, end));
+    } while (test_benchmark_running(&timer));
   }
   test_end_step(1);
 

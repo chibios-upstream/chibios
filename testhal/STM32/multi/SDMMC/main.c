@@ -19,6 +19,7 @@
 
 #include "ch.h"
 #include "hal.h"
+#include "ch_test_time.h"
 
 #include "rt_test_root.h"
 #include "oslib_test_root.h"
@@ -55,7 +56,7 @@ static uint8_t buf2[MMCSD_BLOCK_SIZE * SDC_BURST_SIZE];
 
 void cmd_sdc(BaseSequentialStream *chp, int argc, char *argv[]) {
   static const char *mode[] = {"SDV11", "SDV20", "MMC", NULL};
-  systime_t start, end;
+  test_benchmark_t timer;
   uint32_t n, startblk;
 
   if (argc != 1) {
@@ -92,8 +93,7 @@ void cmd_sdc(BaseSequentialStream *chp, int argc, char *argv[]) {
 
     /* Single block read performance, aligned.*/
     chprintf(chp, "Single block aligned read performance:           ");
-    start = chVTGetSystemTime();
-    end = chTimeAddX(start, TIME_MS2I(1000));
+    test_benchmark_start(&timer, chVTGetSystemTime());
     n = 0;
     do {
       if (blkRead(&PORTAB_SDCD1, startblk, buf, 1)) {
@@ -101,13 +101,12 @@ void cmd_sdc(BaseSequentialStream *chp, int argc, char *argv[]) {
         goto exittest;
       }
       n++;
-    } while (chVTIsSystemTimeWithin(start, end));
+    } while (test_benchmark_running(&timer));
     chprintf(chp, "%D blocks/S, %D bytes/S\r\n", n, n * MMCSD_BLOCK_SIZE);
 
     /* Multiple sequential blocks read performance, aligned.*/
     chprintf(chp, "16 sequential blocks aligned read performance:   ");
-    start = chVTGetSystemTime();
-    end = chTimeAddX(start, TIME_MS2I(1000));
+    test_benchmark_start(&timer, chVTGetSystemTime());
     n = 0;
     do {
       if (blkRead(&PORTAB_SDCD1, startblk, buf, SDC_BURST_SIZE)) {
@@ -115,14 +114,13 @@ void cmd_sdc(BaseSequentialStream *chp, int argc, char *argv[]) {
         goto exittest;
       }
       n += SDC_BURST_SIZE;
-    } while (chVTIsSystemTimeWithin(start, end));
+    } while (test_benchmark_running(&timer));
     chprintf(chp, "%D blocks/S, %D bytes/S\r\n", n, n * MMCSD_BLOCK_SIZE);
 
 #if PORTAB_UNALIGNED_SUPPORT
     /* Single block read performance, unaligned.*/
     chprintf(chp, "Single block unaligned read performance:         ");
-    start = chVTGetSystemTime();
-    end = chTimeAddX(start, TIME_MS2I(1000));
+    test_benchmark_start(&timer, chVTGetSystemTime());
     n = 0;
     do {
       if (blkRead(&PORTAB_SDCD1, startblk, buf + 1, 1)) {
@@ -130,13 +128,12 @@ void cmd_sdc(BaseSequentialStream *chp, int argc, char *argv[]) {
         goto exittest;
       }
       n++;
-    } while (chVTIsSystemTimeWithin(start, end));
+    } while (test_benchmark_running(&timer));
     chprintf(chp, "%D blocks/S, %D bytes/S\r\n", n, n * MMCSD_BLOCK_SIZE);
 
     /* Multiple sequential blocks read performance, unaligned.*/
     chprintf(chp, "16 sequential blocks unaligned read performance: ");
-    start = chVTGetSystemTime();
-    end = chTimeAddX(start, TIME_MS2I(1000));
+    test_benchmark_start(&timer, chVTGetSystemTime());
     n = 0;
     do {
       if (blkRead(&PORTAB_SDCD1, startblk, buf + 1, SDC_BURST_SIZE)) {
@@ -144,7 +141,7 @@ void cmd_sdc(BaseSequentialStream *chp, int argc, char *argv[]) {
         goto exittest;
       }
       n += SDC_BURST_SIZE;
-    } while (chVTIsSystemTimeWithin(start, end));
+    } while (test_benchmark_running(&timer));
     chprintf(chp, "%D blocks/S, %D bytes/S\r\n", n, n * MMCSD_BLOCK_SIZE);
 #endif /* PORTAB_UNALIGNED_SUPPORT */
   }

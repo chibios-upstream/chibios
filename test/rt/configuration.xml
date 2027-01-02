@@ -35,13 +35,15 @@
       <value>rt_</value>
     </code_prefix>
     <global_definitions>
-      <value><![CDATA[/*
+      <value><![CDATA[#include "ch_test_time.h"
+
+/*
  * Allowed delay in timeout checks.
  */
 #if CH_CFG_ST_TIMEDELTA == 0
   #define ALLOWED_DELAY             2
 #else
-  #define ALLOWED_DELAY             TIME_MS2I(2)
+  #define ALLOWED_DELAY             TEST_MS2I(2)
 #endif
 
 /*
@@ -1381,15 +1383,10 @@ test_assert(RTC_2MS_CONSTEXPR == 1000,
                 <value><![CDATA[
 systime_t start, end;
 systimestamp_t last, now;
-sysinterval_t duration;
-  
+
 last = chVTGetTimeStamp();
 start = test_wait_tick();
-duration = (sysinterval_t)(TIME_MAX_SYSTIME / 2U);
-if (duration > TIME_MS2I(1000)) {
-  duration = TIME_MS2I(1000);
-}
-end = chTimeAddX(start, duration);
+end = chTimeAddX(start, TEST_MS2I(1000));
 do {
   now = chVTGetTimeStamp();
   test_assert(last <= now, "not monotonic");
@@ -1497,59 +1494,71 @@ static void setup_thread_descriptor(thread_descriptor_t *tdp,
               <code>
                 <value><![CDATA[time = chVTGetSystemTimeX();
 chThdSleep(100);
-test_assert_time_window(chTimeAddX(time, 100),
-                        chTimeAddX(time, 100 + CH_CFG_ST_TIMEDELTA + 1),
+time = chTimeAddX(time, 100);
+test_assert_time_window(time, chTimeAddX(time, CH_CFG_ST_TIMEDELTA + 1U),
                         "out of time window");]]></value>
               </code>
             </step>
             <step>
               <description>
-                <value>The current system time is read then a sleep is
-                  performed for 100000 microseconds and on exit the
-                  system time is verified again.</value>
+                <value>Check a sleep of up to 100000 microseconds, limited
+                  by the conversion and system time ranges.</value>
+              </description>
+              <tags>
+                <value />
+              </tags>
+              <code>
+                <value><![CDATA[uint32_t usecs = test_sleep_units(100000U, 1000000U);
+
+time = chVTGetSystemTimeX();
+chThdSleepMicroseconds(usecs);
+time = chTimeAddX(time, TIME_US2I(usecs));
+test_assert_time_window(time, chTimeAddX(time, CH_CFG_ST_TIMEDELTA + 1U),
+                        "out of time window");]]></value>
+              </code>
+            </step>
+            <step>
+              <description>
+                <value>Check a sleep of up to 100 milliseconds, using ticks
+                  if a full millisecond is too long.</value>
+              </description>
+              <tags>
+                <value />
+              </tags>
+              <code>
+                <value><![CDATA[uint32_t msecs = test_sleep_units(100U, 1000U);
+
+time = chVTGetSystemTimeX();
+if (msecs > 0U) {
+  chThdSleepMilliseconds(msecs);
+  time = chTimeAddX(time, TIME_MS2I(msecs));
+}
+else {
+  chThdSleep(TEST_MS2I(100));
+  time = chTimeAddX(time, TEST_MS2I(100));
+}
+test_assert_time_window(time, chTimeAddX(time, CH_CFG_ST_TIMEDELTA + 1U),
+                        "out of time window");]]></value>
+              </code>
+            </step>
+            <step>
+              <description>
+                <value>Check a one-second sleep, using a shorter sleep in
+                  ticks when the measurement window is too short.</value>
               </description>
               <tags>
                 <value />
               </tags>
               <code>
                 <value><![CDATA[time = chVTGetSystemTimeX();
-chThdSleepMicroseconds(100000);
-test_assert_time_window(chTimeAddX(time, TIME_US2I(100000)),
-                        chTimeAddX(time, TIME_US2I(100000) + CH_CFG_ST_TIMEDELTA + 1),
-                        "out of time window");]]></value>
-              </code>
-            </step>
-            <step>
-              <description>
-                <value>The current system time is read then a sleep is
-                  performed for 100 milliseconds and on exit the system
-                  time is verified again.</value>
-              </description>
-              <tags>
-                <value />
-              </tags>
-              <code>
-                <value><![CDATA[time = chVTGetSystemTimeX();
-chThdSleepMilliseconds(100);
-test_assert_time_window(chTimeAddX(time, TIME_MS2I(100)),
-                        chTimeAddX(time, TIME_MS2I(100) + CH_CFG_ST_TIMEDELTA + 1),
-                        "out of time window");]]></value>
-              </code>
-            </step>
-            <step>
-              <description>
-                <value>The current system time is read then a sleep is
-                  performed for 1 second and on exit the system time is
-                  verified again.</value>
-              </description>
-              <tags>
-                <value />
-              </tags>
-              <code>
-                <value><![CDATA[time = chVTGetSystemTimeX();
-chThdSleepSeconds(1);
-test_assert_time_window(chTimeAddX(time, TIME_S2I(1)),
-                        chTimeAddX(time, TIME_S2I(1) + CH_CFG_ST_TIMEDELTA + 1),
+if (CH_CFG_ST_FREQUENCY <= TEST_TIME_LIMIT) {
+  chThdSleepSeconds(1);
+}
+else {
+  chThdSleep(TEST_MS2I(1000));
+}
+time = chTimeAddX(time, TEST_MS2I(1000));
+test_assert_time_window(time, chTimeAddX(time, CH_CFG_ST_TIMEDELTA + 1U),
                         "out of time window");]]></value>
               </code>
             </step>
@@ -1563,9 +1572,9 @@ test_assert_time_window(chTimeAddX(time, TIME_S2I(1)),
               </tags>
               <code>
                 <value><![CDATA[time = chVTGetSystemTimeX();
-chThdSleepUntil(chTimeAddX(time, 100));
-test_assert_time_window(chTimeAddX(time, 100),
-                        chTimeAddX(time, 100 + CH_CFG_ST_TIMEDELTA + 1),
+time = chTimeAddX(time, 100);
+chThdSleepUntil(time);
+test_assert_time_window(time, chTimeAddX(time, CH_CFG_ST_TIMEDELTA + 1U),
                         "out of time window");]]></value>
               </code>
             </step>
@@ -2568,10 +2577,10 @@ test_assert_sequence("B", "invalid sequence");]]></value>
               <code>
                 <value><![CDATA[chSysLock();
 time = chVTGetSystemTimeX();
-msg = chThdSuspendTimeoutS(&tr1, TIME_MS2I(10));
+msg = chThdSuspendTimeoutS(&tr1, TEST_MS2I(10));
 chSysUnlock();
-test_assert_time_window(chTimeAddX(time, TIME_MS2I(10)),
-                        chTimeAddX(time, TIME_MS2I(10) + CH_CFG_ST_TIMEDELTA + 1),
+time = chTimeAddX(time, TEST_MS2I(10));
+test_assert_time_window(time, chTimeAddX(time, CH_CFG_ST_TIMEDELTA + 1U),
                         "out of time window");
 test_assert(NULL == tr1, "not NULL");
 test_assert(MSG_TIMEOUT == msg, "wrong returned message");]]></value>
@@ -2743,7 +2752,7 @@ static THD_FUNCTION(thread1, p) {
 static THD_FUNCTION(thread2, p) {
 
   (void)p;
-  chThdSleepMilliseconds(50);
+  chThdSleep(TEST_STEP_MS(50, 2U));
   chSysLock();
   chSemSignalI(&sem1); /* For coverage reasons */
   chSchRescheduleS();
@@ -3003,7 +3012,7 @@ test_assert(sem1.cnt == 0, "counter not zero");]]></value>
               <code>
                 <value><![CDATA[threads[0] = chThdCreateStatic(wa[0], WA_SIZE, chThdGetPriorityX() - 1,
                                thread2, 0);
-msg = chSemWaitTimeout(&sem1, TIME_MS2I(500));
+msg = chSemWaitTimeout(&sem1, TEST_MS2I(500));
 test_wait_threads();
 test_assert(msg == MSG_OK, "wrong wake-up message");
 test_assert(ch_queue_isempty(&sem1.queue), "queue not empty");
@@ -3018,10 +3027,12 @@ test_assert(sem1.cnt == 0, "counter not zero");]]></value>
                 <value />
               </tags>
               <code>
-                <value><![CDATA[target_time = chTimeAddX(test_wait_tick(), TIME_MS2I(5 * 50));
+                <value><![CDATA[const sysinterval_t interval = TEST_STEP_MS(50, 5U);
+
+target_time = chTimeAddX(test_wait_tick(), 5U * interval);
 for (i = 0; i < 5; i++) {
   test_emit_token('A' + i);
-  msg = chSemWaitTimeout(&sem1, TIME_MS2I(50));
+  msg = chSemWaitTimeout(&sem1, interval);
   test_assert(msg == MSG_TIMEOUT, "wrong wake-up message");
   test_assert(ch_queue_isempty(&sem1.queue), "queue not empty");
   test_assert(sem1.cnt == 0, "counter not zero");
@@ -3447,22 +3458,27 @@ static CH_MEM_GLOBAL_COHERENT_DATA CONDVAR_DECL(c1);
 #endif
 
 #if CH_DBG_THREADS_PROFILING || defined(__DOXYGEN__)
+/* The longest priority inheritance scenario lasts eleven time slices.
+   Scale the CPU pulses, wake-ups and expected times together.*/
+#define INHERITANCE_SLICE           TEST_STEP_MS(10, 11U)
+
 /**
  * @brief   CPU pulse.
  * @note    The current implementation is not totally reliable.
  *
- * @param[in] duration      CPU pulse duration in milliseconds
+ * @param[in] duration      CPU pulse duration in ticks
  */
-void test_cpu_pulse(time_msecs_t duration) {
+static void test_cpu_pulse(sysinterval_t duration) {
   systime_t start, end, now;
 
   start = chThdGetTicksX(chThdGetSelfX());
-  end = chTimeAddX(start, TIME_MS2I(duration));
+  end = chTimeAddX(start, duration);
   do {
-    now = chThdGetTicksX(chThdGetSelfX());
 #if defined(SIMULATOR)
+    /* Account for a simulated tick before deciding to end the pulse.*/
     _sim_check_for_interrupts();
 #endif
+    now = chThdGetTicksX(chThdGetSelfX());
   }
   while (chTimeIsInRangeX(now, start, end));
 }
@@ -3481,9 +3497,9 @@ static THD_FUNCTION(thread2L, p) {
 
   (void)p;
   chMtxLock(&m1);
-  test_cpu_pulse(40);
+  test_cpu_pulse(4U * INHERITANCE_SLICE);
   chMtxUnlock(&m1);
-  test_cpu_pulse(10);
+  test_cpu_pulse(INHERITANCE_SLICE);
   test_emit_token('C');
 }
 
@@ -3491,8 +3507,8 @@ static THD_FUNCTION(thread2L, p) {
 static THD_FUNCTION(thread2M, p) {
 
   (void)p;
-  chThdSleepMilliseconds(20);
-  test_cpu_pulse(40);
+  chThdSleep(2U * INHERITANCE_SLICE);
+  test_cpu_pulse(4U * INHERITANCE_SLICE);
   test_emit_token('B');
 }
 
@@ -3500,9 +3516,9 @@ static THD_FUNCTION(thread2M, p) {
 static THD_FUNCTION(thread2H, p) {
 
   (void)p;
-  chThdSleepMilliseconds(40);
+  chThdSleep(4U * INHERITANCE_SLICE);
   chMtxLock(&m1);
-  test_cpu_pulse(10);
+  test_cpu_pulse(INHERITANCE_SLICE);
   chMtxUnlock(&m1);
   test_emit_token('A');
 }
@@ -3512,7 +3528,7 @@ static THD_FUNCTION(thread3LL, p) {
 
   (void)p;
   chMtxLock(&m1);
-  test_cpu_pulse(30);
+  test_cpu_pulse(3U * INHERITANCE_SLICE);
   chMtxUnlock(&m1);
   test_emit_token('E');
 }
@@ -3521,13 +3537,13 @@ static THD_FUNCTION(thread3LL, p) {
 static THD_FUNCTION(thread3L, p) {
 
   (void)p;
-  chThdSleepMilliseconds(10);
+  chThdSleep(INHERITANCE_SLICE);
   chMtxLock(&m2);
-  test_cpu_pulse(20);
+  test_cpu_pulse(2U * INHERITANCE_SLICE);
   chMtxLock(&m1);
-  test_cpu_pulse(10);
+  test_cpu_pulse(INHERITANCE_SLICE);
   chMtxUnlock(&m1);
-  test_cpu_pulse(10);
+  test_cpu_pulse(INHERITANCE_SLICE);
   chMtxUnlock(&m2);
   test_emit_token('D');
 }
@@ -3536,9 +3552,9 @@ static THD_FUNCTION(thread3L, p) {
 static THD_FUNCTION(thread3M, p) {
 
   (void)p;
-  chThdSleepMilliseconds(20);
+  chThdSleep(2U * INHERITANCE_SLICE);
   chMtxLock(&m2);
-  test_cpu_pulse(10);
+  test_cpu_pulse(INHERITANCE_SLICE);
   chMtxUnlock(&m2);
   test_emit_token('C');
 }
@@ -3547,8 +3563,8 @@ static THD_FUNCTION(thread3M, p) {
 static THD_FUNCTION(thread3H, p) {
 
   (void)p;
-  chThdSleepMilliseconds(40);
-  test_cpu_pulse(20);
+  chThdSleep(4U * INHERITANCE_SLICE);
+  test_cpu_pulse(2U * INHERITANCE_SLICE);
   test_emit_token('B');
 }
 
@@ -3556,18 +3572,22 @@ static THD_FUNCTION(thread3H, p) {
 static THD_FUNCTION(thread3HH, p) {
 
   (void)p;
-  chThdSleepMilliseconds(50);
+  chThdSleep(5U * INHERITANCE_SLICE);
   chMtxLock(&m2);
-  test_cpu_pulse(10);
+  test_cpu_pulse(INHERITANCE_SLICE);
   chMtxUnlock(&m2);
   test_emit_token('A');
 }
 #endif /* CH_DBG_THREADS_PROFILING */
 
+/* Stagger the contenders by one and three slices. The tester wakes
+   after two and four slices.*/
+#define PRIORITY_SLICE              TEST_STEP_MS(50, 4U)
+
 static THD_FUNCTION(thread4A, p) {
 
   (void)p;
-  chThdSleepMilliseconds(50);
+  chThdSleep(PRIORITY_SLICE);
   chMtxLock(&m1);
   chMtxUnlock(&m1);
 }
@@ -3575,7 +3595,7 @@ static THD_FUNCTION(thread4A, p) {
 static THD_FUNCTION(thread4B, p) {
 
   (void)p;
-  chThdSleepMilliseconds(150);
+  chThdSleep(3U * PRIORITY_SLICE);
   chSysLock();
   chMtxLockS(&m2);   /* For coverage of the chMtxLockS() function variant.*/
   chMtxUnlockS(&m2); /* For coverage of the chMtxUnlockS() function variant.*/
@@ -3813,16 +3833,16 @@ test_assert_sequence("ABC", "invalid sequence");]]></value>
             </step>
             <step>
               <description>
-                <value>Testing that all threads completed within the
-                  specified time windows (100mS...100mS+ALLOWED_DELAY).
+                <value>Check that all threads finish after 10 time slices
+                  within the allowed delay.
                 </value>
               </description>
               <tags>
                 <value />
               </tags>
               <code>
-                <value><![CDATA[test_assert_time_window(chTimeAddX(time, TIME_MS2I(100)),
-                        chTimeAddX(time, TIME_MS2I(100) + ALLOWED_DELAY),
+                <value><![CDATA[time = chTimeAddX(time, 10U * INHERITANCE_SLICE);
+test_assert_time_window(time, chTimeAddX(time, ALLOWED_DELAY),
                         "out of time window");]]></value>
               </code>
             </step>
@@ -3890,16 +3910,16 @@ test_assert_sequence("ABCDE", "invalid sequence");]]></value>
             </step>
             <step>
               <description>
-                <value>Testing that all threads completed within the
-                  specified time windows (110mS...110mS+ALLOWED_DELAY).
+                <value>Check that all threads finish after 11 time slices
+                  within the allowed delay.
                 </value>
               </description>
               <tags>
                 <value />
               </tags>
               <code>
-                <value><![CDATA[test_assert_time_window(chTimeAddX(time, TIME_MS2I(110)),
-                        chTimeAddX(time, TIME_MS2I(110) + ALLOWED_DELAY),
+                <value><![CDATA[time = chTimeAddX(time, 11U * INHERITANCE_SLICE);
+test_assert_time_window(time, chTimeAddX(time, ALLOWED_DELAY),
                         "out of time window");]]></value>
               </code>
             </step>
@@ -3984,7 +4004,7 @@ test_assert(chThdGetPriorityX() == p, "wrong priority level");]]></value>
             </step>
             <step>
               <description>
-                <value>Waiting 100mS, this makes thread A reach
+                <value>Waiting two time slices lets thread A reach
                   chMtxLock(M1) and get the mutex. This must boost the
                   priority of the current thread at the same level of
                   thread A.</value>
@@ -3993,7 +4013,7 @@ test_assert(chThdGetPriorityX() == p, "wrong priority level");]]></value>
                 <value />
               </tags>
               <code>
-                <value><![CDATA[chThdSleepMilliseconds(100);
+                <value><![CDATA[chThdSleep(2U * PRIORITY_SLICE);
 test_assert(chThdGetPriorityX() == pa, "wrong priority level");]]></value>
               </code>
             </step>
@@ -4014,7 +4034,7 @@ test_assert(chThdGetPriorityX() == pa, "wrong priority level");]]></value>
             </step>
             <step>
               <description>
-                <value>Waiting 100mS, this makes thread B reach
+                <value>Waiting two time slices lets thread B reach
                   chMtxLock(M2) and get the mutex. This must boost the
                   priority of the current thread at the same level of
                   thread B.</value>
@@ -4023,7 +4043,7 @@ test_assert(chThdGetPriorityX() == pa, "wrong priority level");]]></value>
                 <value />
               </tags>
               <code>
-                <value><![CDATA[chThdSleepMilliseconds(100);
+                <value><![CDATA[chThdSleep(2U * PRIORITY_SLICE);
 test_assert(chThdGetPriorityX() == pb, "wrong priority level");]]></value>
               </code>
             </step>
@@ -4933,7 +4953,7 @@ test_assert(chThdGetPriorityX() == prio + 1, "signaller not queued");]]></value>
                 <value />
               </tags>
               <code>
-                <value><![CDATA[msg = chCondWaitTimeout(&c1, TIME_MS2I(100));]]></value>
+                <value><![CDATA[msg = chCondWaitTimeout(&c1, TEST_MS2I(100));]]></value>
               </code>
             </step>
             <step>
@@ -5133,7 +5153,7 @@ static THD_FUNCTION(msg_thread3, p) {
   /* The start time and the sleep are taken in the same critical zone.*/
   chSysLock();
   msg_thread3_start = chVTGetSystemTimeX();
-  chThdSleepS(TIME_MS2I(50));
+  chThdSleepS(TEST_STEP_MS(50, 2U));
   chSysUnlock();
   msg = chMsgSend(p, 'F');
   test_emit_token(msg);
@@ -5363,8 +5383,8 @@ systime_t now;]]></value>
                 <value />
               </tags>
               <code>
-                <value><![CDATA[target_time = chTimeAddX(test_wait_tick(), TIME_MS2I(50));
-tp = chMsgWaitTimeout(TIME_MS2I(50));
+                <value><![CDATA[target_time = chTimeAddX(test_wait_tick(), TEST_MS2I(50));
+tp = chMsgWaitTimeout(TEST_MS2I(50));
 now = chVTGetSystemTime();
 test_assert(tp == NULL, "unexpected message");
 test_assert(chTimeIsInRangeX(now, target_time,
@@ -5413,10 +5433,10 @@ systime_t now;]]></value>
               <code>
                 <value><![CDATA[threads[0] = chThdCreateStatic(wa[0], WA_SIZE, chThdGetPriorityX() - 1,
                                msg_thread3, chThdGetSelfX());
-tp = chMsgWaitTimeout(TIME_MS2I(500));
+tp = chMsgWaitTimeout(TEST_MS2I(500));
 now = chVTGetSystemTime();
 test_assert(tp == threads[0], "wrong sender");
-target_time = chTimeAddX(msg_thread3_start, TIME_MS2I(50));
+target_time = chTimeAddX(msg_thread3_start, TEST_STEP_MS(50, 2U));
 test_assert(chTimeIsInRangeX(now, target_time,
                              chTimeAddX(target_time, ALLOWED_DELAY)),
             "out of time window");
@@ -5439,7 +5459,7 @@ test_assert_sequence("f", "invalid sequence");]]></value>
               <code>
                 <value><![CDATA[threads[0] = chThdCreateStatic(wa[0], WA_SIZE, chThdGetPriorityX() + 1,
                                msg_thread2, chThdGetSelfX());
-tp = chMsgWaitTimeout(TIME_MS2I(500));
+tp = chMsgWaitTimeout(TEST_MS2I(500));
 test_assert(tp == threads[0], "wrong sender");
 msg = chMsgGet(tp);
 test_assert(msg == 'E', "wrong message");
@@ -5653,7 +5673,7 @@ static THD_FUNCTION(evt_thread3, p) {
   chSysLock();
   evt_thread3_start = chVTGetSystemTimeX();
   evt_thread3_started = true;
-  chThdSleepS(TIME_MS2I(50));
+  chThdSleepS(TEST_MS2I(50));
   chSysUnlock();
   chEvtSignal((thread_t *)p, 1);
 }
@@ -5671,7 +5691,7 @@ static THD_FUNCTION(evt_thread7, p) {
   chSysLock();
   evt_thread7_start = chVTGetSystemTimeX();
   evt_thread7_started = true;
-  chThdSleepS(TIME_MS2I(50));
+  chThdSleepS(TEST_MS2I(50));
   chSysUnlock();
   chEvtBroadcast(&es2);
 }]]></value>
@@ -5983,9 +6003,7 @@ test_assert(m == 0, "stuck event");]]></value>
             </step>
             <step>
               <description>
-                <value>Starting a signaler thread, the thread will set
-                  an event flag 50mS after recording its start time.
-                </value>
+                <value>Start a thread that sets an event flag after a delay.</value>
               </description>
               <tags>
                 <value />
@@ -5999,7 +6017,7 @@ threads[0] = chThdCreateStatic(wa[0], WA_SIZE, chThdGetPriorityX() - 1,
             <step>
               <description>
                 <value>Calling chEvtWaitOne() then verifying that the
-                  event has been received after 50mS and that the event
+                  event arrives after the delay and that the event
                   flags mask has been emptied.</value>
               </description>
               <tags>
@@ -6009,7 +6027,7 @@ threads[0] = chThdCreateStatic(wa[0], WA_SIZE, chThdGetPriorityX() - 1,
                 <value><![CDATA[m = chEvtWaitOne(ALL_EVENTS);
 now = chVTGetSystemTime();
 test_assert(evt_thread3_started, "signaler not started");
-target_time = chTimeAddX(evt_thread3_start, TIME_MS2I(50));
+target_time = chTimeAddX(evt_thread3_start, TEST_MS2I(50));
 test_assert(chTimeIsInRangeX(now, target_time,
                              chTimeAddX(target_time, ALLOWED_DELAY)),
             "out of time window");
@@ -6076,9 +6094,7 @@ test_assert(m == 0, "stuck event");]]></value>
             </step>
             <step>
               <description>
-                <value>Starting a signaler thread, the thread will set
-                  an event flag 50mS after recording its start time.
-                </value>
+                <value>Start a thread that sets an event flag after a delay.</value>
               </description>
               <tags>
                 <value />
@@ -6092,7 +6108,7 @@ threads[0] = chThdCreateStatic(wa[0], WA_SIZE, chThdGetPriorityX() - 1,
             <step>
               <description>
                 <value>Calling chEvtWaitAny() then verifying that the
-                  event has been received after 50mS and that the event
+                  event arrives after the delay and that the event
                   flags mask has been emptied.</value>
               </description>
               <tags>
@@ -6102,7 +6118,7 @@ threads[0] = chThdCreateStatic(wa[0], WA_SIZE, chThdGetPriorityX() - 1,
                 <value><![CDATA[m = chEvtWaitAny(ALL_EVENTS);
 now = chVTGetSystemTime();
 test_assert(evt_thread3_started, "signaler not started");
-target_time = chTimeAddX(evt_thread3_start, TIME_MS2I(50));
+target_time = chTimeAddX(evt_thread3_start, TEST_MS2I(50));
 test_assert(chTimeIsInRangeX(now, target_time,
                              chTimeAddX(target_time, ALLOWED_DELAY)),
             "out of time window");
@@ -6180,9 +6196,7 @@ test_assert(m == 0, "stuck event");]]></value>
             </step>
             <step>
               <description>
-                <value>Starting a signaler thread, the thread will set
-                  another event flag 50mS after recording its start
-                  time.</value>
+                <value>Start a thread that sets another event flag after a delay.</value>
               </description>
               <tags>
                 <value />
@@ -6196,7 +6210,7 @@ threads[0] = chThdCreateStatic(wa[0], WA_SIZE, chThdGetPriorityX() - 1,
             <step>
               <description>
                 <value>Calling chEvtWaitAll() then verifying that both
-                  event flags have been received after 50mS and that the
+                  event flags arrive after the delay and that the
                   event flags mask has been emptied.</value>
               </description>
               <tags>
@@ -6206,7 +6220,7 @@ threads[0] = chThdCreateStatic(wa[0], WA_SIZE, chThdGetPriorityX() - 1,
                 <value><![CDATA[m = chEvtWaitAll(5);
 now = chVTGetSystemTime();
 test_assert(evt_thread3_started, "signaler not started");
-target_time = chTimeAddX(evt_thread3_start, TIME_MS2I(50));
+target_time = chTimeAddX(evt_thread3_start, TEST_MS2I(50));
 test_assert(chTimeIsInRangeX(now, target_time,
                              chTimeAddX(target_time, ALLOWED_DELAY)),
             "out of time window");
@@ -6262,18 +6276,17 @@ test_assert(m == 0, "spurious event");]]></value>
             </step>
             <step>
               <description>
-                <value>The functions are invoked first with a 50mS
-                  timeout, the timeout condition is tested.</value>
+                <value>Check that each wait expires after a finite timeout.</value>
               </description>
               <tags>
                 <value />
               </tags>
               <code>
-                <value><![CDATA[m = chEvtWaitOneTimeout(ALL_EVENTS, TIME_MS2I(50));
+                <value><![CDATA[m = chEvtWaitOneTimeout(ALL_EVENTS, TEST_MS2I(50));
 test_assert(m == 0, "spurious event");
-m = chEvtWaitAnyTimeout(ALL_EVENTS, TIME_MS2I(50));
+m = chEvtWaitAnyTimeout(ALL_EVENTS, TEST_MS2I(50));
 test_assert(m == 0, "spurious event");
-m = chEvtWaitAllTimeout(ALL_EVENTS, TIME_MS2I(50));
+m = chEvtWaitAllTimeout(ALL_EVENTS, TEST_MS2I(50));
 test_assert(m == 0, "spurious event");]]></value>
               </code>
             </step>
@@ -6329,7 +6342,7 @@ chEvtRegisterMask(&es2, &evt_listener2, 4);]]></value>
               <description>
                 <value>Starting a broadcaster thread, the thread
                   broadcasts the first Event Source immediately and the
-                  other 50mS after recording its start time.</value>
+                  other after the test delay.</value>
               </description>
               <tags>
                 <value />
@@ -6343,7 +6356,7 @@ threads[0] = chThdCreateStatic(wa[0], WA_SIZE, chThdGetPriorityX() - 1,
             <step>
               <description>
                 <value>Calling chEvtWaitAll() then verifying that both
-                  event flags have been received after 50mS and that the
+                  event flags arrive after the delay and that the
                   event flags mask has been emptied.</value>
               </description>
               <tags>
@@ -6354,7 +6367,7 @@ threads[0] = chThdCreateStatic(wa[0], WA_SIZE, chThdGetPriorityX() - 1,
 now = chVTGetSystemTime();
 test_assert(m == 5, "event flags error");
 test_assert(evt_thread7_started, "broadcaster not started");
-target_time = chTimeAddX(evt_thread7_start, TIME_MS2I(50));
+target_time = chTimeAddX(evt_thread7_start, TEST_MS2I(50));
 test_assert(chTimeIsInRangeX(now, target_time,
                              chTimeAddX(target_time, ALLOWED_DELAY)),
             "out of time window");
@@ -6735,7 +6748,7 @@ threads[0] = NULL;]]></value>
                 <value />
               </tags>
               <code>
-                <value><![CDATA[chThdSleepMilliseconds(50);
+                <value><![CDATA[chThdSleep(TEST_MS2I(50));
 test_assert_sequence("D", "invalid sequence");
 n2 = chHeapStatus(&heap1, &total2, &largest2);
 test_assert(total2 < total1, "memory already recovered");
@@ -7050,6 +7063,9 @@ static void tmo(virtual_timer_t *vtp, void *param) {
 static CH_MEM_GLOBAL_COHERENT_BSS virtual_timer_t vt1, vt2;
 static CH_MEM_GLOBAL_COHERENT_BSS volatile uint32_t vt_counter;
 
+/* Allow five complete periods before checking the callback count.*/
+#define VT_TEST_PERIOD              TEST_STEP_MS(10, 5U)
+
 static void vt_continuous_cb(virtual_timer_t *vtp, void *param) {
 
   (void)vtp;
@@ -7065,7 +7081,7 @@ static void vt_continuous_rearm_cb(virtual_timer_t *vtp, void *param) {
   vt_counter++;
   if (vt_counter == 1U) {
     chSysLockFromISR();
-    chVTSetContinuousI(vtp, TIME_MS2I(10), vt_continuous_rearm_cb, NULL);
+    chVTSetContinuousI(vtp, VT_TEST_PERIOD, vt_continuous_rearm_cb, NULL);
     chSysUnlockFromISR();
   }
 }
@@ -7076,7 +7092,7 @@ static void vt_continuous_rearm_reset_cb(virtual_timer_t *vtp, void *param) {
 
   vt_counter++;
   chSysLockFromISR();
-  chVTSetContinuousI(vtp, TIME_MS2I(10),
+  chVTSetContinuousI(vtp, VT_TEST_PERIOD,
                      vt_continuous_rearm_reset_cb, NULL);
   chVTResetI(vtp);
   chSysUnlockFromISR();
@@ -7106,7 +7122,7 @@ static void vt_continuous_to_oneshot_cb(virtual_timer_t *vtp, void *param) {
 
   vt_counter++;
   chSysLockFromISR();
-  chVTSetI(vtp, TIME_MS2I(10), vt_oneshot_count_cb, NULL);
+  chVTSetI(vtp, VT_TEST_PERIOD, vt_oneshot_count_cb, NULL);
   chSysUnlockFromISR();
 }
 
@@ -7116,7 +7132,7 @@ static void vt_oneshot_to_continuous_cb(virtual_timer_t *vtp, void *param) {
 
   vt_counter++;
   if (vt_counter == 1U) {
-    chVTSetReloadIntervalX(vtp, TIME_MS2I(10));
+    chVTSetReloadIntervalX(vtp, VT_TEST_PERIOD);
   }
   else {
     chVTSetReloadIntervalX(vtp, (sysinterval_t)0);
@@ -7136,19 +7152,18 @@ static THD_FUNCTION(bmk_thread1, p) {
   } while (msg);
 }
 
-NOINLINE static unsigned int msg_loop_test(thread_t *tp) {
-  systime_t start, end;
-  
+NOINLINE static uint32_t msg_loop_test(thread_t *tp) {
+  test_benchmark_t timer;
   uint32_t n = 0;
-  start = test_wait_tick();
-  end = chTimeAddX(start, TIME_MS2I(1000));
+
+  test_benchmark_start(&timer, test_wait_tick());
   do {
     (void)chMsgSend(tp, 1);
     n++;
 #if defined(SIMULATOR)
     _sim_check_for_interrupts();
 #endif
-  } while (chVTIsSystemTimeWithinX(start, end));
+  } while (test_benchmark_running(&timer));
   (void)chMsgSend(tp, 0);
   return n;
 }
@@ -7463,11 +7478,10 @@ uint32_t n;]]></value>
                 <value />
               </tags>
               <code>
-                <value><![CDATA[systime_t start, end;
+                <value><![CDATA[test_benchmark_t timer;
 
 n = 0;
-start = test_wait_tick();
-end = chTimeAddX(start, TIME_MS2I(1000));
+test_benchmark_start(&timer, test_wait_tick());
 do {
   chSysLock();
   chSchWakeupS(tp, MSG_OK);
@@ -7479,7 +7493,7 @@ do {
 #if defined(SIMULATOR)
   _sim_check_for_interrupts();
 #endif
-} while (chVTIsSystemTimeWithinX(start, end));]]></value>
+} while (test_benchmark_running(&timer));]]></value>
               </code>
             </step>
             <step>
@@ -7537,7 +7551,7 @@ test_println(" ctxswc/S");]]></value>
             <local_variables>
               <value><![CDATA[uint32_t n;
 tprio_t prio = chThdGetPriorityX() - 1;
-systime_t start, end;]]></value>
+test_benchmark_t timer;]]></value>
             </local_variables>
           </various_code>
           <steps>
@@ -7553,15 +7567,14 @@ systime_t start, end;]]></value>
               </tags>
               <code>
                 <value><![CDATA[n = 0;
-start = test_wait_tick();
-end = chTimeAddX(start, TIME_MS2I(1000));
+test_benchmark_start(&timer, test_wait_tick());
 do {
   chThdWait(chThdCreateStatic(wa[0], WA_SIZE, prio, bmk_thread3, NULL));
   n++;
 #if defined(SIMULATOR)
   _sim_check_for_interrupts();
 #endif
-} while (chVTIsSystemTimeWithinX(start, end));]]></value>
+} while (test_benchmark_running(&timer));]]></value>
               </code>
             </step>
             <step>
@@ -7606,7 +7619,7 @@ test_println(" threads/S");]]></value>
             <local_variables>
               <value><![CDATA[uint32_t n;
 tprio_t prio = chThdGetPriorityX() + 1;
-systime_t start, end;]]></value>
+test_benchmark_t timer;]]></value>
             </local_variables>
           </various_code>
           <steps>
@@ -7622,8 +7635,7 @@ systime_t start, end;]]></value>
               </tags>
               <code>
                 <value><![CDATA[n = 0;
-start = test_wait_tick();
-end = chTimeAddX(start, TIME_MS2I(1000));
+test_benchmark_start(&timer, test_wait_tick());
 do {
 #if CH_CFG_USE_REGISTRY
   chThdRelease(chThdCreateStatic(wa[0], WA_SIZE, prio, bmk_thread3, NULL));
@@ -7634,7 +7646,7 @@ do {
 #if defined(SIMULATOR)
   _sim_check_for_interrupts();
 #endif
-} while (chVTIsSystemTimeWithinX(start, end));]]></value>
+} while (test_benchmark_running(&timer));]]></value>
               </code>
             </step>
             <step>
@@ -7706,18 +7718,17 @@ threads[4] = chThdCreateStatic(wa[4], WA_SIZE, chThdGetPriorityX()+1, bmk_thread
                 <value />
               </tags>
               <code>
-                <value><![CDATA[systime_t start, end;
+                <value><![CDATA[test_benchmark_t timer;
   
 n = 0;
-start = test_wait_tick();
-end = chTimeAddX(start, TIME_MS2I(1000));
+test_benchmark_start(&timer, test_wait_tick());
 do {
   chSemReset(&sem1, 0);
   n++;
 #if defined(SIMULATOR)
   _sim_check_for_interrupts();
 #endif
-} while (chVTIsSystemTimeWithinX(start, end));]]></value>
+} while (test_benchmark_running(&timer));]]></value>
               </code>
             </step>
             <step>
@@ -7788,7 +7799,8 @@ test_println(" ctxswc/S");]]></value>
               </tags>
               <code>
                 <value><![CDATA[n = 0;
-test_wait_tick();threads[0] = chThdCreateStatic(wa[0], WA_SIZE, chThdGetPriorityX()-1, bmk_thread8, (void *)&n);
+test_wait_tick();
+threads[0] = chThdCreateStatic(wa[0], WA_SIZE, chThdGetPriorityX()-1, bmk_thread8, (void *)&n);
 
 threads[1] = chThdCreateStatic(wa[1], WA_SIZE, chThdGetPriorityX()-1, bmk_thread8, (void *)&n);
 threads[2] = chThdCreateStatic(wa[2], WA_SIZE, chThdGetPriorityX()-1, bmk_thread8, (void *)&n);
@@ -7805,7 +7817,7 @@ threads[4] = chThdCreateStatic(wa[4], WA_SIZE, chThdGetPriorityX()-1, bmk_thread
                 <value />
               </tags>
               <code>
-                <value><![CDATA[chThdSleepSeconds(1);
+                <value><![CDATA[test_sleep_ticks(CH_CFG_ST_FREQUENCY);
 test_terminate_threads();
 test_wait_threads();]]></value>
               </code>
@@ -7875,8 +7887,8 @@ bool armed;]]></value>
               </tags>
               <code>
                 <value><![CDATA[chSysLock();
-chVTDoSetI(&vt1, TIME_MS2I(100), tmo, NULL);
-chVTDoSetI(&vt2, TIME_MS2I(200), tmo, NULL);
+chVTDoSetI(&vt1, TEST_STEP_MS(100, 2U), tmo, NULL);
+chVTDoSetI(&vt2, TEST_MS2I(200), tmo, NULL);
 armed = chVTIsArmedI(&vt1) && chVTIsArmedI(&vt2);
 remaining = chVTGetRemainingIntervalI(&vt2);
 chVTDoResetI(&vt2);
@@ -7932,7 +7944,7 @@ bool armed;]]></value>
               </tags>
               <code>
                 <value><![CDATA[chSysLock();
-chVTDoSetContinuousI(&vt2, TIME_MS2I(10), vt_continuous_cb, NULL);
+chVTDoSetContinuousI(&vt2, VT_TEST_PERIOD, vt_continuous_cb, NULL);
 armed = chVTIsArmedI(&vt2);
 remaining = chVTGetRemainingIntervalI(&vt2);
 chSysUnlock();
@@ -7953,7 +7965,7 @@ test_assert(vt2.owner == currcore, "timer owner not assigned");
                 <value />
               </tags>
               <code>
-                <value><![CDATA[chThdSleepMilliseconds(50);
+                <value><![CDATA[chThdSleep(5U * VT_TEST_PERIOD);
 count = vt_counter;
 test_assert(count >= 2U, "timer not reloaded");]]></value>
               </code>
@@ -7979,7 +7991,7 @@ test_assert(reload == (sysinterval_t)0, "reload not cleared");
 test_assert(vt2.owner == NULL, "timer owner not released");
 #endif
 count = vt_counter;
-chThdSleepMilliseconds(30);
+chThdSleep(3U * VT_TEST_PERIOD);
 test_assert(vt_counter == count, "timer still running");]]></value>
               </code>
             </step>
@@ -7994,8 +8006,8 @@ test_assert(vt_counter == count, "timer still running");]]></value>
               </tags>
               <code>
                 <value><![CDATA[vt_counter = 0;
-chVTSetContinuous(&vt2, TIME_MS2I(10), vt_continuous_rearm_cb, NULL);
-chThdSleepMilliseconds(50);
+chVTSetContinuous(&vt2, VT_TEST_PERIOD, vt_continuous_rearm_cb, NULL);
+chThdSleep(5U * VT_TEST_PERIOD);
 chSysLock();
 armed = chVTIsArmedI(&vt2);
 chVTResetI(&vt2);
@@ -8017,8 +8029,8 @@ test_assert(count >= 2U, "replacement timer not reloaded");]]></value>
               </tags>
               <code>
                 <value><![CDATA[vt_counter = 0;
-chVTSetContinuous(&vt2, TIME_MS2I(10), vt_continuous_to_oneshot_cb, NULL);
-chThdSleepMilliseconds(50);
+chVTSetContinuous(&vt2, VT_TEST_PERIOD, vt_continuous_to_oneshot_cb, NULL);
+chThdSleep(5U * VT_TEST_PERIOD);
 chSysLock();
 armed = chVTIsArmedI(&vt2);
 chSysUnlock();
@@ -8039,9 +8051,9 @@ test_assert(count == 2U, "one-shot replacement count");]]></value>
               </tags>
               <code>
                 <value><![CDATA[vt_counter = 0;
-chVTSetContinuous(&vt2, TIME_MS2I(10),
+chVTSetContinuous(&vt2, VT_TEST_PERIOD,
                   vt_continuous_rearm_reset_cb, NULL);
-chThdSleepMilliseconds(50);
+chThdSleep(5U * VT_TEST_PERIOD);
 chSysLock();
 armed = chVTIsArmedI(&vt2);
 reload = chVTGetReloadIntervalX(&vt2);
@@ -8064,8 +8076,8 @@ test_assert(count == 1U, "reset replacement reloaded");]]></value>
               </tags>
               <code>
                 <value><![CDATA[vt_counter = 0;
-chVTSet(&vt2, TIME_MS2I(10), vt_oneshot_to_continuous_cb, NULL);
-chThdSleepMilliseconds(50);
+chVTSet(&vt2, VT_TEST_PERIOD, vt_oneshot_to_continuous_cb, NULL);
+chThdSleep(5U * VT_TEST_PERIOD);
 chSysLock();
 armed = chVTIsArmedI(&vt2);
 reload = chVTGetReloadIntervalX(&vt2);
@@ -8194,11 +8206,10 @@ uint32_t n;]]></value>
                 <value />
               </tags>
               <code>
-                <value><![CDATA[systime_t start, end;
+                <value><![CDATA[test_benchmark_t timer;
   
 n = 0;
-start = test_wait_tick();
-end = chTimeAddX(start, TIME_MS2I(1000));
+test_benchmark_start(&timer, test_wait_tick());
 do {
   chSysLock();
   chVTDoSetI(&vt1, 1, tmo, NULL);
@@ -8210,7 +8221,7 @@ do {
 #if defined(SIMULATOR)
   _sim_check_for_interrupts();
 #endif
-} while (chVTIsSystemTimeWithinX(start, end));]]></value>
+} while (test_benchmark_running(&timer));]]></value>
               </code>
             </step>
             <step>
@@ -8265,11 +8276,10 @@ test_println(" timers/S");]]></value>
                 <value />
               </tags>
               <code>
-                <value><![CDATA[systime_t start, end;
+                <value><![CDATA[test_benchmark_t timer;
   
 n = 0;
-start = test_wait_tick();
-end = chTimeAddX(start, TIME_MS2I(1000));
+test_benchmark_start(&timer, test_wait_tick());
 do {
   chSemWait(&sem1);
   chSemSignal(&sem1);
@@ -8283,7 +8293,7 @@ do {
 #if defined(SIMULATOR)
   _sim_check_for_interrupts();
 #endif
-} while (chVTIsSystemTimeWithinX(start, end));]]></value>
+} while (test_benchmark_running(&timer));]]></value>
               </code>
             </step>
             <step>
@@ -8338,11 +8348,10 @@ test_println(" wait+signal/S");]]></value>
                 <value />
               </tags>
               <code>
-                <value><![CDATA[systime_t start, end;
+                <value><![CDATA[test_benchmark_t timer;
   
 n = 0;
-start = test_wait_tick();
-end = chTimeAddX(start, TIME_MS2I(1000));
+test_benchmark_start(&timer, test_wait_tick());
 do {
   chMtxLock(&mtx1);
   chMtxUnlock(&mtx1);
@@ -8356,7 +8365,7 @@ do {
 #if defined(SIMULATOR)
   _sim_check_for_interrupts();
 #endif
-} while (chVTIsSystemTimeWithinX(start, end));]]></value>
+} while (test_benchmark_running(&timer));]]></value>
               </code>
             </step>
             <step>

@@ -64,7 +64,7 @@ static ROMCONST evhandler_t evhndl[] = {h1, h2, h3};
  */
 static THD_FUNCTION(evtthd1, p) {
 
-  chThdSleepMilliseconds(50);
+  chThdSleep(TEST_MS2I(50));
   chEvtSignal((thread_t *)p, 1);
 }
 
@@ -75,7 +75,7 @@ static THD_FUNCTION(evtthd2, p) {
 
   (void)p;
   chEvtBroadcast(&es1);
-  chThdSleepMilliseconds(50);
+  chThdSleep(TEST_MS2I(50));
   chEvtBroadcast(&es2);
 }
 
@@ -196,10 +196,10 @@ static const testcase_t nil_test_006_002 = {
  * - [6.3.1] Setting three event flags.
  * - [6.3.2] Calling chEvtWaitOne() three times, each time a single
  *   flag must be returned in order of priority.
- * - [6.3.3] Getting current time and starting a signaler thread, the
- *   thread will set an event flag after 50mS.
- * - [6.3.4] Calling chEvtWaitOne() then verifying that the event has
- *   been received after 50mS and that the event flags mask has been
+ * - [6.3.3] Getting current time and starting a signaler thread that
+ *   sets an event flag after a delay.
+ * - [6.3.4] Calling chEvtWaitOne() then verifying that the event
+ *   arrives after the delay and that the event flags mask has been
  *   emptied.
  * .
  */
@@ -235,11 +235,11 @@ static void nil_test_006_003_execute(void) {
   }
   test_end_step(2);
 
-  /* [6.3.3] Getting current time and starting a signaler thread, the
-     thread will set an event flag after 50mS.*/
+  /* [6.3.3] Getting current time and starting a signaler thread that
+     sets an event flag after a delay.*/
   test_set_step(3);
   {
-    target_time = chTimeAddX(test_wait_tick(), TIME_MS2I(50));
+    target_time = chTimeAddX(test_wait_tick(), TEST_MS2I(50));
     thread_descriptor_t td = {
       .name  = "event1",
       .wbase = wa_common,
@@ -252,8 +252,8 @@ static void nil_test_006_003_execute(void) {
   }
   test_end_step(3);
 
-  /* [6.3.4] Calling chEvtWaitOne() then verifying that the event has
-     been received after 50mS and that the event flags mask has been
+  /* [6.3.4] Calling chEvtWaitOne() then verifying that the event
+     arrives after the delay and that the event flags mask has been
      emptied.*/
   test_set_step(4);
   {
@@ -286,10 +286,10 @@ static const testcase_t nil_test_006_003 = {
  * - [6.4.1] Setting two, non contiguous, event flags.
  * - [6.4.2] Calling chEvtWaitAny() one time, the two flags must be
  *   returned.
- * - [6.4.3] Getting current time and starting a signaler thread, the
- *   thread will set an event flag after 50mS.
- * - [6.4.4] Calling chEvtWaitAny() then verifying that the event has
- *   been received after 50mS and that the event flags mask has been
+ * - [6.4.3] Getting current time and starting a signaler thread that
+ *   sets an event flag after a delay.
+ * - [6.4.4] Calling chEvtWaitAny() then verifying that the event
+ *   arrives after the delay and that the event flags mask has been
  *   emptied.
  * .
  */
@@ -321,11 +321,11 @@ static void nil_test_006_004_execute(void) {
   }
   test_end_step(2);
 
-  /* [6.4.3] Getting current time and starting a signaler thread, the
-     thread will set an event flag after 50mS.*/
+  /* [6.4.3] Getting current time and starting a signaler thread that
+     sets an event flag after a delay.*/
   test_set_step(3);
   {
-    target_time = chTimeAddX(test_wait_tick(), TIME_MS2I(50));
+    target_time = chTimeAddX(test_wait_tick(), TEST_MS2I(50));
     thread_descriptor_t td = {
       .name  = "event1",
       .wbase = wa_common,
@@ -338,8 +338,8 @@ static void nil_test_006_004_execute(void) {
   }
   test_end_step(3);
 
-  /* [6.4.4] Calling chEvtWaitAny() then verifying that the event has
-     been received after 50mS and that the event flags mask has been
+  /* [6.4.4] Calling chEvtWaitAny() then verifying that the event
+     arrives after the delay and that the event flags mask has been
      emptied.*/
   test_set_step(4);
   {
@@ -374,10 +374,10 @@ static const testcase_t nil_test_006_004 = {
  *   returned.
  * - [6.5.3] Setting one event flag.
  * - [6.5.4] Getting current time and starting a signaler thread, the
- *   thread will set another event flag after 50mS.
+ *   thread will set another event flag after the test delay.
  * - [6.5.5] Calling chEvtWaitAll() then verifying that both event
- *   flags have been received after 50mS and that the event flags mask
- *   has been emptied.
+ *   flags arrive after the delay and that the event flags mask has
+ *   been emptied.
  * .
  */
 
@@ -416,10 +416,10 @@ static void nil_test_006_005_execute(void) {
   test_end_step(3);
 
   /* [6.5.4] Getting current time and starting a signaler thread, the
-     thread will set another event flag after 50mS.*/
+     thread will set another event flag after the test delay.*/
   test_set_step(4);
   {
-    target_time = chTimeAddX(test_wait_tick(), TIME_MS2I(50));
+    target_time = chTimeAddX(test_wait_tick(), TEST_MS2I(50));
     thread_descriptor_t td = {
       .name  = "event1",
       .wbase = wa_common,
@@ -433,8 +433,8 @@ static void nil_test_006_005_execute(void) {
   test_end_step(4);
 
   /* [6.5.5] Calling chEvtWaitAll() then verifying that both event
-     flags have been received after 50mS and that the event flags mask
-     has been emptied.*/
+     flags arrive after the delay and that the event flags mask has
+     been emptied.*/
   test_set_step(5);
   {
     m = chEvtWaitAll(5);
@@ -466,8 +466,7 @@ static const testcase_t nil_test_006_005 = {
  * <h2>Test Steps</h2>
  * - [6.6.1] The functions are invoked first with TIME_IMMEDIATE
  *   timeout, the timeout condition is tested.
- * - [6.6.2] The functions are invoked first with a 50mS timeout, the
- *   timeout condition is tested.
+ * - [6.6.2] Check that each wait expires after a finite timeout.
  * .
  */
 
@@ -491,15 +490,14 @@ static void nil_test_006_006_execute(void) {
   }
   test_end_step(1);
 
-  /* [6.6.2] The functions are invoked first with a 50mS timeout, the
-     timeout condition is tested.*/
+  /* [6.6.2] Check that each wait expires after a finite timeout.*/
   test_set_step(2);
   {
-    m = chEvtWaitOneTimeout(ALL_EVENTS, TIME_MS2I(50));
+    m = chEvtWaitOneTimeout(ALL_EVENTS, TEST_MS2I(50));
     test_assert(m == 0, "spurious event");
-    m = chEvtWaitAnyTimeout(ALL_EVENTS, TIME_MS2I(50));
+    m = chEvtWaitAnyTimeout(ALL_EVENTS, TEST_MS2I(50));
     test_assert(m == 0, "spurious event");
-    m = chEvtWaitAllTimeout(ALL_EVENTS, TIME_MS2I(50));
+    m = chEvtWaitAllTimeout(ALL_EVENTS, TEST_MS2I(50));
     test_assert(m == 0, "spurious event");
   }
   test_end_step(2);
@@ -523,10 +521,10 @@ static const testcase_t nil_test_006_006 = {
  *   flags 1 and 4.
  * - [6.7.2] Getting current time and starting a broadcaster thread,
  *   the thread broadcast the first Event Source immediately and the
- *   other after 50mS.
+ *   other after the test delay.
  * - [6.7.3] Calling chEvtWaitAll() then verifying that both event
- *   flags have been received after 50mS and that the event flags mask
- *   has been emptied.
+ *   flags arrive after the delay and that the event flags mask has
+ *   been emptied.
  * - [6.7.4] Unregistering from the Event Sources.
  * .
  */
@@ -554,10 +552,10 @@ static void nil_test_006_007_execute(void) {
 
   /* [6.7.2] Getting current time and starting a broadcaster thread,
      the thread broadcast the first Event Source immediately and the
-     other after 50mS.*/
+     other after the test delay.*/
   test_set_step(2);
   {
-    target_time = chTimeAddX(test_wait_tick(), TIME_MS2I(50));
+    target_time = chTimeAddX(test_wait_tick(), TEST_MS2I(50));
     thread_descriptor_t td = {
       .name  = "event2",
       .wbase = wa_common,
@@ -571,8 +569,8 @@ static void nil_test_006_007_execute(void) {
   test_end_step(2);
 
   /* [6.7.3] Calling chEvtWaitAll() then verifying that both event
-     flags have been received after 50mS and that the event flags mask
-     has been emptied.*/
+     flags arrive after the delay and that the event flags mask has
+     been emptied.*/
   test_set_step(3);
   {
     m = chEvtWaitAll(5);

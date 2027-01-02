@@ -73,7 +73,7 @@ static THD_FUNCTION(msg_thread3, p) {
   /* The start time and the sleep are taken in the same critical zone.*/
   chSysLock();
   msg_thread3_start = chVTGetSystemTimeX();
-  chThdSleepS(TIME_MS2I(50));
+  chThdSleepS(TEST_STEP_MS(50, 2U));
   chSysUnlock();
   msg = chMsgSend(p, 'F');
   test_emit_token(msg);
@@ -280,8 +280,8 @@ static void rt_test_009_003_execute(void) {
      the timeout expires.*/
   test_set_step(1);
   {
-    target_time = chTimeAddX(test_wait_tick(), TIME_MS2I(50));
-    tp = chMsgWaitTimeout(TIME_MS2I(50));
+    target_time = chTimeAddX(test_wait_tick(), TEST_MS2I(50));
+    tp = chMsgWaitTimeout(TEST_MS2I(50));
     now = chVTGetSystemTime();
     test_assert(tp == NULL, "unexpected message");
     test_assert(chTimeIsInRangeX(now, target_time,
@@ -330,10 +330,10 @@ static void rt_test_009_004_execute(void) {
   {
     threads[0] = chThdCreateStatic(wa[0], WA_SIZE, chThdGetPriorityX() - 1,
                                    msg_thread3, chThdGetSelfX());
-    tp = chMsgWaitTimeout(TIME_MS2I(500));
+    tp = chMsgWaitTimeout(TEST_MS2I(500));
     now = chVTGetSystemTime();
     test_assert(tp == threads[0], "wrong sender");
-    target_time = chTimeAddX(msg_thread3_start, TIME_MS2I(50));
+    target_time = chTimeAddX(msg_thread3_start, TEST_STEP_MS(50, 2U));
     test_assert(chTimeIsInRangeX(now, target_time,
                                  chTimeAddX(target_time, ALLOWED_DELAY)),
                 "out of time window");
@@ -351,7 +351,7 @@ static void rt_test_009_004_execute(void) {
   {
     threads[0] = chThdCreateStatic(wa[0], WA_SIZE, chThdGetPriorityX() + 1,
                                    msg_thread2, chThdGetSelfX());
-    tp = chMsgWaitTimeout(TIME_MS2I(500));
+    tp = chMsgWaitTimeout(TEST_MS2I(500));
     test_assert(tp == threads[0], "wrong sender");
     msg = chMsgGet(tp);
     test_assert(msg == 'E', "wrong message");

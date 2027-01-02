@@ -57,6 +57,7 @@
 #include <string.h>
 
 #include "ch.h"
+#include "ch_test_time.h"
 
 #include "ffbench_mod.h"
 
@@ -158,7 +159,7 @@ static void corebmk_test_001_002_teardown(void) {
 }
 
 static void corebmk_test_001_002_execute(void) {
-  time_msecs_t msecs;
+  uint32_t msecs;
   size_t fasize;
   int fanum;
   int faedge;
@@ -197,13 +198,11 @@ static void corebmk_test_001_002_execute(void) {
   /* [1.2.3] Running single precision FFT iterations.*/
   test_set_step(3);
   {
-    systime_t start, end;
-    int i, j, k, iters;
+    test_benchmark_t timer;
+    uint32_t ticks;
+    int i, j, k;
 
-    /* Time stamp for benchmark start.*/
-    start = chVTGetSystemTime();
-
-    iters = 0;
+    test_benchmark_start(&timer, chVTGetSystemTime());
     for (k = 0; k < NITERATIONS; k++) {
 
       /* Generate data array to process.*/
@@ -220,16 +219,19 @@ static void corebmk_test_001_002_execute(void) {
         /* Transform image to frequency domain.*/
         fourn_float(fdatas, nsize, 2, 1);
 
+        /* Sample between transforms so a full run can span many wraps.*/
+        (void)test_benchmark_elapsed(&timer);
+
         /* Back-transform to image.*/
         fourn_float(fdatas, nsize, 2, -1);
-
-        iters++;
+        (void)test_benchmark_elapsed(&timer);
       }
     }
 
-    /* Time stamp for benchmark end.*/
-    end = chVTGetSystemTime();
-    msecs = chTimeI2MS(chTimeDiffX(start, end));
+    /* Avoid narrowing the accumulated ticks back to sysinterval_t.*/
+    ticks = test_benchmark_elapsed(&timer);
+    msecs = (uint32_t)(((uint64_t)ticks * 1000U + CH_CFG_ST_FREQUENCY - 1U) /
+                       CH_CFG_ST_FREQUENCY);
   }
   test_end_step(3);
 

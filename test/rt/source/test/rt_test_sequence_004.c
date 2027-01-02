@@ -70,15 +70,10 @@ static void rt_test_004_001_execute(void) {
   {
     systime_t start, end;
     systimestamp_t last, now;
-    sysinterval_t duration;
 
     last = chVTGetTimeStamp();
     start = test_wait_tick();
-    duration = (sysinterval_t)(TIME_MAX_SYSTIME / 2U);
-    if (duration > TIME_MS2I(1000)) {
-      duration = TIME_MS2I(1000);
-    }
-    end = chTimeAddX(start, duration);
+    end = chTimeAddX(start, TEST_MS2I(1000));
     do {
       now = chVTGetTimeStamp();
       test_assert(last <= now, "not monotonic");

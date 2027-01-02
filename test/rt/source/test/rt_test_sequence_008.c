@@ -65,22 +65,27 @@ static CH_MEM_GLOBAL_COHERENT_DATA CONDVAR_DECL(c1);
 #endif
 
 #if CH_DBG_THREADS_PROFILING || defined(__DOXYGEN__)
+/* The longest priority inheritance scenario lasts eleven time slices.
+   Scale the CPU pulses, wake-ups and expected times together.*/
+#define INHERITANCE_SLICE           TEST_STEP_MS(10, 11U)
+
 /**
  * @brief   CPU pulse.
  * @note    The current implementation is not totally reliable.
  *
- * @param[in] duration      CPU pulse duration in milliseconds
+ * @param[in] duration      CPU pulse duration in ticks
  */
-void test_cpu_pulse(time_msecs_t duration) {
+static void test_cpu_pulse(sysinterval_t duration) {
   systime_t start, end, now;
 
   start = chThdGetTicksX(chThdGetSelfX());
-  end = chTimeAddX(start, TIME_MS2I(duration));
+  end = chTimeAddX(start, duration);
   do {
-    now = chThdGetTicksX(chThdGetSelfX());
 #if defined(SIMULATOR)
+    /* Account for a simulated tick before deciding to end the pulse.*/
     _sim_check_for_interrupts();
 #endif
+    now = chThdGetTicksX(chThdGetSelfX());
   }
   while (chTimeIsInRangeX(now, start, end));
 }
@@ -99,9 +104,9 @@ static THD_FUNCTION(thread2L, p) {
 
   (void)p;
   chMtxLock(&m1);
-  test_cpu_pulse(40);
+  test_cpu_pulse(4U * INHERITANCE_SLICE);
   chMtxUnlock(&m1);
-  test_cpu_pulse(10);
+  test_cpu_pulse(INHERITANCE_SLICE);
   test_emit_token('C');
 }
 
@@ -109,8 +114,8 @@ static THD_FUNCTION(thread2L, p) {
 static THD_FUNCTION(thread2M, p) {
 
   (void)p;
-  chThdSleepMilliseconds(20);
-  test_cpu_pulse(40);
+  chThdSleep(2U * INHERITANCE_SLICE);
+  test_cpu_pulse(4U * INHERITANCE_SLICE);
   test_emit_token('B');
 }
 
@@ -118,9 +123,9 @@ static THD_FUNCTION(thread2M, p) {
 static THD_FUNCTION(thread2H, p) {
 
   (void)p;
-  chThdSleepMilliseconds(40);
+  chThdSleep(4U * INHERITANCE_SLICE);
   chMtxLock(&m1);
-  test_cpu_pulse(10);
+  test_cpu_pulse(INHERITANCE_SLICE);
   chMtxUnlock(&m1);
   test_emit_token('A');
 }
@@ -130,7 +135,7 @@ static THD_FUNCTION(thread3LL, p) {
 
   (void)p;
   chMtxLock(&m1);
-  test_cpu_pulse(30);
+  test_cpu_pulse(3U * INHERITANCE_SLICE);
   chMtxUnlock(&m1);
   test_emit_token('E');
 }
@@ -139,13 +144,13 @@ static THD_FUNCTION(thread3LL, p) {
 static THD_FUNCTION(thread3L, p) {
 
   (void)p;
-  chThdSleepMilliseconds(10);
+  chThdSleep(INHERITANCE_SLICE);
   chMtxLock(&m2);
-  test_cpu_pulse(20);
+  test_cpu_pulse(2U * INHERITANCE_SLICE);
   chMtxLock(&m1);
-  test_cpu_pulse(10);
+  test_cpu_pulse(INHERITANCE_SLICE);
   chMtxUnlock(&m1);
-  test_cpu_pulse(10);
+  test_cpu_pulse(INHERITANCE_SLICE);
   chMtxUnlock(&m2);
   test_emit_token('D');
 }
@@ -154,9 +159,9 @@ static THD_FUNCTION(thread3L, p) {
 static THD_FUNCTION(thread3M, p) {
 
   (void)p;
-  chThdSleepMilliseconds(20);
+  chThdSleep(2U * INHERITANCE_SLICE);
   chMtxLock(&m2);
-  test_cpu_pulse(10);
+  test_cpu_pulse(INHERITANCE_SLICE);
   chMtxUnlock(&m2);
   test_emit_token('C');
 }
@@ -165,8 +170,8 @@ static THD_FUNCTION(thread3M, p) {
 static THD_FUNCTION(thread3H, p) {
 
   (void)p;
-  chThdSleepMilliseconds(40);
-  test_cpu_pulse(20);
+  chThdSleep(4U * INHERITANCE_SLICE);
+  test_cpu_pulse(2U * INHERITANCE_SLICE);
   test_emit_token('B');
 }
 
@@ -174,18 +179,22 @@ static THD_FUNCTION(thread3H, p) {
 static THD_FUNCTION(thread3HH, p) {
 
   (void)p;
-  chThdSleepMilliseconds(50);
+  chThdSleep(5U * INHERITANCE_SLICE);
   chMtxLock(&m2);
-  test_cpu_pulse(10);
+  test_cpu_pulse(INHERITANCE_SLICE);
   chMtxUnlock(&m2);
   test_emit_token('A');
 }
 #endif /* CH_DBG_THREADS_PROFILING */
 
+/* Stagger the contenders by one and three slices. The tester wakes
+   after two and four slices.*/
+#define PRIORITY_SLICE              TEST_STEP_MS(50, 4U)
+
 static THD_FUNCTION(thread4A, p) {
 
   (void)p;
-  chThdSleepMilliseconds(50);
+  chThdSleep(PRIORITY_SLICE);
   chMtxLock(&m1);
   chMtxUnlock(&m1);
 }
@@ -193,7 +202,7 @@ static THD_FUNCTION(thread4A, p) {
 static THD_FUNCTION(thread4B, p) {
 
   (void)p;
-  chThdSleepMilliseconds(150);
+  chThdSleep(3U * PRIORITY_SLICE);
   chSysLock();
   chMtxLockS(&m2);   /* For coverage of the chMtxLockS() function variant.*/
   chMtxUnlockS(&m2); /* For coverage of the chMtxUnlockS() function variant.*/
@@ -392,8 +401,8 @@ static const testcase_t rt_test_008_001 = {
  * - [8.2.2] The three contenders threads are created and let run
  *   atomically, the goals sequence is tested, the threads must
  *   complete in priority order.
- * - [8.2.3] Testing that all threads completed within the specified
- *   time windows (100mS...100mS+ALLOWED_DELAY).
+ * - [8.2.3] Check that all threads finish after 10 time slices within
+ *   the allowed delay.
  * .
  */
 
@@ -428,12 +437,12 @@ static void rt_test_008_002_execute(void) {
   }
   test_end_step(2);
 
-  /* [8.2.3] Testing that all threads completed within the specified
-     time windows (100mS...100mS+ALLOWED_DELAY).*/
+  /* [8.2.3] Check that all threads finish after 10 time slices within
+     the allowed delay.*/
   test_set_step(3);
   {
-    test_assert_time_window(chTimeAddX(time, TIME_MS2I(100)),
-                            chTimeAddX(time, TIME_MS2I(100) + ALLOWED_DELAY),
+    time = chTimeAddX(time, 10U * INHERITANCE_SLICE);
+    test_assert_time_window(time, chTimeAddX(time, ALLOWED_DELAY),
                             "out of time window");
   }
   test_end_step(3);
@@ -469,8 +478,8 @@ static const testcase_t rt_test_008_002 = {
  * - [8.3.2] The five contenders threads are created and let run
  *   atomically, the goals sequence is tested, the threads must
  *   complete in priority order.
- * - [8.3.3] Testing that all threads completed within the specified
- *   time windows (110mS...110mS+ALLOWED_DELAY).
+ * - [8.3.3] Check that all threads finish after 11 time slices within
+ *   the allowed delay.
  * .
  */
 
@@ -509,12 +518,12 @@ static void rt_test_008_003_execute(void) {
   }
   test_end_step(2);
 
-  /* [8.3.3] Testing that all threads completed within the specified
-     time windows (110mS...110mS+ALLOWED_DELAY).*/
+  /* [8.3.3] Check that all threads finish after 11 time slices within
+     the allowed delay.*/
   test_set_step(3);
   {
-    test_assert_time_window(chTimeAddX(time, TIME_MS2I(110)),
-                            chTimeAddX(time, TIME_MS2I(110) + ALLOWED_DELAY),
+    time = chTimeAddX(time, 11U * INHERITANCE_SLICE);
+    test_assert_time_window(time, chTimeAddX(time, ALLOWED_DELAY),
                             "out of time window");
   }
   test_end_step(3);
@@ -546,15 +555,15 @@ static const testcase_t rt_test_008_003 = {
  * - [8.4.3] Locking the mutex M1 before thread A has a chance to lock
  *   it. The priority must not change because A has not yet reached
  *   chMtxLock(M1). the mutex is not locked.
- * - [8.4.4] Waiting 100mS, this makes thread A reach chMtxLock(M1) and
- *   get the mutex. This must boost the priority of the current thread
- *   at the same level of thread A.
+ * - [8.4.4] Waiting two time slices lets thread A reach chMtxLock(M1)
+ *   and get the mutex. This must boost the priority of the current
+ *   thread at the same level of thread A.
  * - [8.4.5] Locking the mutex M2 before thread B has a chance to lock
  *   it. The priority must not change because B has not yet reached
  *   chMtxLock(M2). the mutex is not locked.
- * - [8.4.6] Waiting 100mS, this makes thread B reach chMtxLock(M2) and
- *   get the mutex. This must boost the priority of the current thread
- *   at the same level of thread B.
+ * - [8.4.6] Waiting two time slices lets thread B reach chMtxLock(M2)
+ *   and get the mutex. This must boost the priority of the current
+ *   thread at the same level of thread B.
  * - [8.4.7] Unlocking M2, the priority should fall back to P(A).
  * - [8.4.8] Unlocking M1, the priority should fall back to P(0).
  * .
@@ -604,12 +613,12 @@ static void rt_test_008_004_execute(void) {
   }
   test_end_step(3);
 
-  /* [8.4.4] Waiting 100mS, this makes thread A reach chMtxLock(M1) and
-     get the mutex. This must boost the priority of the current thread
-     at the same level of thread A.*/
+  /* [8.4.4] Waiting two time slices lets thread A reach chMtxLock(M1)
+     and get the mutex. This must boost the priority of the current
+     thread at the same level of thread A.*/
   test_set_step(4);
   {
-    chThdSleepMilliseconds(100);
+    chThdSleep(2U * PRIORITY_SLICE);
     test_assert(chThdGetPriorityX() == pa, "wrong priority level");
   }
   test_end_step(4);
@@ -624,12 +633,12 @@ static void rt_test_008_004_execute(void) {
   }
   test_end_step(5);
 
-  /* [8.4.6] Waiting 100mS, this makes thread B reach chMtxLock(M2) and
-     get the mutex. This must boost the priority of the current thread
-     at the same level of thread B.*/
+  /* [8.4.6] Waiting two time slices lets thread B reach chMtxLock(M2)
+     and get the mutex. This must boost the priority of the current
+     thread at the same level of thread B.*/
   test_set_step(6);
   {
-    chThdSleepMilliseconds(100);
+    chThdSleep(2U * PRIORITY_SLICE);
     test_assert(chThdGetPriorityX() == pb, "wrong priority level");
   }
   test_end_step(6);
@@ -1505,7 +1514,7 @@ static void rt_test_008_012_execute(void) {
      signals.*/
   test_set_step(2);
   {
-    msg = chCondWaitTimeout(&c1, TIME_MS2I(100));
+    msg = chCondWaitTimeout(&c1, TEST_MS2I(100));
   }
   test_end_step(2);
 

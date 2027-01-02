@@ -36,7 +36,7 @@
       <value>oslib_</value>
     </code_prefix>
     <global_definitions>
-      <value />
+      <value><![CDATA[#include "ch_test_time.h"]]></value>
     </global_definitions>
     <global_code>
       <value />
@@ -1029,11 +1029,11 @@ static THD_FUNCTION(pipe_thread, arg) {
 
   if (ctx->writer) {
     ctx->done = chPipeWriteTimeout(&pipe1, ctx->data, ctx->size,
-                                   TIME_MS2I(100));
+                                   TEST_MS2I(100));
   }
   else {
     ctx->done = chPipeReadTimeout(&pipe1, ctx->data, ctx->size,
-                                  TIME_MS2I(100));
+                                  TEST_MS2I(100));
   }
 }
 
@@ -1429,7 +1429,7 @@ size_t n;
 chPipeObjectInit(&pipe1, buffer, 3);
 tp = pipe_start(waPipe1, THD_WORKING_AREA_END(waPipe1),
                 chThdGetPriorityX() + 1, &ctx);
-n = chPipeWriteTimeout(&pipe1, pipe_pattern, PIPE_SIZE, TIME_MS2I(100));
+n = chPipeWriteTimeout(&pipe1, pipe_pattern, PIPE_SIZE, TEST_MS2I(100));
 (void)chThdWait(tp);
 test_assert(n == PIPE_SIZE, "incomplete write");
 test_assert(ctx.done == PIPE_SIZE, "incomplete read");
@@ -1452,7 +1452,7 @@ chPipeObjectInit(&pipe1, buffer, 3);
 memcpy(ctx.data, pipe_pattern, PIPE_SIZE);
 tp = pipe_start(waPipe1, THD_WORKING_AREA_END(waPipe1),
                 chThdGetPriorityX() + 1, &ctx);
-n = chPipeReadTimeout(&pipe1, data, PIPE_SIZE, TIME_MS2I(100));
+n = chPipeReadTimeout(&pipe1, data, PIPE_SIZE, TEST_MS2I(100));
 (void)chThdWait(tp);
 test_assert(n == PIPE_SIZE, "incomplete read");
 test_assert(ctx.done == PIPE_SIZE, "incomplete write");
@@ -1579,7 +1579,7 @@ chPipeObjectInit(&pipe1, buffer, 1);
 n = chPipeWriteTimeout(&pipe1, pipe_pattern, 1, TIME_IMMEDIATE);
 tp = pipe_start(waPipe1, THD_WORKING_AREA_END(waPipe1),
                 chThdGetPriorityX() - 1, &ctx);
-chThdSleepMilliseconds(10);
+chThdSleep(TEST_STEP_MS(10, 2U));
 chSysLock();
 registered = pipe1.rtr == tp;
 chSysUnlock();
@@ -1605,7 +1605,7 @@ bool registered;
 chPipeObjectInit(&pipe1, buffer, 1);
 tp = pipe_start(waPipe1, THD_WORKING_AREA_END(waPipe1),
                 chThdGetPriorityX() - 1, &ctx);
-chThdSleepMilliseconds(10);
+chThdSleep(TEST_STEP_MS(10, 2U));
 chSysLock();
 registered = pipe1.wtr == tp;
 chSysUnlock();
@@ -1647,7 +1647,7 @@ static CH_MEM_GLOBAL_COHERENT_BSS msg_t msg_queue[JOBS_QUEUE_SIZE];
 static void job_slow(void *arg) {
 
   test_emit_token((char)(uintptr_t)arg);
-  chThdSleepMilliseconds(10);
+  chThdSleep(TEST_MS2I(10));
 }
 
 static CH_MEM_GLOBAL_COHERENT_BSS THD_WORKING_AREA(wa1Thread1, 256);
@@ -2035,11 +2035,11 @@ test_assert(msg == MSG_TIMEOUT, "unexpected poll result");]]></value>
               <tags><value /></tags>
               <code>
                 <value><![CDATA[systime_t start = chVTGetSystemTimeX();
-msg_t msg = chDelegateDispatchTimeout(TIME_MS2I(20));
+msg_t msg = chDelegateDispatchTimeout(TEST_MS2I(20));
 sysinterval_t elapsed = chTimeDiffX(start, chVTGetSystemTimeX());
 
 test_assert(msg == MSG_TIMEOUT, "unexpected timeout result");
-test_assert(elapsed >= TIME_MS2I(20), "early timeout");]]></value>
+test_assert(elapsed >= TEST_MS2I(20), "early timeout");]]></value>
               </code>
             </step>
           </steps>
@@ -2070,13 +2070,13 @@ test_assert(elapsed >= TIME_MS2I(20), "early timeout");]]></value>
               <tags><value /></tags>
               <code>
                 <value><![CDATA[const sysinterval_t timeouts[] = {
-  TIME_IMMEDIATE, TIME_MS2I(100), TIME_INFINITE
+  TIME_IMMEDIATE, TEST_MS2I(100), TIME_INFINITE
 };
 unsigned i;
 
 for (i = 0; i < 3U; i++) {
   delegate_test_context_t ctx = {
-    chThdGetSelfX(), i == 0U ? 0U : TIME_MS2I(10)
+    chThdGetSelfX(), i == 0U ? 0U : TEST_STEP_MS(10, 2U)
   };
   thread_descriptor_t td = {
     .name  = "delegate caller",
@@ -2682,7 +2682,7 @@ test_assert(chPoolAlloc(&mp1) == NULL, "provider returned memory");]]></value>
                 <value />
               </tags>
               <code>
-                <value><![CDATA[test_assert(chGuardedPoolAllocTimeout(&gmp1, TIME_MS2I(100)) == NULL, "list not empty");]]></value>
+                <value><![CDATA[test_assert(chGuardedPoolAllocTimeout(&gmp1, TEST_MS2I(100)) == NULL, "list not empty");]]></value>
               </code>
             </step>
           </steps>

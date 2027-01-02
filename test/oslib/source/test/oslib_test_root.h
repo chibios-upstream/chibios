@@ -55,6 +55,8 @@ extern "C" {
 /* Shared definitions.                                                       */
 /*===========================================================================*/
 
+#include "ch_test_time.h"
+
 #endif /* !defined(__DOXYGEN__) */
 
 #endif /* OSLIB_TEST_ROOT_H */
