@@ -28,6 +28,24 @@
 /* Driver local definitions.                                                 */
 /*===========================================================================*/
 
+#if defined(CH587W)
+/* Settings that WCH's clock setup uses in the two PLL modes of the CH587.*/
+#if CH5_PLLCLK == 624000000U
+#define CH587_PLL_MODE          CH5_PLL_624M
+#define CH587_FLASH_SCK         CH5_FLASH_SCK_SEL
+#define CH587_CLK_GATE          CH5_CLK_PLL_NO_GATE
+#else
+#define CH587_PLL_MODE          0U
+#define CH587_FLASH_SCK         0U
+#define CH587_CLK_GATE          0U
+#endif
+
+/* Limit of each wait for the clock ready flag. A poll takes four or more
+   instructions, the limit is not reached before 4 ms at 96 MHz. The PLL needs
+   less than 50us.*/
+#define CH587_READY_POLLS       100000U
+#endif
+
 /*===========================================================================*/
 /* Driver exported variables.                                                */
 /*===========================================================================*/
@@ -53,6 +71,28 @@ static inline __attribute__((always_inline)) void unlock_clock(void) {
   asm volatile ("fence.i" : : : "memory");
 }
 
+#if defined(CH587W) || defined(__DOXYGEN__)
+/**
+ * @brief   Waits for the clock ready flag of the CH587.
+ * @details The flag is set after a reset. A change of the PLL mode clears it
+ *          until the PLL runs in the new mode. It can also be clear for a
+ *          moment after the switch.
+ *
+ * @return              The state of the flag.
+ * @retval false        if the flag stayed clear.
+ * @retval true         if the flag is set.
+ */
+static inline __attribute__((always_inline)) bool wait_clock_ready(void) {
+  unsigned polls = CH587_READY_POLLS;
+
+  while (((CH5_CLK_SYS_CFG & CH5_CLK_READY) == 0U) && (polls > 0U)) {
+    polls--;
+  }
+
+  return polls > 0U;
+}
+#endif
+
 /**
  * @brief   Switches the system clock and the flash timing.
  * @details Runs entirely from SRAM. Both oscillators must already be
@@ -60,17 +100,24 @@ static inline __attribute__((always_inline)) void unlock_clock(void) {
  *          source here.
  *
  * @return              The switch result.
- * @retval false        if the oscillators are not powered or the new
- *                      settings did not read back.
+ * @retval false        if the chip ID is not the expected one, the
+ *                      oscillators are not powered, the new settings did
+ *                      not read back or the clock did not become ready.
  * @retval true         if the clock has been switched.
  */
 static __attribute__((noinline, section(".ramtext"))) bool switch_clock(void) {
   const uint8_t power = CH5_CLK_HSE_PWR | CH5_CLK_PLL_PWR;
   uint8_t mode, tune;
+#if defined(CH587W)
+  uint16_t clk;
+  uint8_t pll, sck, cfg;
+  bool ok;
+#endif
 
-  /* CH585M resets at HSI / 3. Only switch from a powered crystal
+  /* Both devices reset at HSI / 3. Only switch from a powered crystal
      and PLL. Never turn off HSI under an attached debugger.*/
-  if ((CH5_CHIP_ID != 0x93U) || ((CH5_HFCK_PWR_CTRL & power) != power)) {
+  if ((CH5_CHIP_ID != CH5_EXPECTED_ID) ||
+      ((CH5_HFCK_PWR_CTRL & power) != power)) {
     return false;
   }
 
@@ -79,7 +126,7 @@ static __attribute__((noinline, section(".ramtext"))) bool switch_clock(void) {
      selecting the HSE-driven PLL. Reset selects 150% of that current,
      the WCH startup code lowers it too. Preserve the reserved bits.
      Close this window separately from the clock and flash writes. */
-  tune = (CH5_XT32M_TUNE & ~(CH5_XT32M_C_LOAD | CH5_XT32M_I_BIAS)) |
+  tune = (CH5_XT32M_TUNE & ~(CH5_HSE_CAP_MASK | CH5_XT32M_I_BIAS)) |
          CH5_HSE_CAP_BITS | CH5_XT32M_I_RATED;
   unlock_clock();
   CH5_XT32M_TUNE = tune;
@@ -88,6 +135,48 @@ static __attribute__((noinline, section(".ramtext"))) bool switch_clock(void) {
     return false;
   }
 
+#if defined(CH587W)
+  /* This expects the clock of a reset. If the core runs from the PLL in the
+     other mode already, then the mode changes under the running core.
+     Temporarily suspend safe access auto-close, all the writes share one
+     window. Interrupts are masked by the caller and this function executes
+     entirely in SRAM.*/
+  mode = CH5_SAFE_MODE | CH5_SAFE_AUTO;
+  clk = CH5_CLK_SYS_CFG;
+  pll = CH5_PLL_CONFIG;
+  sck = CH5_FLASH_SCK;
+  cfg = CH5_FLASH_CFG;
+  CH5_SAFE_MODE = mode & ~CH5_SAFE_AUTO;
+  unlock_clock();
+  CH5_PLL_CONFIG = (pll & ~CH5_PLL_624M) | CH587_PLL_MODE;
+  /* The core still uses the clock of the reset here. Do not select a PLL that
+     is not ready.*/
+  ok = wait_clock_ready();
+  if (ok) {
+    CH5_FLASH_SCK = (sck & ~CH5_FLASH_SCK_SEL) | CH5_FLASH_SCK_RUN |
+                    CH587_FLASH_SCK;
+    CH5_FLASH_CFG = CH5_FLASH_TIMING;
+    CH5_CLK_SYS_CFG = CH5_CLK_SELECT | CH587_CLK_GATE;
+    ok = wait_clock_ready() &&
+         ((CH5_CLK_SYS_CFG & CH5_CLK_SYS_MASK) == CH5_CLK_SELECT) &&
+         ((CH5_PLL_CONFIG & CH5_PLL_624M) == CH587_PLL_MODE) &&
+         ((CH5_FLASH_SCK & CH5_FLASH_SCK_SEL) == CH587_FLASH_SCK) &&
+         ((CH5_FLASH_CFG & 7U) == CH5_FLASH_TIMING);
+  }
+  if (!ok) {
+    /* The halt handler runs from flash. Go back to the previous clock
+       first, then to the flash timing that belongs to it.*/
+    CH5_CLK_SYS_CFG = clk;
+    CH5_FLASH_CFG = cfg;
+    CH5_FLASH_SCK = sck;
+    CH5_PLL_CONFIG = pll;
+  }
+  CH5_SAFE_MODE = mode;
+  CH5_SAFE_ACCESS = 0U;
+  asm volatile ("fence.i" : : : "memory");
+
+  return ok;
+#else
   /* Select the 312 MHz XROM source first. Temporarily suspend safe
      access auto-close for the paired 16-bit writes. Interrupts are
      masked by the caller and this function executes entirely in SRAM.*/
@@ -108,6 +197,7 @@ static __attribute__((noinline, section(".ramtext"))) bool switch_clock(void) {
          ((CH5_FLASH_CFG & 7U) == CH5_FLASH_TIMING) &&
          ((CH5_FLASH_SCK & CH5_FLASH_SCK_SEL) == 0U) &&
          ((CH5_SAFE_MODE & CH5_XROM_312M) != 0U);
+#endif
 }
 
 /*===========================================================================*/
@@ -151,7 +241,11 @@ void ch5_clock_init(void) {
   ok = switch_clock();
   asm volatile ("csrs mstatus, %0" : : "r" (saved & 8U) : "memory");
   if (!ok) {
+#if defined(CH587W)
+    chSysHalt("CH587 clock");
+#else
     chSysHalt("CH585 clock");
+#endif
   }
 
   /* The V3C has a 32-bit counter. The kernel adopts the running counter

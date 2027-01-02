@@ -15,8 +15,9 @@
 */
 
 /*
- * Generic CH585M. Leave PA8 open. Its internal pulls exercise the edge
- * detector. UART0 on PB7/PB4 echoes at 115200 baud after the self-test.
+ * Generic CH585M or CH587W, selected with CHIP in the makefile. Leave PA8
+ * open. Its internal pulls exercise the edge detector. UART0 on PB7/PB4
+ * echoes at 115200 baud after the self-test.
  */
 
 #include "ch.h"
@@ -61,15 +62,16 @@ static bool print_line(const char *line) {
 }
 
 /* Use the last eight bytes of the clock marker to fill the TX FIFO on
-   PB7. With all notifications masked and loopback off, only the TX end
-   waiter needs the completion interrupt.*/
+   PB7, the driver puts no more than that in it. With all notifications
+   masked and loopback off, only the TX end waiter needs the completion
+   interrupt.*/
 static bool test_tx_end(void) {
   static const uint8_t tail[] = " CLOCK\r\n";
   const size_t n = sizeof tail - 1U;
   sioevents_t enabled = sioGetEnableFlagsX(&SIOD0);
   bool ok;
 
-  if (!print_line("CH585M")) {
+  if (!print_line(PLATFORM_NAME)) {
     return false;
   }
   sioWriteEnableFlags(&SIOD0, SIO_EV_NONE);
@@ -81,8 +83,8 @@ static bool test_tx_end(void) {
   return ok;
 }
 
-/* UART0 has an internal loopback. Exercise the full FIFO, then deliberately
-   overrun it and prove the next good frame can still be received. OUT2
+/* UART0 has an internal loopback. Exercise eight frames, then deliberately
+   overrun the FIFO and prove the next good frame can still be received. OUT2
    loops back to DCD in this mode. Allow the frames to arrive at 9600
    baud, then leave loopback before waiting for the interrupt.*/
 static unsigned test_fifo(void) {
@@ -127,10 +129,14 @@ static unsigned test_fifo(void) {
   }
 
   UART0->MCR |= CH5_UART_MCR_LOOP;
-  if (!send_bytes(data, sizeof data)) {
-    return 8U;
-  }
-  chThdSleepMilliseconds(12);
+  i = 0U;
+  do {
+    if (!send_bytes(data, sizeof data)) {
+      return 8U;
+    }
+    chThdSleepMilliseconds(12);
+    i += sizeof data;
+  } while (i < CH5_UART0_FIFO_SIZE);
   if (!send_bytes(data, 2U)) {
     return 8U;
   }
@@ -138,10 +144,16 @@ static unsigned test_fifo(void) {
   UART0->MCR = CH5_UART_MCR_INT_OE;
   if ((sioSynchronizeRX(&SIOD0, WAIT_TIME) != SIO_MSG_ERRORS) ||
       (sioGetAndClearErrorsX(&SIOD0) != SIO_EV_OVERRUN_ERR) ||
-      (sioGetAndClearErrorsX(&SIOD0) != 0U) ||
-      (sioAsyncReadX(&SIOD0, rx, sizeof rx) != sizeof rx)) {
+      (sioGetAndClearErrorsX(&SIOD0) != 0U)) {
     return 9U;
   }
+  i = 0U;
+  do {
+    if (sioAsyncReadX(&SIOD0, rx, sizeof rx) != sizeof rx) {
+      return 9U;
+    }
+    i += sizeof rx;
+  } while (i < CH5_UART0_FIFO_SIZE);
   UART0->MCR |= CH5_UART_MCR_LOOP;
   sioPutX(&SIOD0, 0xA5U);
   chThdSleepMilliseconds(4);
@@ -213,7 +225,7 @@ int main(void) {
 
   ok = print_line(BOARD_NAME " RT/XHAL " __DATE__ " " __TIME__
                   " " STRINGIFY(CH5_SYSCLK) "\r\n");
-  ok = ok && (CH5_CHIP_ID == 0x93U) &&
+  ok = ok && (CH5_CHIP_ID == CH5_EXPECTED_ID) &&
        ((CH5_CLK_SYS_CFG & CH5_CLK_SYS_MASK) == CH5_CLK_SELECT);
   palSetLineMode(LINE_TEST, PAL_MODE_INPUT_PULLDOWN);
   chThdSleepMilliseconds(2);
@@ -240,7 +252,8 @@ int main(void) {
   }
   ok = test_tx_end() && ok;
   chThdSleepMilliseconds(1000);
-  (void)print_line(ok ? "CH585M PASS\r\n" : "CH585M FAIL\r\n");
+  (void)print_line(ok ? PLATFORM_NAME " PASS\r\n" :
+                        PLATFORM_NAME " FAIL\r\n");
 
   /* The drvStart() call enabled all the events. Clear them while the
      callback is installed, enabling RX_NOTEMPTY again then serves the data

@@ -85,23 +85,29 @@ endif
 PROJECT = ch
 
 # Target settings.
-# QingKe V3C uses the compact port without atomic instructions.
+# Both parts use the V3C compact core without atomic instructions.
 MCU  = rv32imc
+# CHIP selects the board, whose board.h selects the device.
+CHIP ?= CH585M
+ifeq ($(filter $(CHIP),CH585M CH587W),)
+  $(error Select CHIP=CH585M or CHIP=CH587W)
+endif
+CHIP_LINE := $(if $(filter CH587W,$(CHIP)),587,585)
 
 # Imported source files and paths.
 CHIBIOS  := ../../..
 CONFDIR  := ./cfg
-BUILDDIR := ./build
-DEPDIR   := ./.dep
+BUILDDIR := ./$(if $(filter CH587W,$(CHIP)),ch587w/)build
+DEPDIR   := ./$(if $(filter CH587W,$(CHIP)),ch587w/).dep
 
 # Licensing files.
 include $(CHIBIOS)/os/license/license.mk
 # Startup files.
-include $(CHIBIOS)/os/common/startup/RISCV-QINGKE/compilers/GCC/mk/startup_ch585.mk
+include $(CHIBIOS)/os/common/startup/RISCV-QINGKE/compilers/GCC/mk/startup_ch$(CHIP_LINE).mk
 # HAL-OSAL files (optional).
 include $(CHIBIOS)/os/xhal/xhal.mk
 include $(CHIBIOS)/os/xhal/ports/WCH/CH585/platform.mk
-include $(CHIBIOS)/os/hal/boards/GENERIC_CH585M/board.mk
+include $(CHIBIOS)/os/hal/boards/GENERIC_$(CHIP)/board.mk
 # RTOS files (optional).
 include $(CHIBIOS)/os/rt/rt.mk
 include $(CHIBIOS)/os/common/ports/RISCV-QINGKE/compilers/GCC/mk/port.mk
@@ -110,7 +116,7 @@ include $(CHIBIOS)/tools/mk/autobuild.mk
 # Other files (optional).
 
 # Define linker script file here
-LDSCRIPT= $(STARTUPLD)/CH585.ld
+LDSCRIPT= $(STARTUPLD)/CH$(CHIP_LINE).ld
 
 # C sources.
 CSRC = $(ALLCSRC) \
