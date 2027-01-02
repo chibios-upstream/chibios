@@ -81,6 +81,15 @@
  * @{
  */
 #define CH32_SYSCLK_MAX         48000000U   /**< Maximum system clock.      */
+#define CH32_ADCCLK_MIN         3000000U    /**< Minimum ADC clock.         */
+
+/**
+ * @brief   Maximum ADC clock frequency.
+ * @note    Datasheet figure for a VDD of 3.2V or more, below it is 6MHz.
+ */
+#if !defined(CH32_ADCCLK_MAX) || defined(__DOXYGEN__)
+#define CH32_ADCCLK_MAX         8000000U
+#endif
 /** @} */
 
 /**

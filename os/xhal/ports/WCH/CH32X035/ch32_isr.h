@@ -56,6 +56,12 @@
 #define CH32_DMA1_CH8_NUMBER                44U
 
 /*
+ * ADC units.
+ */
+#define CH32_ADC1_HANDLER                   Vector74
+#define CH32_ADC1_NUMBER                    29U
+
+/*
  * I2C units.
  */
 #define CH32_I2C1_EVENT_HANDLER             Vector78

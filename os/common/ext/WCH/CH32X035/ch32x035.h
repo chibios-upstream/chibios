@@ -696,8 +696,23 @@ typedef struct {
 
 /* ADC_CTLR3 */
 #define ADC_CTLR3_CLK_DIV_Pos                   0U
-#define ADC_CTLR3_CLK_DIV_Msk                   (0xFU << ADC_CTLR3_CLK_DIV_Pos)
+#define ADC_CTLR3_CLK_DIV_Msk                   (0x1FFU << ADC_CTLR3_CLK_DIV_Pos)
 #define ADC_CTLR3_CLK_DIV                       ADC_CTLR3_CLK_DIV_Msk
+#define ADC_CTLR3_AWD_SCAN_Pos                  9U
+#define ADC_CTLR3_AWD_SCAN_Msk                  (0x1U << ADC_CTLR3_AWD_SCAN_Pos)
+#define ADC_CTLR3_AWD_SCAN                      ADC_CTLR3_AWD_SCAN_Msk
+#define ADC_CTLR3_AWD0_RST_EN_Pos               12U
+#define ADC_CTLR3_AWD0_RST_EN_Msk               (0x1U << ADC_CTLR3_AWD0_RST_EN_Pos)
+#define ADC_CTLR3_AWD0_RST_EN                   ADC_CTLR3_AWD0_RST_EN_Msk
+#define ADC_CTLR3_AWD1_RST_EN_Pos               13U
+#define ADC_CTLR3_AWD1_RST_EN_Msk               (0x1U << ADC_CTLR3_AWD1_RST_EN_Pos)
+#define ADC_CTLR3_AWD1_RST_EN                   ADC_CTLR3_AWD1_RST_EN_Msk
+#define ADC_CTLR3_AWD2_RST_EN_Pos               14U
+#define ADC_CTLR3_AWD2_RST_EN_Msk               (0x1U << ADC_CTLR3_AWD2_RST_EN_Pos)
+#define ADC_CTLR3_AWD2_RST_EN                   ADC_CTLR3_AWD2_RST_EN_Msk
+#define ADC_CTLR3_AWD3_RST_EN_Pos               15U
+#define ADC_CTLR3_AWD3_RST_EN_Msk               (0x1U << ADC_CTLR3_AWD3_RST_EN_Pos)
+#define ADC_CTLR3_AWD3_RST_EN                   ADC_CTLR3_AWD3_RST_EN_Msk
 
 /* ADC_WDTR1 */
 #define ADC_WDTR1_LTR1_Pos                      0U

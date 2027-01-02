@@ -35,12 +35,29 @@
 #define ADC_CTLR2_SWSTART                   ADC_CTLR2_RSWSTART
 #endif
 
+/* The internal channels have no switch in some devices.*/
+#if CH32_ADC_HAS_TSVREFE == FALSE
+#define ADC_CTLR2_TSVREFE                   0U
+#endif
+
+/* Calibration bits, missing in some devices.*/
+#if CH32_ADC_HAS_CALIBRATION == FALSE
+#define ADC_CTLR2_CAL                       0U
+#define ADC_CTLR2_RSTCAL                    0U
+#endif
+
+/* Touch key mode, not supported.*/
+#if !defined(ADC_CTLR1_TKENABLE)
+#define ADC_CTLR1_TKENABLE                  0U
+#endif
+
 /* Dual mode field, reserved in the devices with a single unit.*/
 #define ADC_CTLR1_DUALMOD_MASK              (15U << 16)
 
 /* CTLR1 bits that conversion groups cannot set.*/
 #define ADC_CTLR1_RESERVED                                                  \
-  (ADC_CTLR1_EOCIE | ADC_CTLR1_JEOCIE | ADC_CTLR1_DUALMOD_MASK)
+  (ADC_CTLR1_EOCIE | ADC_CTLR1_JEOCIE | ADC_CTLR1_DUALMOD_MASK |            \
+   ADC_CTLR1_TKENABLE)
 
 /* CTLR2 bits that conversion groups cannot set.*/
 #define ADC_CTLR2_RESERVED                                                  \
@@ -48,13 +65,19 @@
    ADC_CTLR2_SWSTART | ADC_CTLR2_JSWSTART)
 
 /* Regular group started by software.*/
+#if !defined(ADC_CTLR2_EXTSEL_SWSTART)
 #define ADC_CTLR2_EXTSEL_SWSTART            ADC_CTLR2_EXTSEL_Msk
+#endif
 
 /* Maximum length of a regular sequence.*/
 #define ADC_MAX_CHANNELS                    16U
 
 /* Stabilization time after a power up, in microseconds.*/
 #define ADC_STABILIZATION_TIME              1U
+
+/* Settling time of a trigger source before it is enabled, in microseconds, at
+   least three ADC clocks.*/
+#define ADC_TRIGGER_SETTLING_TIME           (1U + (2999999U / CH32_ADCCLK))
 
 /* DMA counter reads that are enough for a pending request to be served.*/
 #define ADC_FLUSH_READS                     32U
@@ -124,6 +147,7 @@ static void adc_lld_analog_off(hal_adc_driver_c *adcp) {
   adcp->adc->CTLR2 &= ADC_CTLR2_TSVREFE;
 }
 
+#if (CH32_ADC_HAS_CALIBRATION == TRUE) || defined(__DOXYGEN__)
 /**
  * @brief   Calibrates an ADC unit.
  * @pre     The analog part must be powered up.
@@ -142,6 +166,7 @@ static void adc_lld_calibrate(hal_adc_driver_c *adcp) {
     /* Waiting for the calibration end.*/
   }
 }
+#endif
 
 /**
  * @brief   Drops the DMA request left by the previous conversion.
@@ -239,14 +264,16 @@ void adc_lld_init(void) {
                   CH32_DMA_CR_MINC | CH32_DMA_CR_TCIE | CH32_DMA_CR_TEIE;
 #endif
 
+#if CH32_ADC_HAS_CTLR3 == FALSE
   /* The prescaler is shared by the units, it is set while both are off.*/
   RCC->CFGR0 = (RCC->CFGR0 & ~RCC_CFGR0_ADCPRE_Msk) |
                (CH32_ADC_ADCPRE << RCC_CFGR0_ADCPRE_Pos);
+#endif
 }
 
 /**
  * @brief   Configures and activates the ADC peripheral.
- * @note    The unit is calibrated here.
+ * @note    The unit is calibrated here, if it has a calibration.
  *
  * @param[in] adcp      pointer to the @p hal_adc_driver_c object
  * @return              The operation status.
@@ -302,10 +329,17 @@ msg_t adc_lld_start(hal_adc_driver_c *adcp) {
   /* Setting DMA peripheral-side pointer.*/
   dmaStreamSetPeripheral(adcp->dmastp, &adcp->adc->RDATAR);
 
+#if CH32_ADC_HAS_CTLR3 == TRUE
+  /* The prescaler is in the unit, its reset value exceeds the clock limit.*/
+  adcp->adc->CTLR3 = CH32_ADC_ADCPRE;
+#endif
+
+#if CH32_ADC_HAS_CALIBRATION == TRUE
   /* The unit is left powered down after the calibration.*/
   adc_lld_analog_on(adcp, config);
   adc_lld_calibrate(adcp);
   adc_lld_analog_off(adcp);
+#endif
 
   adcp->config = config;
 
@@ -489,6 +523,14 @@ msg_t adc_lld_start_conversion(hal_adc_driver_c *adcp, unsigned grpnum,
     adcp->adc->CTLR2 = ctlr2;
     ctlr2 |= ADC_CTLR2_SWSTART;
   }
+#if CH32_ADC_TRIGGER_SETTLING == TRUE
+  else {
+    /* A source that is already high looks like an edge if it is selected and
+       enabled at once, the detector needs one ADC clock to see its level.*/
+    adcp->adc->CTLR2 = ctlr2 & ~ADC_CTLR2_EXTTRIG;
+    chSysPolledDelayX(US2RTC(CH32_HCLK, ADC_TRIGGER_SETTLING_TIME));
+  }
+#endif
   adcp->adc->CTLR2   = ctlr2;
 
   return HAL_RET_SUCCESS;

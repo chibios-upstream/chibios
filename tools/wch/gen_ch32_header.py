@@ -111,6 +111,17 @@ CHIPS = {
             # X035 RM section 20.3.5, FLASH_CTLR: bits 4:3 are reserved, there
             # is no option byte programming bit; WCH's header has none either.
             ("flash", "x0", "CTLR", "OBPG"): None,
+            # The data has the low four bits only. WCH's driver clears bits
+            # 8:0, its codes for the dividers set the bits above the low four
+            # too; the watchdog bits are the ones of WCH's header.
+            ("adc", "x0", "CTLR3", "CLK_DIV"): [
+                {"name": "CLK_DIV", "description": "Clock divider and duty cycle.", "bit_offset": 0, "bit_size": 9},
+                {"name": "AWD_SCAN", "description": "Analog watchdog scan enable.", "bit_offset": 9, "bit_size": 1},
+                {"name": "AWD0_RST_EN", "description": "Watchdog 0 reset enable.", "bit_offset": 12, "bit_size": 1},
+                {"name": "AWD1_RST_EN", "description": "Watchdog 1 reset enable.", "bit_offset": 13, "bit_size": 1},
+                {"name": "AWD2_RST_EN", "description": "Watchdog 2 reset enable.", "bit_offset": 14, "bit_size": 1},
+                {"name": "AWD3_RST_EN", "description": "Watchdog 3 reset enable.", "bit_offset": 15, "bit_size": 1},
+            ],
         },
         "reg_fixups": {
             # X035 RM sections 11.2 and 11.3: IDATAR1, 0x4001243C, is also the touch key
