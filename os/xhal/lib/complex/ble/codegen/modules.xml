@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE doc [
+  <!ENTITY ble_controller_interface     SYSTEM "ble_controller_interface.xml">
+  <!ENTITY ble_controller_base          SYSTEM "ble_controller_base.xml">
+]>
+<instance xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:noNamespaceSchemaLocation="http://www.chibios.org/xml/schema/ccode/modules.xsd">
+  <paths>
+    <path>../../../../../common/oop/codegen</path>
+  </paths>
+  <modules>
+    &ble_controller_interface;
+    &ble_controller_base;
+  </modules>
+</instance>
