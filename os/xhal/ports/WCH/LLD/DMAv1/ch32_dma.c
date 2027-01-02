@@ -552,12 +552,17 @@ void dmaInit(void) {
     dma.streams[i].param = NULL;
   }
 
-  /* The controllers have no reset bit, the channels are stopped one by one:
-     a bootloader could have left them running.*/
   rccEnableDMA1(true);
 #if CH32_DMA2_NUM_CHANNELS > 0
   rccEnableDMA2(true);
 #endif
+
+  /* On a dual core device the other core could be using some of the channels:
+     they are not touched here, a channel is stopped when it is allocated. The
+     clocks are never stopped for the same reason.*/
+#if CH32_HAS_DUAL_CORE == FALSE
+  /* The controllers have no reset bit, the channels are stopped one by one:
+     a bootloader could have left them running.*/
   for (i = 0U; i < CH32_DMA_STREAMS; i++) {
     _ch32_dma_streams[i].channel->CFGR = CH32_DMA_CFGR_RESET_VALUE;
     *_ch32_dma_streams[i].intfcr = 0xFU << _ch32_dma_streams[i].shift;
@@ -566,6 +571,7 @@ void dmaInit(void) {
 #if CH32_DMA2_NUM_CHANNELS > 0
   rccDisableDMA2();
 #endif
+#endif
 }
 
 /**
@@ -573,9 +579,14 @@ void dmaInit(void) {
  * @details The stream is allocated and, if required, the DMA clock enabled.
  *          If a callback is specified the associated IRQ vector is enabled
  *          with the requested priority.
- * @note    There is no request multiplexer: a peripheral only works with the
+ * @note    Without a request multiplexer a peripheral only works with the
  *          streams its requests are wired to, all the requests of a stream
  *          are combined in OR.
+ * @note    With a request multiplexer the request can be part of the
+ *          identifier, see @p CH32_DMA_STREAM_ID_REQ(), or it can be
+ *          selected later using @p dmaStreamSetRequest().
+ * @note    The cores of a dual core device share the controllers but not the
+ *          allocation table, their images must use different streams.
  *
  * @param[in] id        numeric identifier of the stream
  * @param[in] priority  requested IRQ priority for the DMA stream
@@ -593,6 +604,11 @@ const ch32_dma_stream_t *dmaStreamAllocI(uint32_t id,
                                          void *param) {
   const ch32_dma_stream_t *dmastp;
   uint32_t mask;
+#if CH32_DMA_HAS_MUX == TRUE
+  uint32_t request = CH32_DMA_STREAM_REQUEST(id);
+
+  id = CH32_DMA_STREAM_INDEX(id);
+#endif
 
   chDbgCheckClassI();
   chDbgCheck(id < CH32_DMA_STREAMS);
@@ -621,6 +637,11 @@ const ch32_dma_stream_t *dmaStreamAllocI(uint32_t id,
   /* Putting the stream in a known state.*/
   dmaStreamDisable(dmastp);
   dmastp->channel->CFGR = CH32_DMA_CFGR_RESET_VALUE;
+#if CH32_DMA_HAS_MUX == TRUE
+  if (request != 0U) {
+    dmaStreamSetRequest(dmastp, request);
+  }
+#endif
 
   /* Enables the associated IRQ vector if a callback is defined.*/
   if (func != NULL) {
@@ -635,9 +656,14 @@ const ch32_dma_stream_t *dmaStreamAllocI(uint32_t id,
  * @details The stream is allocated and, if required, the DMA clock enabled.
  *          If a callback is specified the associated IRQ vector is enabled
  *          with the requested priority.
- * @note    There is no request multiplexer: a peripheral only works with the
+ * @note    Without a request multiplexer a peripheral only works with the
  *          streams its requests are wired to, all the requests of a stream
  *          are combined in OR.
+ * @note    With a request multiplexer the request can be part of the
+ *          identifier, see @p CH32_DMA_STREAM_ID_REQ(), or it can be
+ *          selected later using @p dmaStreamSetRequest().
+ * @note    The cores of a dual core device share the controllers but not the
+ *          allocation table, their images must use different streams.
  *
  * @param[in] id        numeric identifier of the stream
  * @param[in] priority  requested IRQ priority for the DMA stream
@@ -664,7 +690,8 @@ const ch32_dma_stream_t *dmaStreamAlloc(uint32_t id,
 
 /**
  * @brief   Releases a DMA stream.
- * @details The stream is freed and, if required, the DMA clock disabled.
+ * @details The stream is freed and, if required, the DMA clock disabled. On
+ *          a dual core device the clock is left enabled.
  *          Trying to release a unallocated stream is an illegal operation
  *          and is trapped if assertions are enabled.
  *
@@ -696,6 +723,7 @@ void dmaStreamFreeI(const ch32_dma_stream_t *dmastp) {
   dma.streams[selfindex].func  = NULL;
   dma.streams[selfindex].param = NULL;
 
+#if CH32_HAS_DUAL_CORE == FALSE
   /* Shutting down the clock of the controller if no more required.*/
   if ((dma.allocated_mask & CH32_DMA1_STREAMS_MASK) == 0U) {
     rccDisableDMA1();
@@ -705,11 +733,13 @@ void dmaStreamFreeI(const ch32_dma_stream_t *dmastp) {
     rccDisableDMA2();
   }
 #endif
+#endif
 }
 
 /**
  * @brief   Releases a DMA stream.
- * @details The stream is freed and, if required, the DMA clock disabled.
+ * @details The stream is freed and, if required, the DMA clock disabled. On
+ *          a dual core device the clock is left enabled.
  *          Trying to release a unallocated stream is an illegal operation
  *          and is trapped if assertions are enabled.
  *
@@ -723,6 +753,30 @@ void dmaStreamFree(const ch32_dma_stream_t *dmastp) {
   dmaStreamFreeI(dmastp);
   chSysUnlock();
 }
+
+#if (CH32_DMA_HAS_MUX == TRUE) || defined(__DOXYGEN__)
+/**
+ * @brief   Associates a peripheral request to a stream.
+ * @note    Only available on the devices with a request multiplexer.
+ * @pre     The stream must have been allocated and must be disabled.
+ *
+ * @param[in] dmastp    pointer to a @p ch32_dma_stream_t structure
+ * @param[in] request   request number in the table of the manual, 1..128
+ *
+ * @special
+ */
+void dmaStreamSetRequest(const ch32_dma_stream_t *dmastp, uint32_t request) {
+  uint32_t shift = ((uint32_t)dmastp->selfindex & 3U) * 8U;
+
+  chDbgCheck((request >= 1U) && (request <= 128U));
+
+  /* The register takes the number in the table of the manual minus one. Four
+     streams share a register, also between the cores: ch32SharedModify() of
+     the device changes it safely.*/
+  ch32SharedModify(&DMAMUX->CFGR[dmastp->selfindex >> 2U],
+                   127U << shift, (request - 1U) << shift);
+}
+#endif
 
 /**
  * @brief   Serves a DMA IRQ.

@@ -33,6 +33,9 @@
  * @name    CH32X035 capabilities
  * @{
  */
+/* Cores attributes.*/
+#define CH32_HAS_DUAL_CORE                  FALSE
+
 /* GPIO attributes. Ports of 24 pads, the number of pads bonded out
    depends on the package.*/
 #define CH32_HAS_GPIOA                      TRUE
@@ -86,6 +89,7 @@
 /* DMA attributes. There is no request multiplexer, each peripheral request is
    wired to one channel, all the requests of a channel are in OR.*/
 #define CH32_DMA_HAS_EXTEM                  FALSE
+#define CH32_DMA_HAS_MUX                    FALSE
 #define CH32_DMA1_NUM_CHANNELS              8
 #define CH32_DMA2_NUM_CHANNELS              0
 
@@ -98,6 +102,18 @@
 
 #define CH32_HAS_SPI2                       FALSE
 #define CH32_HAS_SPI3                       FALSE
+
+/* I2C attributes. There is one unit, without the rise time register and
+   without the SMBus mode.*/
+#define CH32_I2C_HAS_RTR                    FALSE
+#define CH32_I2C_HAS_SMBUS                  FALSE
+#define CH32_HAS_I2C1                       TRUE
+#define CH32_I2C1_BASE                      I2C1_BASE
+#define CH32_I2C1_CLOCK                     CH32_HCLK
+#define CH32_I2C1_RX_DMA_STREAM             CH32_DMA_STREAM_ID(1, 7)
+#define CH32_I2C1_TX_DMA_STREAM             CH32_DMA_STREAM_ID(1, 6)
+
+#define CH32_HAS_I2C2                       FALSE
 
 /* USB attributes. The full speed controller, device mode, on PC16 (D-)
    and PC17 (D+), reference manual chapter 18. WCH_USBFS_CH5 selects the

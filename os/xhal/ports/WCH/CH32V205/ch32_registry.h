@@ -33,6 +33,9 @@
  * @name    CH32V205 capabilities
  * @{
  */
+/* Cores attributes.*/
+#define CH32_HAS_DUAL_CORE                  FALSE
+
 /* GPIO attributes. The ports exist on all the packages, the number of pads
    bonded out depends on the package. Each pad has an alternate function
    selector in the AFIO block.*/
@@ -100,6 +103,7 @@
    wired to one channel, all the requests of a channel are in OR. Some
    requests can be moved to another channel in the EXTEND_CTR1 register.*/
 #define CH32_DMA_HAS_EXTEM                  FALSE
+#define CH32_DMA_HAS_MUX                    FALSE
 #define CH32_DMA1_NUM_CHANNELS              8
 #define CH32_DMA2_NUM_CHANNELS              8
 
@@ -130,12 +134,32 @@
 
 #define CH32_HAS_SPI3                       FALSE
 
+/* I2C attributes, both units are on the PB1 bus. I2C2 has the DMA channels
+   of SPI2.*/
+#define CH32_I2C_HAS_RTR                    TRUE
+#define CH32_I2C_HAS_SMBUS                  TRUE
+#define CH32_HAS_I2C1                       TRUE
+#define CH32_I2C1_BASE                      I2C1_BASE
+#define CH32_I2C1_CLOCK                     CH32_PCLK1
+#define CH32_I2C1_RX_DMA_STREAM             CH32_DMA_STREAM_ID(1, 7)
+#define CH32_I2C1_TX_DMA_STREAM             CH32_DMA_STREAM_ID(1, 6)
+
+#define CH32_HAS_I2C2                       TRUE
+#define CH32_I2C2_BASE                      I2C2_BASE
+#define CH32_I2C2_CLOCK                     CH32_PCLK1
+#define CH32_I2C2_RX_DMA_STREAM             CH32_DMA_STREAM_ID(1, 5)
+#define CH32_I2C2_TX_DMA_STREAM             CH32_DMA_STREAM_ID(1, 4)
+
 /* CAN attributes. The limits of the time segment 2 and of the jump width are
    those of the register fields.*/
 #define CH32_HAS_CAN1                       TRUE
 #define CH32_CAN_MAX_FILTERS                14
 #define CH32_CAN_MAX_TS2                    16
 #define CH32_CAN_MAX_SJW                    16
+
+/* RTC attributes. The RTC is a 32 bits counter with one alarm.*/
+#define CH32_HAS_RTC                        TRUE
+#define CH32_RTC_BUS_CLOCK                  CH32_PCLK1
 
 /* USB attributes. The high speed controller, which also operates at full
    speed, is on PB6 (D+) and PB7 (D-).*/

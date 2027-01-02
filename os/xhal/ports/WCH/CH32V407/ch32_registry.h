@@ -33,6 +33,9 @@
  * @name    CH32V407 capabilities
  * @{
  */
+/* Cores attributes.*/
+#define CH32_HAS_DUAL_CORE                  FALSE
+
 /* Flash attributes, the zero wait and the slow parts together. The address is
    the one of the memory, FLASH_BASE in the device header is the one of the
    registers.*/
@@ -104,6 +107,7 @@
    wired to one channel, all the requests of a channel are in OR. The channels
    from 8 on are extended channels, with their own flags registers.*/
 #define CH32_DMA_HAS_EXTEM                  TRUE
+#define CH32_DMA_HAS_MUX                    FALSE
 #define CH32_DMA1_NUM_CHANNELS              13
 #define CH32_DMA2_NUM_CHANNELS              11
 
@@ -187,10 +191,16 @@
 #define CH32_SPI3_RX_DMA_STREAM             CH32_DMA_STREAM_ID(2, 1)
 #define CH32_SPI3_TX_DMA_STREAM             CH32_DMA_STREAM_ID(2, 2)
 
-/* I2C attributes.*/
+/* I2C attributes, there is only one unit.*/
+#define CH32_I2C_HAS_RTR                    TRUE
+#define CH32_I2C_HAS_SMBUS                  TRUE
 #define CH32_HAS_I2C1                       TRUE
+#define CH32_I2C1_BASE                      I2C_BASE
+#define CH32_I2C1_CLOCK                     CH32_PCLK1
 #define CH32_I2C1_RX_DMA_STREAM             CH32_DMA_STREAM_ID(1, 7)
 #define CH32_I2C1_TX_DMA_STREAM             CH32_DMA_STREAM_ID(1, 6)
+
+#define CH32_HAS_I2C2                       FALSE
 
 /* ADC attributes. Channels 16 and 17 are the temperature sensor and the
    internal reference, only ADC1 has them. The sampling times of type 1 are from
@@ -218,6 +228,7 @@
 
 /* RTC attributes. The RTC is a 32 bits counter with one alarm.*/
 #define CH32_HAS_RTC                        TRUE
+#define CH32_RTC_BUS_CLOCK                  CH32_PCLK1
 #define CH32_RTC_ALARM_EXTI                 17
 
 /* Watchdogs attributes.*/
