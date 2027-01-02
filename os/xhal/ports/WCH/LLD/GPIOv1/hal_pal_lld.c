@@ -36,9 +36,28 @@
 #define CFG_INPUT_PULL                  0x8U
 #define CFG_CNF_OPENDRAIN               0x4U
 #define CFG_CNF_ALTERNATE               0x8U
+#define CFG_MODE_OUTPUT                 0x1U
 #define CFG_MODE_HIGHEST                0x3U
 
+/* Changes some bits of a register. The cores of a dual core device share the
+   GPIO, AFIO and EXTI registers, a plain read-modify-write could undo a change
+   made by the other core, ch32SharedModify() of the device takes a lock.*/
+#if CH32_HAS_DUAL_CORE == TRUE
+#define PAL_MODIFY(reg, clear, set)     ch32SharedModify(&(reg), clear, set)
+#else
+#define PAL_MODIFY(reg, clear, set)     (reg) = ((reg) & ~(clear)) | (set)
+#endif
+
+/* Port selector of an EXTI line, four bits per line.*/
+#define EXTICR_INDEX(pad)               ((pad) / CH32_EXTI_LINES_PER_CR)
+#define EXTICR_SHIFT(pad)               (((pad) % CH32_EXTI_LINES_PER_CR) * 4U)
+
 #if (CH32_GPIO_HAS_AFR == TRUE) || defined(__DOXYGEN__)
+/* Offset of the first alternate functions register in the AFIO block.*/
+#if !defined(CH32_GPIO_AFR_OFFSET)
+#define CH32_GPIO_AFR_OFFSET            offsetof(AFIO_TypeDef, GPIO_AFLR0)
+#endif
+
 /* Address of an alternate functions register. The AFIO block has a pair of
    registers per port, low and high pads, as consecutive words: the address
    is calculated from the offset of the first pair, the registers are not
@@ -101,6 +120,8 @@ void _pal_lld_init(void) {
  *          with the specified mode.
  * @note    The pull direction of an input with a pull resistor is the
  *          state of the output latch, the latch is written for those modes.
+ * @note    Where the speed has its own register the output mode is always the
+ *          same and the speed is written before it.
  * @note    The alternate function selector, where there is one, is always
  *          written, also for the modes that are not alternate ones: inputs
  *          of peripherals are pads in input mode with a function selected.
@@ -116,6 +137,9 @@ void _pal_lld_setgroupmode(ioportid_t port,
                            iomode_t mode) {
   __IO uint32_t *cfgr;
   uint32_t cfg, speed, bit, shift;
+#if CH32_GPIO_HAS_SPEED == TRUE
+  uint32_t ospeed;
+#endif
 #if CH32_GPIO_HAS_AFR == TRUE
   __IO uint32_t *afr;
   uint32_t altr, portidx;
@@ -128,10 +152,16 @@ void _pal_lld_setgroupmode(ioportid_t port,
 #endif
 
   /* Configuration bits of each pad for the requested mode.*/
+#if CH32_GPIO_HAS_SPEED == TRUE
+  /* The register counts from the lowest speed, the mode from the highest.*/
+  ospeed = 3U - ((mode & PAL_CH32_OSPEED_MASK) >> 3U);
+  speed  = CFG_MODE_OUTPUT;
+#else
   speed = (mode & PAL_CH32_OSPEED_MASK) >> 3U;
   if (speed == 0U) {
     speed = CFG_MODE_HIGHEST;
   }
+#endif
   switch (mode & PAL_CH32_MODE_MASK) {
   case PAL_CH32_MODE_INPUT:
     switch (mode & PAL_CH32_PUPDR_MASK) {
@@ -172,30 +202,33 @@ void _pal_lld_setgroupmode(ioportid_t port,
       if (bit < 8U) {
         cfgr = &port->CFGLR;
 #if CH32_GPIO_HAS_AFR == TRUE
-        afr  = PAL_AFR(offsetof(AFIO_TypeDef, GPIO_AFLR0), portidx);
+        afr  = PAL_AFR(CH32_GPIO_AFR_OFFSET, portidx);
 #endif
       }
       else {
         cfgr = &port->CFGHR;
 #if CH32_GPIO_HAS_AFR == TRUE
-        afr  = PAL_AFR(offsetof(AFIO_TypeDef, GPIO_AFHR0), portidx);
+        afr  = PAL_AFR(CH32_GPIO_AFR_OFFSET + 4U, portidx);
 #endif
       }
+#if CH32_GPIO_HAS_SPEED == TRUE
+      PAL_MODIFY(port->SPEED, 3U << (bit * 2U), ospeed << (bit * 2U));
+#endif
 #if CH32_GPIO_HAS_AFR == TRUE
       if ((mode & PAL_CH32_MODE_MASK) == PAL_CH32_MODE_ALTERNATE) {
         /* If going in alternate mode then the alternate number is set
            before switching mode in order to avoid glitches.*/
-        *afr  = (*afr & ~(15U << shift)) | (altr << shift);
-        *cfgr = (*cfgr & ~(15U << shift)) | (cfg << shift);
+        PAL_MODIFY(*afr, 15U << shift, altr << shift);
+        PAL_MODIFY(*cfgr, 15U << shift, cfg << shift);
       }
       else {
         /* If going into a non-alternate mode then the mode is switched
            before setting the alternate mode in order to avoid glitches.*/
-        *cfgr = (*cfgr & ~(15U << shift)) | (cfg << shift);
-        *afr  = (*afr & ~(15U << shift)) | (altr << shift);
+        PAL_MODIFY(*cfgr, 15U << shift, cfg << shift);
+        PAL_MODIFY(*afr, 15U << shift, altr << shift);
       }
 #else
-      *cfgr = (*cfgr & ~(15U << shift)) | (cfg << shift);
+      PAL_MODIFY(*cfgr, 15U << shift, cfg << shift);
 #endif
     }
   }
@@ -208,6 +241,8 @@ void _pal_lld_setgroupmode(ioportid_t port,
  * @note    An EXTI line cannot be mapped on more than one port: the event
  *          of a pad must be disabled before enabling the one of the pad of
  *          the same number in another port.
+ * @note    On a dual core device the group of lines of the pad must be one of
+ *          those used by this core, see @p CH32_PAL_USE_EXTI0_7.
  *
  * @param[in] port      port identifier
  * @param[in] pad       pad number within the port
@@ -221,6 +256,11 @@ void _pal_lld_enablepadevent(ioportid_t port,
   uint32_t padmask, portidx, crshift;
 
   chDbgCheck(pad < PAL_IOPORTS_WIDTH);
+#if defined(CH32_EXTI0_7_HANDLER)
+  chDbgAssert((pad < 8U) ? (CH32_PAL_USE_EXTI0_7 == TRUE) :
+                           (CH32_PAL_USE_EXTI8_15 == TRUE),
+              "line not used by this core");
+#endif
 
   padmask = 1U << pad;
   chDbgAssert(((EXTI->RTENR | EXTI->FTENR) & padmask) == 0U,
@@ -229,27 +269,27 @@ void _pal_lld_enablepadevent(ioportid_t port,
   /* Port index is obtained assuming that GPIO ports are placed at regular
      0x400 intervals in memory space.*/
   portidx = ((uint32_t)port - (uint32_t)GPIOA) >> 10U;
-  crshift = (pad & 3U) * 4U;
-  AFIO->EXTICR[pad >> 2U] = (AFIO->EXTICR[pad >> 2U] & ~(15U << crshift)) |
-                            (portidx << crshift);
+  crshift = EXTICR_SHIFT(pad);
+  PAL_MODIFY(AFIO->EXTICR[EXTICR_INDEX(pad)], 15U << crshift,
+             portidx << crshift);
 
   /* Programming edges.*/
   if ((mode & PAL_EVENT_MODE_RISING_EDGE) != 0U) {
-    EXTI->RTENR |= padmask;
+    PAL_MODIFY(EXTI->RTENR, 0U, padmask);
   }
   else {
-    EXTI->RTENR &= ~padmask;
+    PAL_MODIFY(EXTI->RTENR, padmask, 0U);
   }
   if ((mode & PAL_EVENT_MODE_FALLING_EDGE) != 0U) {
-    EXTI->FTENR |= padmask;
+    PAL_MODIFY(EXTI->FTENR, 0U, padmask);
   }
   else {
-    EXTI->FTENR &= ~padmask;
+    PAL_MODIFY(EXTI->FTENR, padmask, 0U);
   }
 
   /* An edge seen while the line was being programmed is discarded.*/
-  EXTI->INTFR   = padmask;
-  EXTI->INTENR |= padmask;
+  EXTI->INTFR = padmask;
+  PAL_MODIFY(EXTI->INTENR, 0U, padmask);
 }
 
 /**
@@ -269,17 +309,18 @@ void _pal_lld_disablepadevent(ioportid_t port, iopadid_t pad) {
   padmask = 1U << pad;
   if (((EXTI->RTENR | EXTI->FTENR) & padmask) != 0U) {
     portidx = ((uint32_t)port - (uint32_t)GPIOA) >> 10U;
-    crshift = (pad & 3U) * 4U;
-    chDbgAssert(((AFIO->EXTICR[pad >> 2U] >> crshift) & 15U) == portidx,
+    crshift = EXTICR_SHIFT(pad);
+    chDbgAssert(((AFIO->EXTICR[EXTICR_INDEX(pad)] >> crshift) & 15U) ==
+                portidx,
                 "channel mapped on different port");
     (void)portidx;
     (void)crshift;
 
     /* Disabling the channel.*/
-    EXTI->INTENR &= ~padmask;
-    EXTI->RTENR  &= ~padmask;
-    EXTI->FTENR  &= ~padmask;
-    EXTI->INTFR   = padmask;
+    PAL_MODIFY(EXTI->INTENR, padmask, 0U);
+    PAL_MODIFY(EXTI->RTENR, padmask, 0U);
+    PAL_MODIFY(EXTI->FTENR, padmask, 0U);
+    EXTI->INTFR = padmask;
 
     /* Callback cleared and/or thread reset.*/
     _pal_clear_event(pad);
@@ -303,7 +344,8 @@ bool _pal_lld_ispadeventenabled(ioportid_t port, iopadid_t pad) {
   portidx = ((uint32_t)port - (uint32_t)GPIOA) >> 10U;
 
   return ((EXTI->INTENR & (1U << pad)) != 0U) &&
-         (((AFIO->EXTICR[pad >> 2U] >> ((pad & 3U) * 4U)) & 15U) == portidx);
+         (((AFIO->EXTICR[EXTICR_INDEX(pad)] >> EXTICR_SHIFT(pad)) & 15U) ==
+          portidx);
 }
 
 /**
