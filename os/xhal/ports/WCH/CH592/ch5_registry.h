@@ -45,6 +45,14 @@
    whose bit does not read back.*/
 #define CH5_GPIO_SOFT_EDGES         FALSE
 
+/* Embedded flash attributes. The data flash follows the code flash in the
+   same memory.*/
+#define CH5_HAS_EFL                 TRUE
+#define CH5_CODE_FLASH_SIZE         (448U * 1024U)
+#define CH5_HAS_DATA_FLASH          TRUE
+#define CH5_DATA_FLASH_BASE         0x70000U
+#define CH5_DATA_FLASH_SIZE         (32U * 1024U)
+
 /* UART attributes.*/
 #define CH5_HAS_UART0               TRUE
 #define CH5_HAS_UART1               TRUE

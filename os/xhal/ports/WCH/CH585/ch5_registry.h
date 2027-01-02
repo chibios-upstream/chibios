@@ -55,6 +55,18 @@
 #define CH5_GPIO_SOFT_EDGES         TRUE
 #define CH5_GPIOB_IRQ_MASK          0x00FFFFU
 
+/* Embedded flash attributes. The data flash follows the code flash in the
+   same memory. The driver has not been tried on the CH585.*/
+#if defined(CH587W)
+#define CH5_HAS_EFL                 TRUE
+#define CH5_CODE_FLASH_SIZE         (960U * 1024U)
+#define CH5_HAS_DATA_FLASH          TRUE
+#define CH5_DATA_FLASH_BASE         0xF0000U
+#define CH5_DATA_FLASH_SIZE         (32U * 1024U)
+#else
+#define CH5_HAS_EFL                 FALSE
+#endif
+
 /* UART attributes. The FIFOs of the other units have 8 bytes.*/
 #define CH5_HAS_UART0               TRUE
 #define CH5_HAS_UART1               TRUE
