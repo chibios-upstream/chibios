@@ -28,6 +28,9 @@
 /* HSE / 5 (reset), HSE / 2, PLL / 10 or PLL / 8, in Hz.*/
 #define CH5_SYSCLK                          60000000U
 
+/* SPI unit, as master.*/
+#define CH5_SPI_USE_SPI0                    FALSE
+
 #define CH5_SIO_USE_UART0                   TRUE
 #define CH5_SIO_USE_UART1                   FALSE
 #define CH5_SIO_USE_UART2                   FALSE
@@ -47,6 +50,7 @@
 #define CH5_BLE_RADIO_USE_LE_2M             FALSE
 
 #define CH5_IRQ_RADIO_PRIORITY              3
+#define CH5_IRQ_SPI0_PRIORITY               5
 #define CH5_IRQ_USBFS_PRIORITY              5
 #define CH5_IRQ_UART_PRIORITY               5
 #define CH5_IRQ_GPIO_PRIORITY               6

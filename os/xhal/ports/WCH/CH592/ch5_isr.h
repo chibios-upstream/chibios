@@ -44,6 +44,12 @@
 #define CH5_GPIOB_NUMBER            18U
 
 /*
+ * SPI unit.
+ */
+#define CH5_SPI0_HANDLER            Vector4C
+#define CH5_SPI0_NUMBER             19U
+
+/*
  * Radio link engine.
  */
 #define CH5_LLE_HANDLER             Vector54
