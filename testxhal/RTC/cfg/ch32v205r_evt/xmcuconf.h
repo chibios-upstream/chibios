@@ -146,6 +146,13 @@
 #define CH32_SIO_USE_USART8                 FALSE
 
 /*
+ * EFL driver system settings.
+ */
+#define CH32_EFL_REWRITABLE                 FALSE
+#define CH32_EFL_PROGRAM_TIMEOUT_US         25000U
+#define CH32_EFL_ERASE_TIMEOUT_US           75000U
+
+/*
  * SPI driver system settings.
  */
 #define CH32_SPI_USE_SPI1                   FALSE
@@ -163,5 +170,10 @@
 #define CH32_USB_USBHS_BUFFERS_SIZE         1536U
 #define CH32_USB_USBHS_SOF_INTERRUPT        TRUE
 #define CH32_USB_USBHS_NAK_STATISTICS       FALSE
+
+/*
+ * WDG driver system settings.
+ */
+#define CH32_WDG_USE_IWDG                   FALSE
 
 #endif /* XMCUCONF_H */

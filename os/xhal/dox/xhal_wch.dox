@@ -383,6 +383,10 @@
  *   in a read can hold SDA low, then every transfer returns `HAL_RET_HW_BUSY`.
  *   Stop the driver, make SCL an output and clock it up to nine times until SDA
  *   is high, then set the pads back and start the driver.
+ * - **IWDGv1 on V205 and X035** drives the independent watchdog as `WDGD1`.
+ *   Its clock is `CH32_IWDG_CLOCK`, on the V205 the LSI, 40 kHz nominal, on
+ *   the X035 the HSI divided by 1024, 46.875 kHz. The watchdog turns its clock
+ *   on by itself and cannot be stopped once it is started.
  * - **RTCv1 on V205** drives the RTC as `RTCD1`, a 32 bits seconds counter
  *   without calendar, with one alarm. Select the clock with `CH32_RTCSEL` and
  *   enable it with `CH32_LSI_ENABLED` or `CH32_LSE_ENABLED`, both are off by

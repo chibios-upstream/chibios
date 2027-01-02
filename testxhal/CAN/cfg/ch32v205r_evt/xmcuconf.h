@@ -171,4 +171,9 @@
 #define CH32_USB_USBHS_SOF_INTERRUPT        TRUE
 #define CH32_USB_USBHS_NAK_STATISTICS       FALSE
 
+/*
+ * WDG driver system settings.
+ */
+#define CH32_WDG_USE_IWDG                   FALSE
+
 #endif /* XMCUCONF_H */

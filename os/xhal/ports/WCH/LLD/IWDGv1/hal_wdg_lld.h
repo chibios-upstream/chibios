@@ -82,12 +82,9 @@
 #error "WDG driver activated but no WDG peripheral assigned"
 #endif
 
-#if !defined(CH32_LSI_ENABLED)
-#error "CH32_LSI_ENABLED not defined"
-#endif
-
-#if (CH32_WDG_USE_IWDG == TRUE) && (CH32_LSI_ENABLED == FALSE)
-#error "IWDG requires LSI clock"
+/* The unit turns on its clock source when it is started.*/
+#if !defined(CH32_IWDG_CLOCK)
+#error "CH32_IWDG_CLOCK not defined in registry"
 #endif
 
 /*===========================================================================*/

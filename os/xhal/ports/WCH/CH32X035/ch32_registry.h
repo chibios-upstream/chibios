@@ -127,6 +127,10 @@
 #define CH32_FLASH_PAGE_SIZE                256U
 #define CH32_FLASH_SECTOR_SIZE              1024U
 #define CH32_HSI_ALWAYS_ON                  TRUE
+
+/* WDG attributes. There is no low speed oscillator, the unit divides the HSI.*/
+#define CH32_HAS_IWDG                       TRUE
+#define CH32_IWDG_CLOCK                     (CH32_HSICLK / 1024U)
 /** @} */
 
 #endif /* CH32_REGISTRY_H */

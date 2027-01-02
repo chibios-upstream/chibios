@@ -173,6 +173,10 @@
 #define CH32_FLASH_PAGE_SIZE                256U
 #define CH32_FLASH_SECTOR_SIZE              2048U
 #define CH32_HSI_ALWAYS_ON                  FALSE
+
+/* WDG attributes.*/
+#define CH32_HAS_IWDG                       TRUE
+#define CH32_IWDG_CLOCK                     CH32_LSICLK
 /** @} */
 
 #endif /* CH32_REGISTRY_H */
