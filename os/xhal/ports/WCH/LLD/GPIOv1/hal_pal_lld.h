@@ -288,6 +288,30 @@ typedef uint32_t iopadid_t;
 /* Driver pre-compile time settings.                                         */
 /*===========================================================================*/
 
+/**
+ * @name    Configuration options
+ * @{
+ */
+/**
+ * @brief   Pad events of the lines 0 to 7 on this core.
+ * @note    Only for the devices with two EXTI vectors of eight lines each. On
+ *          a dual core device a vector is served by one core only, the last
+ *          one that enables it: if both the images use pad events then each
+ *          one must disable the group of lines used by the other.
+ */
+#if !defined(CH32_PAL_USE_EXTI0_7) || defined(__DOXYGEN__)
+#define CH32_PAL_USE_EXTI0_7            TRUE
+#endif
+
+/**
+ * @brief   Pad events of the lines 8 to 15 on this core.
+ * @note    See @p CH32_PAL_USE_EXTI0_7.
+ */
+#if !defined(CH32_PAL_USE_EXTI8_15) || defined(__DOXYGEN__)
+#define CH32_PAL_USE_EXTI8_15           TRUE
+#endif
+/** @} */
+
 /*===========================================================================*/
 /* Derived constants and error checks.                                       */
 /*===========================================================================*/

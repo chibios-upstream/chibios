@@ -116,8 +116,12 @@ static inline void ch32_exti_irq_init(void) {
 
 #if CH32_EXTI_GPIO_IRQ_USED
 #if defined(CH32_EXTI0_7_HANDLER)
+#if CH32_PAL_USE_EXTI0_7 == TRUE
   pficEnableVector(CH32_EXTI0_7_NUMBER, CH32_IRQ_EXTI0_7_PRIORITY);
+#endif
+#if CH32_PAL_USE_EXTI8_15 == TRUE
   pficEnableVector(CH32_EXTI8_15_NUMBER, CH32_IRQ_EXTI8_15_PRIORITY);
+#endif
 #else
   pficEnableVector(CH32_EXTI0_NUMBER, CH32_IRQ_EXTI0_PRIORITY);
   pficEnableVector(CH32_EXTI1_NUMBER, CH32_IRQ_EXTI1_PRIORITY);
@@ -134,8 +138,12 @@ static inline void ch32_exti_irq_deinit(void) {
 
 #if CH32_EXTI_GPIO_IRQ_USED
 #if defined(CH32_EXTI0_7_HANDLER)
+#if CH32_PAL_USE_EXTI0_7 == TRUE
   pficDisableVector(CH32_EXTI0_7_NUMBER);
+#endif
+#if CH32_PAL_USE_EXTI8_15 == TRUE
   pficDisableVector(CH32_EXTI8_15_NUMBER);
+#endif
 #else
   pficDisableVector(CH32_EXTI0_NUMBER);
   pficDisableVector(CH32_EXTI1_NUMBER);
@@ -154,6 +162,7 @@ static inline void ch32_exti_irq_deinit(void) {
 
 #if CH32_EXTI_GPIO_IRQ_USED || defined(__DOXYGEN__)
 #if defined(CH32_EXTI0_7_HANDLER) || defined(__DOXYGEN__)
+#if (CH32_PAL_USE_EXTI0_7 == TRUE) || defined(__DOXYGEN__)
 /**
  * @brief   EXTI lines 0 to 7 interrupt handler.
  *
@@ -167,7 +176,9 @@ CH_IRQ_HANDLER(CH32_EXTI0_7_HANDLER) {
 
   CH_IRQ_EPILOGUE();
 }
+#endif
 
+#if (CH32_PAL_USE_EXTI8_15 == TRUE) || defined(__DOXYGEN__)
 /**
  * @brief   EXTI lines 8 to 15 interrupt handler.
  *
@@ -181,6 +192,7 @@ CH_IRQ_HANDLER(CH32_EXTI8_15_HANDLER) {
 
   CH_IRQ_EPILOGUE();
 }
+#endif
 #endif /* Two vectors.*/
 
 #if !defined(CH32_EXTI0_7_HANDLER) || defined(__DOXYGEN__)

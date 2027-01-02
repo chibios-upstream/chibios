@@ -241,6 +241,8 @@ void _pal_lld_setgroupmode(ioportid_t port,
  * @note    An EXTI line cannot be mapped on more than one port: the event
  *          of a pad must be disabled before enabling the one of the pad of
  *          the same number in another port.
+ * @note    On a dual core device the group of lines of the pad must be one of
+ *          those used by this core, see @p CH32_PAL_USE_EXTI0_7.
  *
  * @param[in] port      port identifier
  * @param[in] pad       pad number within the port
@@ -254,6 +256,11 @@ void _pal_lld_enablepadevent(ioportid_t port,
   uint32_t padmask, portidx, crshift;
 
   chDbgCheck(pad < PAL_IOPORTS_WIDTH);
+#if defined(CH32_EXTI0_7_HANDLER)
+  chDbgAssert((pad < 8U) ? (CH32_PAL_USE_EXTI0_7 == TRUE) :
+                           (CH32_PAL_USE_EXTI8_15 == TRUE),
+              "line not used by this core");
+#endif
 
   padmask = 1U << pad;
   chDbgAssert(((EXTI->RTENR | EXTI->FTENR) & padmask) == 0U,
