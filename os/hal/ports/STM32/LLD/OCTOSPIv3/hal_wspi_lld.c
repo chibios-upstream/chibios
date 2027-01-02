@@ -31,6 +31,9 @@
 /*===========================================================================*/
 
 #define WSPI_DMA_BLOCK_SIZE              STM32_DMA3_MAX_TRANSFER
+/* Bound register polling at end of transfer. This covers only the FIFO
+   tail and bus synchronization, never the transfer length. */
+#define WSPI_RX_POLL_LIMIT               1024U
 #define WSPI_DMA_SEND_UPDATES            (STM32_DMA3_CLLR_UB1 |            \
                                           STM32_DMA3_CLLR_USA |            \
                                           STM32_DMA3_CLLR_ULL)
@@ -90,6 +93,92 @@ static void wspi_lld_read_status(WSPIDriver *wspip,
   }
 }
 #endif
+
+/**
+ * @brief   Checks the last DMA write after indirect-read completion.
+ * @details OCTOSPI TCF can precede the last FIFO read. Do not request
+ *          suspension here: a suspended channel is idle even with unread
+ *          data. TCEM selects the whole list, not an intermediate block.
+ *
+ * @param[in] wspip     driver receiving the peripheral interrupt
+ * @return              True if both transfers completed without errors.
+ */
+static bool wspi_lld_rx_complete(WSPIDriver *wspip) {
+  const stm32_dma3_channel_t *dma = wspip->dma;
+  unsigned i;
+
+  for (i = 0U; i < WSPI_RX_POLL_LIMIT; i++) {
+    uint32_t csr = dma->channel->CSR;
+    uint32_t sr = wspip->ospi->SR;
+
+    if (((csr & STM32_DMA3_CSR_ERRORS) != 0U) ||
+        ((sr & OCTOSPI_SR_TEF) != 0U)) {
+      break;
+    }
+    if (((csr & (STM32_DMA3_CSR_TCF | STM32_DMA3_CSR_IDLEF)) ==
+         (STM32_DMA3_CSR_TCF | STM32_DMA3_CSR_IDLEF)) &&
+        ((dma->channel->CCR & STM32_DMA3_CCR_EN) == 0U) &&
+        ((sr & (OCTOSPI_SR_BUSY | OCTOSPI_SR_FLEVEL)) == 0U)) {
+      return dma3ChannelGetTransactionSize(dma) == 0U;
+    }
+  }
+  return false;
+}
+
+/**
+ * @brief   Quiesces a failed read before returning its buffer to the caller.
+ * @details No DMA or FIFO data can be carried into a callback-initiated
+ *          transaction. Never release a buffer still owned by hardware.
+ *
+ * @param[in] wspip     driver owning the failed receive
+ */
+static void wspi_lld_rx_abort(WSPIDriver *wspip) {
+  const stm32_dma3_channel_t *dma = wspip->dma;
+  unsigned i;
+
+  if ((dma->channel->CCR & STM32_DMA3_CCR_EN) != 0U) {
+    dma3ChannelSuspend(dma);
+  }
+  for (i = 0U; i < WSPI_RX_POLL_LIMIT; i++) {
+    if ((dma->channel->CSR & STM32_DMA3_CSR_IDLEF) != 0U) {
+      break;
+    }
+  }
+  if (i == WSPI_RX_POLL_LIMIT) {
+    osalSysHalt("WSPI DMA still active");
+  }
+  dma3ChannelReset(dma);
+  dma->channel->CCR = 0U;
+  dma->channel->CFCR = STM32_DMA3_CFCR_ALL_FLAGS;
+
+  if ((wspip->ospi->SR & (OCTOSPI_SR_BUSY | OCTOSPI_SR_FLEVEL)) != 0U) {
+    wspip->ospi->FCR = OCTOSPI_FCR_CTCF;
+    __DSB();
+    wspip->ospi->CR |= OCTOSPI_CR_ABORT;
+    for (i = 0U; i < WSPI_RX_POLL_LIMIT; i++) {
+      if ((wspip->ospi->SR & (OCTOSPI_SR_BUSY | OCTOSPI_SR_FLEVEL)) == 0U) {
+        break;
+      }
+    }
+    if (i == WSPI_RX_POLL_LIMIT) {
+      /* The channel is already quiescent. Reset this instance only and
+         restore its configuration before reporting the failed read. */
+      osalSysLockFromISR();
+#if STM32_WSPI_USE_OCTOSPI1
+      if (wspip == &WSPID1) {
+        rccResetOCTOSPI1();
+      }
+#endif
+#if STM32_WSPI_USE_OCTOSPI2
+      if (wspip == &WSPID2) {
+        rccResetOCTOSPI2();
+      }
+#endif
+      wspi_lld_start(wspip);
+      osalSysUnlockFromISR();
+    }
+  }
+}
 
 /**
  * @brief   Shared service routine.
@@ -155,6 +244,9 @@ static void wspi_lld_setup_dma(WSPIDriver *wspip, size_t n,
   volatile void *destination;
 
   if (receive) {
+    /* A completed intermediate link must not satisfy the RX fence. */
+    ctr2 |= STM32_DMA3_CTR2_TCEM(3U);
+    wspip->dma->channel->CFCR = STM32_DMA3_CFCR_ALL_FLAGS;
     ctr1 = STM32_DMA3_CTR1_DAP_MEM | STM32_DMA3_CTR1_DINC |
            STM32_DMA3_CTR1_DDW_BYTE | STM32_DMA3_CTR1_SAP_PER |
            STM32_DMA3_CTR1_SDW_BYTE;
@@ -404,7 +496,8 @@ void wspi_lld_receive(WSPIDriver *wspip, const wspi_command_t *cmdp,
                       size_t n, uint8_t *rxbuf) {
   wspi_lld_setup_dma(wspip, n, rxbuf, true);
 
-  wspip->ospi->CR  = (wspip->ospi->CR & ~OCTOSPI_CR_FMODE) | OCTOSPI_CR_FMODE_0;
+  wspip->ospi->CR  = (wspip->ospi->CR & ~OCTOSPI_CR_FMODE) |
+                     OCTOSPI_CR_FMODE_0 | OCTOSPI_CR_TEIE;
   wspip->ospi->DLR = n - 1U;
   wspip->ospi->TCR = cmdp->dummy | wspip->extra_tcr;
   wspip->ospi->CCR = cmdp->cfg;
@@ -598,6 +691,10 @@ void wspi_lld_unmap_flash(WSPIDriver *wspip) {
  */
 void wspi_lld_serve_interrupt(WSPIDriver *wspip) {
 
+  if (wspip->state == WSPI_STOP) {
+    return;
+  }
+
 #if (WSPI_LLD_SUPPORTS_STATUS_POLL == TRUE) && (WSPI_USE_WAIT == TRUE)
   if ((wspip->ospi->CR & OCTOSPI_CR_FMODE) == OCTOSPI_CR_FMODE_1) {
     uint32_t sr;
@@ -615,10 +712,35 @@ void wspi_lld_serve_interrupt(WSPIDriver *wspip) {
   }
 #endif
 
+  /* Ignore a pending vector after abort or after a callback rearmed WSPI. */
+  if ((wspip->state == WSPI_READY) ||
+      ((wspip->ospi->SR & (OCTOSPI_SR_TCF | OCTOSPI_SR_TEF)) == 0U)) {
+    return;
+  }
+
+  if (wspip->state == WSPI_RECEIVE) {
+    bool ok = wspi_lld_rx_complete(wspip);
+
+    if (!ok) {
+      wspi_lld_rx_abort(wspip);
+    }
+    wspip->ospi->FCR = OCTOSPI_FCR_CTEF | OCTOSPI_FCR_CTCF |
+                       OCTOSPI_FCR_CSMF | OCTOSPI_FCR_CTOF;
+    wspip->ospi->CR = wspip->config->cr | OCTOSPI_CR_TCIE |
+                      OCTOSPI_CR_DMAEN | OCTOSPI_CR_EN;
+    if (ok) {
+      _wspi_isr_code(wspip);
+    }
+    else {
+      _wspi_error_code(wspip);
+    }
+    return;
+  }
+
   wspip->ospi->FCR = OCTOSPI_FCR_CTEF | OCTOSPI_FCR_CTCF |
                      OCTOSPI_FCR_CSMF | OCTOSPI_FCR_CTOF;
 
-  /* A command without a data phase does not start GPDMA. For data transfers,
+  /* A command without a data phase does not start GPDMA. For sends,
      the OCTOSPI transfer-complete condition means that the final peripheral
      request has been issued; make sure GPDMA is idle before resetting it.*/
   if ((wspip->dma != NULL) &&
