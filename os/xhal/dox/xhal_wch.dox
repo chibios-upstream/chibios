@@ -440,6 +440,29 @@
  *   rely on them. Wait for the end of a transmission
  *   before stopping or reconfiguring. `MCR` has no loopback, so a receive
  *   test needs a wire or a host.
+ * - **TMRv1 on CH592, CH587W, CH572 and CH570** has the GPT and ICU drivers of
+ *   the TMR units and the PWM driver of the PWMX unit. They count HCLK, the
+ *   frequency in the configuration must divide it exactly. The CH572 and CH570
+ *   have one TMR unit, as GPTD1 or ICUD1, the CH592 and CH587W have four.
+ *   Measured on the boards: a new end value restarts a TMR counter, and with a
+ *   new PWMX cycle value below the counter the cycle lasts 65536 ticks more.
+ *   So both drivers write the new interval or period in the interrupt at the
+ *   end of the cycle. A new PWM period must be longer than the latency of that
+ *   interrupt. GPT intervals are limited to 0x3FFFFFF HCLK cycles.
+ * - **ICU of TMRv1** follows both edges with the capture FIFO. The level of the
+ *   input must last at least two HCLK cycles. Without an edge for `timeout`
+ *   ticks, or 0x1FFFFFF HCLK cycles if zero, the capture overflows. The inputs
+ *   are PA7 on the CH572 and CH570 and PA9, PA10 and PA11 for TMR0 to TMR2 on
+ *   the CH592 and CH587W. TMR3 is on PA2 of the CH592, whose package does not
+ *   have PA2, and on PB22 of the CH587W. `CH5_PIN_TMR1()` in
+ *   `CH5_PIN_ALTERNATE_H` or `CH5_PIN_TMR()` in `CH5_PIN_ALTERNATE` move them.
+ * - **PWM of TMRv1** is PWMDX, with 16 bits and periods from 2 to 65535 ticks.
+ *   HCLK is divided by up to 256 on the CH592 and CH587W and 65535 on the CH572
+ *   and CH570. Make the pads outputs, a channel that is not enabled leaves its
+ *   pad to PAL. Channels 0 to 4 are PA7, PA2, PA3, PA4 and PA8 on the CH572,
+ *   the CH570D does not have PA8. Channels 0 to 5 are PA12, PA13, PB0, PB4, PB6
+ *   and PB7 on the CH587W, the CH592F does not have PB0 and PB6. The unit has
+ *   no compare interrupts, the only event is `PWM_EVENT_PERIOD`.
  * - **SRAM use on CH5xx** follows `CH5_SIO_COMPACT_FROM` in
  *   `cfg/xmcuconf.h`. At this HCLK and above only the FIFO read and the
  *   interrupt service run from SRAM. The rest of the fast path runs from

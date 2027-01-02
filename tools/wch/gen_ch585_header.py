@@ -27,8 +27,12 @@ of the flash clock and timing registers. The registers of the CH585 that the
 port uses have the same address and width there. The CH587 has the edge type
 registers of the CH592 at offsets 8 and 10, they are left out because the
 driver does not use them.
+
+The TMR and PWMX blocks and CH5_PIN_TMR and CH5_PIN_PWMX follow the WCH EVT.
+The registers used by the drivers were checked on the CH587 only.
 """
-# Block, offset from peripheral base, field name, width in bits.
+# Block, offset from peripheral base, field name, width in bits. A count in
+# brackets after the name makes an array.
 blocks = {
     'GPIO': [(0, 'DIR', 32), (4, 'PIN', 32), (8, 'OUT', 32), (12, 'CLR', 32),
              (16, 'PU', 32), (20, 'PD_DRV', 32), (24, 'SET', 32)],
@@ -38,6 +42,12 @@ blocks = {
              (4, 'IIR', 8), (5, 'LSR', 8), (6, 'MSR', 8), (8, 'DATA', 8),
              (10, 'RFC', 8), (11, 'TFC', 8), (12, 'DL', 16), (14, 'DIV', 8),
              (15, 'ADR', 8)],
+    'TMR': [(0, 'CTRL_MOD', 8), (1, 'CTRL_DMA', 8), (2, 'INTER_EN', 8),
+            (6, 'INT_FLAG', 8), (7, 'FIFO_COUNT', 8), (8, 'COUNT', 32),
+            (12, 'CNT_END', 32), (16, 'FIFO', 32)],
+    'PWMX': [(0, 'OUT_EN', 8), (1, 'POLAR', 8), (2, 'CONFIG', 8),
+             (3, 'CLOCK_DIV', 8), (4, 'DATAL[4]', 16), (12, 'INT_CTRL', 8),
+             (16, 'DATAH[2]', 16), (20, 'CYCLE', 32)],
 }
 addresses = {'GPIOA': ('GPIO', 0x400010A0), 'GPIOB': ('GPIO', 0x400010C0),
              'GPIOA_IRQ': ('GPIOIRQ', 0x40001090), 'GPIOB_IRQ': ('GPIOIRQ', 0x40001092),
@@ -45,7 +55,17 @@ addresses = {'GPIOA': ('GPIO', 0x400010A0), 'GPIOB': ('GPIO', 0x400010C0),
 # The interrupt registers of port C are 32 bits wide. The low halves hold PC0
 # to PC15 at the offsets of ports A and B.
 addresses_ch587 = {'GPIOC': ('GPIO', 0x400011A0),
-                   'GPIOC_IRQ': ('GPIOIRQ', 0x40001190)}
+                   'GPIOC_IRQ': ('GPIOIRQ', 0x40001190),
+                   **{f'TMR{i}': ('TMR', 0x40002000 + i * 0x400)
+                      for i in range(4)},
+                   'PWMX': ('PWMX', 0x40005000)}
+
+read_only = ('PIN', 'RFC', 'TFC', 'IIR', 'LSR', 'MSR', 'FIFO_COUNT', 'COUNT')
+
+
+def size(name, width):
+    """Field size in bytes."""
+    return width // 8 * int(name.partition('[')[2][:-1] or 1)
 
 
 def print_addresses(items):
@@ -98,12 +118,13 @@ for block, fields in blocks.items():
         assert offset >= pos and offset % (width // 8) == 0
         if offset > pos:
             print(f'  uint8_t               reserved{pos}[{offset - pos}];')
-        access = 'volatile const' if name in ('PIN', 'RFC', 'TFC', 'IIR', 'LSR', 'MSR') else 'volatile'
+        access = 'volatile const' if name in read_only else 'volatile'
         print(f'  {access + " uint" + str(width) + "_t":<24} {name};')
-        pos = offset + width // 8
+        pos = offset + size(name, width)
     print('} ' + typename + ';\n')
     for offset, name, width in fields:
-        print(f'CH585_FIELD({typename}, {name}, 0x{offset:02X}U, {width // 8}U);')
+        base = name.partition('[')[0]
+        print(f'CH585_FIELD({typename}, {base}, 0x{offset:02X}U, {size(name, width)}U);')
     print()
 print('#undef CH585_FIELD\n#undef CH585_CHECK\n')
 print_addresses(addresses)
@@ -165,5 +186,21 @@ print('''#define CH5_GPIOC_IRQ_EN    (*(volatile uint32_t *)0x40001190U)
 #define CH5_CLK_PLL_NO_GATE (1U << 12)
 #define CH5_FLASH_SCK_RUN   (1U << 6)
 #define CH5_CH587_C_LOAD    0x70U
+#define CH5_PIN_TMR(n)      (1U << (n))
+#define CH5_PIN_PWMX        (1U << 10)
+#define CH5_TMR_MODE_IN     (1U << 0)
+#define CH5_TMR_CLEAR       (1U << 1)
+#define CH5_TMR_COUNT_EN    (1U << 2)
+#define CH5_TMR_CAP_ANY     (1U << 6)
+#define CH5_TMR_INT_CYCLE   (1U << 0)
+#define CH5_TMR_INT_CAPTURE (1U << 1)
+#define CH5_TMR_INT_FIFO_OV (1U << 4)
+#define CH5_TMR_CNT_MASK    0x03FFFFFFU
+#define CH5_TMR_CAP_MASK    0x01FFFFFFU
+#define CH5_TMR_CAP_LEVEL   (1U << 25)
+#define CH5_PWMX_6BIT       (2U << 2)
+#define CH5_PWMX_16BIT      (3U << 2)
+#define CH5_PWMX_INT_CYCLE  (1U << 0)
+#define CH5_PWMX_IF_CYCLE   (1U << 7)
 
 #endif /* CH585_H */''')

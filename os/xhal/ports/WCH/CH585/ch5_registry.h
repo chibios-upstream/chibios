@@ -66,6 +66,26 @@
 #define CH5_UART0_FIFO_SIZE         8U
 #endif
 
+/* TMR and PWMX attributes. The type selects the register layout. The channels
+   are PWM4 to PWM9, PWM10 and PWM11 do not have 16 bits. The drivers have not
+   been tried on the CH585.*/
+#if defined(CH587W)
+#define CH5_HAS_TMR0                TRUE
+#define CH5_HAS_TMR1                TRUE
+#define CH5_HAS_TMR2                TRUE
+#define CH5_HAS_TMR3                TRUE
+#define CH5_HAS_PWMX                TRUE
+#define CH5_PWMX_TYPE               592U
+#define CH5_PWMX_CHANNELS           6U
+#define CH5_PWMX_MAX_DIVIDER        256U
+#else
+#define CH5_HAS_TMR0                FALSE
+#define CH5_HAS_TMR1                FALSE
+#define CH5_HAS_TMR2                FALSE
+#define CH5_HAS_TMR3                FALSE
+#define CH5_HAS_PWMX                FALSE
+#endif
+
 /* Radio attributes. The type selects the register layout and the settings,
    the base address is the one of the memory that the radio can access. The
    CH587 has the baseband registers of the CH572 and the transceiver
