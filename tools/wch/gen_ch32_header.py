@@ -38,6 +38,27 @@ reference manual location that justifies it.
 import sys, os, re, subprocess, yaml
 
 CHIPS = {
+    "ch32v203": {
+        # The superset of the CH32V20x_D6 class of the vendor header: the
+        # CH32V203 with up to 64 KB of flash. The CH32V203RB and the CH32V208
+        # are other dies.
+        "chip": "CH32V203C8T6",
+        "name": "CH32V203",
+        "skip_kinds": set(),
+        # RM sections 11.3.1 to 11.3.6: the DMA has eight channels, 20 bytes
+        # apart, and the register names of the CH32V205 file. The data uses a
+        # file shared with the CH32V3, which has the STM32 register names and
+        # extended channels that are not in this device.
+        "register_files": {("dma", "v1"): "v205"},
+        "fixups": {},
+        "reg_fixups": {
+            # RM section 11.3.6: there is one memory address register only, the
+            # word keeps the distance between the channels.
+            ("dma", "v205", "CH", "M1ADDR"): {"name": "RESERVED", "access": "Read",
+                                              "description": "Reserved."},
+        },
+        "extra_fields": {},
+    },
     "ch32v205": {
         "chip": "CH32V205VCT6",              # The superset package.
         "name": "CH32V205",
@@ -290,6 +311,8 @@ REG_FIXUPS = prof["reg_fixups"]
 EXTRA_FIELDS = prof["extra_fields"]
 EXTRA_REGS = prof.get("extra_regs", {})
 EXTRA_PERIPHS = prof.get("extra_periphs", [])
+# (kind, version) -> version of the register file to be used in its place.
+REGISTER_FILES = prof.get("register_files", {})
 
 # The revision of ch32-data, recorded in the header.
 try:
@@ -315,6 +338,10 @@ core = chip["cores"][0]
 periphs = list(core.get("peripherals") or [])
 for inc in core["include_peripherals"]:
     periphs += load(os.path.normpath(os.path.join(data, "chips", inc))) or []
+for p in periphs:
+    r = p.get("registers")
+    if r and (r["kind"], r["version"]) in REGISTER_FILES:
+        r["version"] = REGISTER_FILES[(r["kind"], r["version"])]
 irqs = load(os.path.normpath(os.path.join(data, "chips", core["include_interrupts"])))
 
 regs = {}                                # (kind, version) -> yaml

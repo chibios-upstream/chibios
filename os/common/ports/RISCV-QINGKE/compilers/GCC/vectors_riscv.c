@@ -49,6 +49,7 @@
    devices.*/
 #if (RISCV_NUM_INTERRUPTS != 36) && (RISCV_NUM_INTERRUPTS != 40) &&         \
     (RISCV_NUM_INTERRUPTS != 46) && (RISCV_NUM_INTERRUPTS != 55) &&         \
+    (RISCV_NUM_INTERRUPTS != 63) &&                                         \
     (RISCV_NUM_INTERRUPTS != 85) && (RISCV_NUM_INTERRUPTS != 104) &&        \
     (RISCV_NUM_INTERRUPTS != 149)
 #error "unsupported RISCV_NUM_INTERRUPTS value"
