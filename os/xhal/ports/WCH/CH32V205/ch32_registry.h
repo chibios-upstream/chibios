@@ -33,6 +33,9 @@
  * @name    CH32V205 capabilities
  * @{
  */
+/* Cores attributes.*/
+#define CH32_HAS_DUAL_CORE                  FALSE
+
 /* GPIO attributes. The ports exist on all the packages, the number of pads
    bonded out depends on the package. Each pad has an alternate function
    selector in the AFIO block.*/
@@ -100,6 +103,7 @@
    wired to one channel, all the requests of a channel are in OR. Some
    requests can be moved to another channel in the EXTEND_CTR1 register.*/
 #define CH32_DMA_HAS_EXTEM                  FALSE
+#define CH32_DMA_HAS_MUX                    FALSE
 #define CH32_DMA1_NUM_CHANNELS              8
 #define CH32_DMA2_NUM_CHANNELS              8
 
