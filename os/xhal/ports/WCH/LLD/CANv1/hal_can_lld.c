@@ -53,6 +53,9 @@
 #define RFIFO_FOVR                 (1U << 4)
 #define RFIFO_RFOM                 (1U << 5)
 
+/* Limit of the wait for the release of a receive FIFO, in register reads.*/
+#define CAN_RELEASE_MAX_READS       100U
+
 /**
  * @brief   Accesses a receive FIFO register, they follow TSTATR.
  */
@@ -72,6 +75,20 @@
   (((ch32_can_mailbox_t *)(uint32_t)&(canp)->can->RXMIR0)[n])
 
 /**
+ * @brief   Filter registers, they are in CAN1 and shared by all the units.
+ * @note    The banks from 28 on are those of CAN3, their control bits are in a
+ *          second register, the word following the first one. CAN3 takes its
+ *          filters from the bank before the control bit: the bit 1 of the
+ *          second register, the control bit 29 of all, is for the bank 28.
+ */
+#define CAN_FILTER_CTRL(reg, bank)                                          \
+  (((volatile uint32_t *)(uint32_t)&CAN1->reg)[(bank) / 28U])
+#define CAN_FILTER_MASK(bank)                                               \
+  (1U << (((bank) < 28U) ? (bank) : ((bank) - 27U)))
+#define CAN_FILTER_FR(bank, n)                                              \
+  (((volatile uint32_t *)(uint32_t)&CAN1->FR)[((bank) * 2U) + (n)])
+
+/**
  * @brief   Type of a mailbox registers block.
  */
 typedef struct {
@@ -85,7 +102,35 @@ typedef struct {
 /* Driver exported variables.                                                */
 /*===========================================================================*/
 
+/**
+ * @brief   CAN1 driver identifier.
+ */
+#if CH32_CAN_USE_CAN1 || defined(__DOXYGEN__)
 hal_can_driver_c CAND1;
+#endif
+
+/**
+ * @brief   CAN2 driver identifier.
+ */
+#if CH32_CAN_USE_CAN2 || defined(__DOXYGEN__)
+hal_can_driver_c CAND2;
+#endif
+
+/**
+ * @brief   CAN3 driver identifier.
+ */
+#if CH32_CAN_USE_CAN3 || defined(__DOXYGEN__)
+hal_can_driver_c CAND3;
+#endif
+
+/*===========================================================================*/
+/* Driver local variables and types.                                         */
+/*===========================================================================*/
+
+/**
+ * @brief   Mask of the started units.
+ */
+static uint32_t can_units;
 
 /*===========================================================================*/
 /* Driver local functions.                                                   */
@@ -105,6 +150,98 @@ static bool can_lld_wait(hal_can_driver_c *canp,
   return true;
 }
 
+/**
+ * @brief   Releases the output mailbox of a receive FIFO.
+ * @details The release bit is cleared by the hardware when it is done. Before
+ *          that a fast core reads the old messages count: the FIFO looks not
+ *          empty and the receive interrupt is not enabled again.
+ * @note    One more read is enough on a CH32H417 at 400MHz, the wait is
+ *          limited because the callers are in a critical zone.
+ *
+ * @param[in] canp      pointer to the @p hal_can_driver_c object
+ * @param[in] fifo      FIFO number
+ */
+static void can_lld_release_fifo(hal_can_driver_c *canp, unsigned fifo) {
+  unsigned i;
+
+  CAN_RFIFO(canp, fifo) = RFIFO_RFOM;
+  for (i = 0U; i < CAN_RELEASE_MAX_READS; i++) {
+    if ((CAN_RFIFO(canp, fifo) & RFIFO_RFOM) == 0U) {
+      break;
+    }
+  }
+}
+
+/**
+ * @brief   Enables and resets a unit.
+ * @details CAN1 owns the filters of all the units: its clock is enabled when
+ *          any of them is in use, and it is not reset by the RCC while another
+ *          one is.
+ *
+ * @param[in] canp      pointer to the @p hal_can_driver_c object
+ */
+static void can_lld_enable(hal_can_driver_c *canp) {
+
+  chSysLock();
+  if (can_units == 0U) {
+    rccEnableCAN1(true);
+    rccResetCAN1();
+#if defined(CH32_CAN_FILTERS_SPLIT)
+    CAN1->FCTLR = CH32_CAN_FILTERS_SPLIT | CAN_FCTLR_FINIT;
+    CAN1->FCTLR = CH32_CAN_FILTERS_SPLIT;
+#endif
+  }
+  else if (canp->unit == 0U) {
+    canp->can->CTLR = CAN_CTLR_RST;
+  }
+#if CH32_CAN_USE_CAN2
+  if (&CAND2 == canp) {
+    rccEnableCAN2(true);
+    rccResetCAN2();
+  }
+#endif
+#if CH32_CAN_USE_CAN3
+  if (&CAND3 == canp) {
+    rccEnableCAN3(true);
+    rccResetCAN3();
+  }
+#endif
+  can_units |= 1U << canp->unit;
+  chSysUnlock();
+}
+
+/**
+ * @brief   Resets a unit and disables its clock.
+ *
+ * @param[in] canp      pointer to the @p hal_can_driver_c object
+ */
+static void can_lld_disable(hal_can_driver_c *canp) {
+
+  chSysLock();
+  canp->can->INTENR = 0U;
+#if CH32_CAN_USE_CAN2
+  if (&CAND2 == canp) {
+    rccResetCAN2();
+    rccDisableCAN2();
+  }
+#endif
+#if CH32_CAN_USE_CAN3
+  if (&CAND3 == canp) {
+    rccResetCAN3();
+    rccDisableCAN3();
+  }
+#endif
+  can_units &= ~(1U << canp->unit);
+  if (can_units == 0U) {
+    rccResetCAN1();
+    rccDisableCAN1();
+  }
+  else if (canp->unit == 0U) {
+    canp->can->CTLR = CAN_CTLR_RST;
+  }
+  chSysUnlock();
+}
+
 /*===========================================================================*/
 /* Driver exported functions.                                                */
 /*===========================================================================*/
@@ -115,8 +252,25 @@ static bool can_lld_wait(hal_can_driver_c *canp,
  */
 void can_lld_init(void) {
 
+#if CH32_CAN_USE_CAN1
   canObjectInit(&CAND1);
-  CAND1.can = CAN1;
+  CAND1.can  = CAN1;
+  CAND1.unit = 0U;
+#endif
+
+#if CH32_CAN_USE_CAN2
+  canObjectInit(&CAND2);
+  CAND2.can  = CAN2;
+  CAND2.unit = 1U;
+#endif
+
+#if CH32_CAN_USE_CAN3
+  canObjectInit(&CAND3);
+  CAND3.can  = CAN3;
+  CAND3.unit = 2U;
+#endif
+
+  can_units = 0U;
 }
 
 /**
@@ -134,8 +288,7 @@ msg_t can_lld_start(hal_can_driver_c *canp) {
   }
   canp->config = cfg;
 
-  rccEnableCAN1(true);
-  rccResetCAN1();
+  can_lld_enable(canp);
   canp->can->INTENR = 0U;
 
   /* Reset leaves bxCAN asleep. INRQ must be set with SLEEP cleared.*/
@@ -145,7 +298,9 @@ msg_t can_lld_start(hal_can_driver_c *canp) {
   }
   canp->can->BTIMR = cfg->btimr;
   canp->can->CTLR = cfg->ctlr | CAN_CTLR_INRQ;
+  chSysLock();
   can_lld_set_filters(canp, 0U, NULL);
+  chSysUnlock();
   can_lld_reset(canp);
 
   /* Exit requires bus synchronization (11 recessive bits). A disconnected
@@ -171,9 +326,7 @@ msg_t can_lld_start(hal_can_driver_c *canp) {
   return HAL_RET_SUCCESS;
 
 failed:
-  canp->can->INTENR = 0U;
-  rccResetCAN1();
-  rccDisableCAN1();
+  can_lld_disable(canp);
   return HAL_RET_HW_FAILURE;
 }
 
@@ -183,9 +336,7 @@ failed:
  */
 void can_lld_stop(hal_can_driver_c *canp) {
 
-  canp->can->INTENR = 0U;
-  rccResetCAN1();
-  rccDisableCAN1();
+  can_lld_disable(canp);
 }
 
 /**
@@ -396,7 +547,7 @@ void can_lld_receive(hal_can_driver_c *canp,
     crfp->data32[1] = CAN_RX_MAILBOX(canp, 0U).DHR;
 
     /* Releases the mailbox.*/
-    CAN_RFIFO(canp, 0U) = RFIFO_RFOM;
+    can_lld_release_fifo(canp, 0U);
 
     /* If the queue is empty re-enables the interrupt in order to generate
        events again.*/
@@ -411,7 +562,7 @@ void can_lld_receive(hal_can_driver_c *canp,
     crfp->data32[1] = CAN_RX_MAILBOX(canp, 1U).DHR;
 
     /* Releases the mailbox.*/
-    CAN_RFIFO(canp, 1U) = RFIFO_RFOM;
+    can_lld_release_fifo(canp, 1U);
 
     /* If the queue is empty re-enables the interrupt in order to generate
        events again.*/
@@ -605,14 +756,15 @@ void can_lld_serve_sce_interrupt(hal_can_driver_c *canp) {
 }
 
 /**
- * @brief   Replaces all filter banks; zero entries selects accept-all FIFO0.
- * @note    Caller serializes access and quiesces traffic during replacement.
+ * @brief   Replaces all the filter banks of a unit; zero entries selects
+ *          accept-all FIFO0.
+ * @note    Called from a locked state. No unit receives during replacement.
  * @notapi
  */
 void can_lld_set_filters(hal_can_driver_c *canp, uint8_t num,
                          const CANFilter *cfp) {
   uint32_t used = 0U;
-  unsigned i;
+  unsigned i, first;
   bool valid = (num <= CH32_CAN_MAX_FILTERS) && ((num == 0U) || (cfp != NULL));
 
   if (valid) {
@@ -636,44 +788,49 @@ void can_lld_set_filters(hal_can_driver_c *canp, uint8_t num,
     return;
   }
 
-  canp->can->FCTLR |= CAN_FCTLR_FINIT;
-  canp->can->FWR = 0U;
-  canp->can->FMCFGR = 0U;
-  canp->can->FSCFGR = 0U;
-  canp->can->FAFIFOR = 0U;
-  for (i = 0U; i < CH32_CAN_MAX_FILTERS; i++) {
-    canp->can->FR[i * 2U] = 0U;
-    canp->can->FR[(i * 2U) + 1U] = 0U;
+  first = canp->unit * CH32_CAN_FILTERS_STRIDE;
+  CAN1->FCTLR |= CAN_FCTLR_FINIT;
+  for (i = first; i < (first + CH32_CAN_MAX_FILTERS); i++) {
+    uint32_t mask = CAN_FILTER_MASK(i);
+
+    CAN_FILTER_CTRL(FWR, i)     &= ~mask;
+    CAN_FILTER_CTRL(FMCFGR, i)  &= ~mask;
+    CAN_FILTER_CTRL(FSCFGR, i)  &= ~mask;
+    CAN_FILTER_CTRL(FAFIFOR, i) &= ~mask;
+    CAN_FILTER_FR(i, 0U) = 0U;
+    CAN_FILTER_FR(i, 1U) = 0U;
   }
   if (num == 0U) {
-    canp->can->FSCFGR = 1U;
-    canp->can->FWR = 1U;
+    CAN_FILTER_CTRL(FSCFGR, first) |= CAN_FILTER_MASK(first);
+    CAN_FILTER_CTRL(FWR, first)    |= CAN_FILTER_MASK(first);
   }
   else {
     for (i = 0U; i < num; i++) {
-      uint32_t mask = 1U << cfp[i].filter;
+      unsigned bank = first + cfp[i].filter;
+      uint32_t mask = CAN_FILTER_MASK(bank);
 
       if (cfp[i].mode != 0U) {
-        canp->can->FMCFGR |= mask;
+        CAN_FILTER_CTRL(FMCFGR, bank) |= mask;
       }
       if (cfp[i].scale != 0U) {
-        canp->can->FSCFGR |= mask;
+        CAN_FILTER_CTRL(FSCFGR, bank) |= mask;
       }
       if (cfp[i].assignment != 0U) {
-        canp->can->FAFIFOR |= mask;
+        CAN_FILTER_CTRL(FAFIFOR, bank) |= mask;
       }
-      canp->can->FR[cfp[i].filter * 2U] = cfp[i].register1;
-      canp->can->FR[(cfp[i].filter * 2U) + 1U] = cfp[i].register2;
+      CAN_FILTER_FR(bank, 0U) = cfp[i].register1;
+      CAN_FILTER_FR(bank, 1U) = cfp[i].register2;
+      CAN_FILTER_CTRL(FWR, bank) |= mask;
     }
-    canp->can->FWR = used;
   }
-  canp->can->FCTLR &= ~CAN_FCTLR_FINIT;
+  CAN1->FCTLR &= ~CAN_FCTLR_FINIT;
 }
 
 /**
  * @brief   Replaces the filter table of a ready controller.
  * @note    Serialize with lifecycle operations and quiesce bus traffic;
- *          reception is disabled while FINIT is set. Reapply after restart.
+ *          reception of all the units is disabled while FINIT is set. Reapply
+ *          after restart.
  * @api
  */
 void canCH32SetFilters(hal_can_driver_c *canp, uint8_t num,

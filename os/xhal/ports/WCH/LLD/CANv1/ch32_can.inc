@@ -39,6 +39,24 @@
 #endif
 #endif
 
+#if HAL_USE_CAN && CH32_CAN_USE_CAN2
+#if !defined(CH32_IRQ_CAN2_PRIORITY)
+#error "CH32_IRQ_CAN2_PRIORITY not defined in xmcuconf.h"
+#endif
+#if !CH_IRQ_IS_VALID_KERNEL_PRIORITY(CH32_IRQ_CAN2_PRIORITY)
+#error "Invalid IRQ priority assigned to CH32_IRQ_CAN2_PRIORITY"
+#endif
+#endif
+
+#if HAL_USE_CAN && CH32_CAN_USE_CAN3
+#if !defined(CH32_IRQ_CAN3_PRIORITY)
+#error "CH32_IRQ_CAN3_PRIORITY not defined in xmcuconf.h"
+#endif
+#if !CH_IRQ_IS_VALID_KERNEL_PRIORITY(CH32_IRQ_CAN3_PRIORITY)
+#error "Invalid IRQ priority assigned to CH32_IRQ_CAN3_PRIORITY"
+#endif
+#endif
+
 /*===========================================================================*/
 /* Driver exported variables.                                                */
 /*===========================================================================*/
@@ -59,6 +77,20 @@ static inline void ch32_can_irq_init(void) {
   pficEnableVector(CH32_CAN1_RX1_NUMBER, CH32_IRQ_CAN1_PRIORITY);
   pficEnableVector(CH32_CAN1_SCE_NUMBER, CH32_IRQ_CAN1_PRIORITY);
 #endif
+
+#if HAL_USE_CAN && CH32_CAN_USE_CAN2
+  pficEnableVector(CH32_CAN2_TX_NUMBER, CH32_IRQ_CAN2_PRIORITY);
+  pficEnableVector(CH32_CAN2_RX0_NUMBER, CH32_IRQ_CAN2_PRIORITY);
+  pficEnableVector(CH32_CAN2_RX1_NUMBER, CH32_IRQ_CAN2_PRIORITY);
+  pficEnableVector(CH32_CAN2_SCE_NUMBER, CH32_IRQ_CAN2_PRIORITY);
+#endif
+
+#if HAL_USE_CAN && CH32_CAN_USE_CAN3
+  pficEnableVector(CH32_CAN3_TX_NUMBER, CH32_IRQ_CAN3_PRIORITY);
+  pficEnableVector(CH32_CAN3_RX0_NUMBER, CH32_IRQ_CAN3_PRIORITY);
+  pficEnableVector(CH32_CAN3_RX1_NUMBER, CH32_IRQ_CAN3_PRIORITY);
+  pficEnableVector(CH32_CAN3_SCE_NUMBER, CH32_IRQ_CAN3_PRIORITY);
+#endif
 }
 
 static inline void ch32_can_irq_deinit(void) {
@@ -69,13 +101,27 @@ static inline void ch32_can_irq_deinit(void) {
   pficDisableVector(CH32_CAN1_RX1_NUMBER);
   pficDisableVector(CH32_CAN1_SCE_NUMBER);
 #endif
+
+#if HAL_USE_CAN && CH32_CAN_USE_CAN2
+  pficDisableVector(CH32_CAN2_TX_NUMBER);
+  pficDisableVector(CH32_CAN2_RX0_NUMBER);
+  pficDisableVector(CH32_CAN2_RX1_NUMBER);
+  pficDisableVector(CH32_CAN2_SCE_NUMBER);
+#endif
+
+#if HAL_USE_CAN && CH32_CAN_USE_CAN3
+  pficDisableVector(CH32_CAN3_TX_NUMBER);
+  pficDisableVector(CH32_CAN3_RX0_NUMBER);
+  pficDisableVector(CH32_CAN3_RX1_NUMBER);
+  pficDisableVector(CH32_CAN3_SCE_NUMBER);
+#endif
 }
 
 /*===========================================================================*/
 /* Driver interrupt handlers.                                                */
 /*===========================================================================*/
 
-#if HAL_USE_CAN && CH32_CAN_USE_CAN1 || defined(__DOXYGEN__)
+#if (HAL_USE_CAN && CH32_CAN_USE_CAN1) || defined(__DOXYGEN__)
 /**
  * @brief   CAN1 transmission interrupt handler.
  *
@@ -91,7 +137,7 @@ CH_IRQ_HANDLER(CH32_CAN1_TX_HANDLER) {
 }
 #endif
 
-#if HAL_USE_CAN && CH32_CAN_USE_CAN1 || defined(__DOXYGEN__)
+#if (HAL_USE_CAN && CH32_CAN_USE_CAN1) || defined(__DOXYGEN__)
 /**
  * @brief   CAN1 receive FIFO 0 interrupt handler.
  *
@@ -107,7 +153,7 @@ CH_IRQ_HANDLER(CH32_CAN1_RX0_HANDLER) {
 }
 #endif
 
-#if HAL_USE_CAN && CH32_CAN_USE_CAN1 || defined(__DOXYGEN__)
+#if (HAL_USE_CAN && CH32_CAN_USE_CAN1) || defined(__DOXYGEN__)
 /**
  * @brief   CAN1 receive FIFO 1 interrupt handler.
  *
@@ -123,7 +169,7 @@ CH_IRQ_HANDLER(CH32_CAN1_RX1_HANDLER) {
 }
 #endif
 
-#if HAL_USE_CAN && CH32_CAN_USE_CAN1 || defined(__DOXYGEN__)
+#if (HAL_USE_CAN && CH32_CAN_USE_CAN1) || defined(__DOXYGEN__)
 /**
  * @brief   CAN1 status change and error interrupt handler.
  *
@@ -134,6 +180,134 @@ CH_IRQ_HANDLER(CH32_CAN1_SCE_HANDLER) {
   CH_IRQ_PROLOGUE();
 
   can_lld_serve_sce_interrupt(&CAND1);
+
+  CH_IRQ_EPILOGUE();
+}
+#endif
+
+#if (HAL_USE_CAN && CH32_CAN_USE_CAN2) || defined(__DOXYGEN__)
+/**
+ * @brief   CAN2 transmission interrupt handler.
+ *
+ * @isr
+ */
+CH_IRQ_HANDLER(CH32_CAN2_TX_HANDLER) {
+
+  CH_IRQ_PROLOGUE();
+
+  can_lld_serve_tx_interrupt(&CAND2);
+
+  CH_IRQ_EPILOGUE();
+}
+#endif
+
+#if (HAL_USE_CAN && CH32_CAN_USE_CAN2) || defined(__DOXYGEN__)
+/**
+ * @brief   CAN2 receive FIFO 0 interrupt handler.
+ *
+ * @isr
+ */
+CH_IRQ_HANDLER(CH32_CAN2_RX0_HANDLER) {
+
+  CH_IRQ_PROLOGUE();
+
+  can_lld_serve_rx0_interrupt(&CAND2);
+
+  CH_IRQ_EPILOGUE();
+}
+#endif
+
+#if (HAL_USE_CAN && CH32_CAN_USE_CAN2) || defined(__DOXYGEN__)
+/**
+ * @brief   CAN2 receive FIFO 1 interrupt handler.
+ *
+ * @isr
+ */
+CH_IRQ_HANDLER(CH32_CAN2_RX1_HANDLER) {
+
+  CH_IRQ_PROLOGUE();
+
+  can_lld_serve_rx1_interrupt(&CAND2);
+
+  CH_IRQ_EPILOGUE();
+}
+#endif
+
+#if (HAL_USE_CAN && CH32_CAN_USE_CAN2) || defined(__DOXYGEN__)
+/**
+ * @brief   CAN2 status change and error interrupt handler.
+ *
+ * @isr
+ */
+CH_IRQ_HANDLER(CH32_CAN2_SCE_HANDLER) {
+
+  CH_IRQ_PROLOGUE();
+
+  can_lld_serve_sce_interrupt(&CAND2);
+
+  CH_IRQ_EPILOGUE();
+}
+#endif
+
+#if (HAL_USE_CAN && CH32_CAN_USE_CAN3) || defined(__DOXYGEN__)
+/**
+ * @brief   CAN3 transmission interrupt handler.
+ *
+ * @isr
+ */
+CH_IRQ_HANDLER(CH32_CAN3_TX_HANDLER) {
+
+  CH_IRQ_PROLOGUE();
+
+  can_lld_serve_tx_interrupt(&CAND3);
+
+  CH_IRQ_EPILOGUE();
+}
+#endif
+
+#if (HAL_USE_CAN && CH32_CAN_USE_CAN3) || defined(__DOXYGEN__)
+/**
+ * @brief   CAN3 receive FIFO 0 interrupt handler.
+ *
+ * @isr
+ */
+CH_IRQ_HANDLER(CH32_CAN3_RX0_HANDLER) {
+
+  CH_IRQ_PROLOGUE();
+
+  can_lld_serve_rx0_interrupt(&CAND3);
+
+  CH_IRQ_EPILOGUE();
+}
+#endif
+
+#if (HAL_USE_CAN && CH32_CAN_USE_CAN3) || defined(__DOXYGEN__)
+/**
+ * @brief   CAN3 receive FIFO 1 interrupt handler.
+ *
+ * @isr
+ */
+CH_IRQ_HANDLER(CH32_CAN3_RX1_HANDLER) {
+
+  CH_IRQ_PROLOGUE();
+
+  can_lld_serve_rx1_interrupt(&CAND3);
+
+  CH_IRQ_EPILOGUE();
+}
+#endif
+
+#if (HAL_USE_CAN && CH32_CAN_USE_CAN3) || defined(__DOXYGEN__)
+/**
+ * @brief   CAN3 status change and error interrupt handler.
+ *
+ * @isr
+ */
+CH_IRQ_HANDLER(CH32_CAN3_SCE_HANDLER) {
+
+  CH_IRQ_PROLOGUE();
+
+  can_lld_serve_sce_interrupt(&CAND3);
 
   CH_IRQ_EPILOGUE();
 }
