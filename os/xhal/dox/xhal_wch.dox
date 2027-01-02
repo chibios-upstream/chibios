@@ -133,6 +133,12 @@
  * counter but leaves the clock tree and flash timing to the bootloader.
  * The build must describe those actual frequencies.
  *
+ * - **CH32V203** moves to HSI to change the PLL. The default settings multiply
+ *   8 MHz by 18 for 144 MHz HCLK, both peripheral buses run at 72 MHz. The first
+ *   64 KiB of flash, 32 KiB on the x6 parts, have no wait states at any
+ *   frequency. The flash above, up to 224 KiB, is slower, the linker scripts do
+ *   not use it. The CH32V203RB is another die and is not supported, the
+ *   CH32V203CC, RC and VC belong to the CH32V205.
  * - **CH32V205** starts SysTick before the oscillator waits. It moves to
  *   HSI to change the PLL and uses conservative flash latency during the
  *   switch. The EVT configuration multiplies 8 MHz by 18 for 144 MHz HCLK.
