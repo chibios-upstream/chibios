@@ -82,7 +82,8 @@ typedef struct ch_system_debug {
   /**
    * @brief   Reschedule requested by another instance.
    * @details Set when another instance changes this instance's ready list
-   *          or the priority of its current thread and notifies it,
+   *          or the priority of its current thread and notifies it, or when
+   *          this instance leaves a critical zone with interrupts masked,
    *          cleared when this instance next selects the highest priority
    *          ready thread or verifies that no preemption is needed. Until
    *          then the ready list head may legally have a higher priority

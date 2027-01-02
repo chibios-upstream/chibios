@@ -53,6 +53,14 @@
  */
 uint32_t __port_panic_pending[PORT_CORES_NUMBER];
 
+/**
+ * @brief   Cores having interrupts masked without owning the kernel lock.
+ * @details Set by @p port_suspend(), cleared by @p port_enable() and while the
+ *          lock is taken from that state. The normal lock and unlock paths do
+ *          not use it.
+ */
+volatile port_irq_masked_t __port_irq_masked;
+
 /*===========================================================================*/
 /* Module local types.                                                       */
 /*===========================================================================*/
@@ -118,6 +126,7 @@ static void port_local_halt(void) {
   const char *reason = "remote panic";
 
   port_disable();
+  port_clear_masked();
   oip = currcore;
 
   __trace_halt("remote panic");
@@ -530,8 +539,10 @@ void __port_smp_init(os_instance_t *oip) {
   __DSB();
   __ISB();
 
-  /* Entering the initial global I-Lock state.*/
-  port_spinlock_take();
+  /* Entering the initial global I-Lock state, the lock is now owned also if
+     the application masked the interrupts before.*/
+  port_lock();
+  __port_irq_masked.core[port_get_core_id()] = false;
 
   /* Activating timer for this instance, the per-core TIMER0 alarm in free
      running mode, the core-local SysTick timer in periodic mode.*/
@@ -547,6 +558,16 @@ void __port_smp_init(os_instance_t *oip) {
   NVIC_SetPendingIRQ(SIO_IRQ_FIFOn);
 
   (void)oip;
+}
+
+/**
+ * @brief   Requests a reschedule on this core with interrupts masked.
+ * @details The FIFO interrupt is pended, its epilogue performs the
+ *          reschedule after interrupts are enabled again.
+ */
+void __port_smp_pend_reschedule(void) {
+
+  NVIC_SetPendingIRQ(SIO_IRQ_FIFOn);
 }
 
 /**

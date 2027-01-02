@@ -738,8 +738,19 @@ static inline void port_unlock_from_isr(void) {
  * @brief   Disables all the interrupt sources.
  */
 static inline void port_disable(void) {
+#if CH_CFG_SMP_MODE == TRUE
+  syssts_t sts = __port_get_irq_status();
 
   __disable_irq();
+
+  /* Masked already means that the state is known already, it can be a
+     critical section when halting.*/
+  if (__port_irq_enabled(sts)) {
+    __port_irq_masked.core[port_get_core_id()] = true;
+  }
+#else
+  __disable_irq();
+#endif
 }
 
 /**
@@ -747,7 +758,7 @@ static inline void port_disable(void) {
  */
 static inline void port_suspend(void) {
 
-  __disable_irq();
+  port_disable();
 }
 
 /**
@@ -755,6 +766,9 @@ static inline void port_suspend(void) {
  */
 static inline void port_enable(void) {
 
+#if CH_CFG_SMP_MODE == TRUE
+  __port_irq_masked.core[port_get_core_id()] = false;
+#endif
   __enable_irq();
 }
 

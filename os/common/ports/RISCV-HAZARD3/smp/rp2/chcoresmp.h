@@ -44,6 +44,12 @@
 #define PORT_FIFO_PANIC_MESSAGE         0xFFFFFFFEU
 /** @} */
 
+/**
+ * @brief   Status word flag, interrupts were masked without the kernel lock.
+ * @note    The bit is always zero in mstatus.
+ */
+#define PORT_LOCK_STATUS_MASKED         1U
+
 /*===========================================================================*/
 /* Module pre-compile time settings.                                         */
 /*===========================================================================*/
@@ -141,6 +147,20 @@
 /* Module data structures and types.                                         */
 /*===========================================================================*/
 
+/**
+ * @brief   Type of the masked state of the cores.
+ */
+typedef union {
+  /**
+   * @brief   Masked state of each core, only written by the core itself.
+   */
+  uint8_t                       core[PORT_CORES_NUMBER];
+  /**
+   * @brief   Zero if no core is in the masked state.
+   */
+  uint16_t                      any;
+} port_irq_masked_t;
+
 /*===========================================================================*/
 /* Module macros.                                                            */
 /*===========================================================================*/
@@ -164,18 +184,47 @@
  */
 #define port_smp_init(oip) __port_smp_init(oip)
 
+/**
+ * @brief   Checks if this core masked its interrupts without taking the
+ *          kernel lock.
+ * @details True after @p port_disable() or @p port_suspend(), false within
+ *          a critical section. It is only meaningful while interrupts are
+ *          masked.
+ * @note    The kernel checks on presence of this macro so this must be a
+ *          macro.
+ */
+#define port_is_masked() (__port_irq_masked.core[port_get_core_id()])
+
+/**
+ * @brief   Checks if any core is in the masked state.
+ * @details Faster than @p port_is_masked(), meant for ruling out the masked
+ *          state in the common case.
+ */
+#define port_is_any_masked() (__port_irq_masked.any != 0U)
+
+/**
+ * @brief   Forgets that interrupts are masked, for a halting core.
+ * @details Function @p chSysGetStatusAndLockX() called by the halt hook must
+ *          not start to wait for a kernel lock because of the masked state,
+ *          the lock could be owned by another halted core.
+ */
+#define port_clear_masked()                                                 \
+  (__port_irq_masked.core[port_get_core_id()] = (uint8_t)false)
+
 /*===========================================================================*/
 /* External declarations.                                                    */
 /*===========================================================================*/
 
 #if !defined(__DOXYGEN__)
 extern uint32_t __port_panic_pending[PORT_CORES_NUMBER];
+extern volatile port_irq_masked_t __port_irq_masked;
 #endif
 
 #ifdef __cplusplus
 extern "C" {
 #endif
   void __port_smp_init(os_instance_t *oip);
+  void __port_smp_pend_reschedule(void);
   void __port_smp_notify_panic(void);
   CC_NO_RETURN void __port_smp_halt_from_ram(void);
   void __port_spinlock_take(void);
@@ -269,6 +318,37 @@ static inline core_id_t port_get_core_id(void) {
 static inline rtcnt_t port_rt_get_counter_value(void) {
 
   return *((volatile uint32_t *)(RISCV_SIO_BASE + RISCV_SIO_MTIME_OFFSET));
+}
+
+/**
+ * @brief   Kernel-lock action with interrupts already masked.
+ * @details The interrupts mask is not changed.
+ * @pre     @p port_is_masked() returned @p true.
+ *
+ * @param[in] sts       status word returned by @p port_get_lock_status()
+ * @return              The status word for @p chSysRestoreStatusX().
+ */
+static inline syssts_t port_lock_masked(syssts_t sts) {
+
+  __port_irq_masked.core[port_get_core_id()] = false;
+  port_spinlock_take();
+
+  return sts | (syssts_t)PORT_LOCK_STATUS_MASKED;
+}
+
+/**
+ * @brief   Kernel-unlock action leaving interrupts masked.
+ *
+ * @param[in] resched   a reschedule is required on this core, it is performed
+ *                      after interrupts are enabled again
+ */
+static inline void port_unlock_masked(bool resched) {
+
+  if (resched) {
+    __port_smp_pend_reschedule();
+  }
+  port_spinlock_release();
+  __port_irq_masked.core[port_get_core_id()] = true;
 }
 
 /*===========================================================================*/
