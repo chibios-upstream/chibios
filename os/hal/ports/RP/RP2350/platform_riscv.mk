@@ -44,6 +44,7 @@ include $(CHIBIOS)/os/hal/ports/RP/LLD/SPIv1/driver.mk
 # The Hazard3 port owns its core-local MTIME/MTIMECMP system timer, so
 # SYSTICKv1 is not included.
 include $(CHIBIOS)/os/hal/ports/RP/LLD/TIMERv1/driver.mk
+include $(CHIBIOS)/os/hal/ports/RP/LLD/TRNGv1/driver.mk
 include $(CHIBIOS)/os/hal/ports/RP/LLD/UARTv1/driver.mk
 include $(CHIBIOS)/os/hal/ports/RP/LLD/WDGv1/driver.mk
 include $(CHIBIOS)/os/hal/ports/RP/LLD/USBv1/driver.mk

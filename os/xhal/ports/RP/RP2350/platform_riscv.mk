@@ -43,6 +43,7 @@ include $(CHIBIOS)/os/xhal/ports/RP/LLD/GPIOv1/driver.mk
 include $(CHIBIOS)/os/xhal/ports/RP/LLD/PIOv1/driver.mk
 include $(CHIBIOS)/os/xhal/ports/RP/LLD/PWMv1/driver.mk
 include $(CHIBIOS)/os/xhal/ports/RP/LLD/SPIv1/driver.mk
+include $(CHIBIOS)/os/xhal/ports/RP/LLD/TRNGv1/driver.mk
 # The Hazard3 port owns its core-local MTIME/MTIMECMP system timer.
 include $(CHIBIOS)/os/xhal/ports/RP/LLD/UARTv1/driver.mk
 include $(CHIBIOS)/os/xhal/ports/RP/LLD/WDGv1/driver.mk
