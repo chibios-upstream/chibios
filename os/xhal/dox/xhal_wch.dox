@@ -352,7 +352,7 @@
  * prologue before it writes pads. `palWritePort()` stores the whole latch
  * without that protection, use masked writes on a port with event inputs.
  *
- * - **WDOGv1 on CH592, CH572 and CH570** is the watchdog, as WDGD1. Its
+ * - **WDOGv1 on CH592, CH587W, CH572 and CH570** is the watchdog, as WDGD1. Its
  *   timeout is given in ticks of 131072 HCLK cycles, from 2 to 256. Other
  *   values are refused, and there is no default configuration. The longest
  *   timeout is 0.56 s at 60 MHz and 0.34 s at 100 MHz. `CH5_WDG_MS2TICKS()`

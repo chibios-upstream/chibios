@@ -168,4 +168,13 @@ CH585_FIELD(CH5_UART_TypeDef, ADR, 0x0FU, 1U);
 #define CH5_FLASH_SCK_RUN   (1U << 6)
 #define CH5_CH587_C_LOAD    0x70U
 
+/* Watchdog and reset cause, from the WCH EVT and checked on the CH587 only.*/
+#define CH5_WDOG_COUNT      (*(volatile uint8_t *)0x40001043U)
+#define CH5_RESET_STATUS    (*(volatile const uint8_t *)0x40001044U)
+#define CH5_RST_WDOG_CTRL   (*(volatile uint8_t *)0x40001046U)
+#define CH5_WDOG_RST_EN     (1U << 1)
+#define CH5_RESET_MASK      7U
+#define CH5_RESET_SOFTWARE  0U
+#define CH5_RESET_WDOG      2U
+
 #endif /* CH585_H */
