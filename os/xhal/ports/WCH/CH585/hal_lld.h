@@ -17,7 +17,8 @@
 /**
  * @file    CH585/hal_lld.h
  * @brief   CH585 HAL subsystem low level driver header.
- * @pre     Define CH585M, CH5_HSECLK and CH5_HSE_CAP_PF in board.h.
+ * @pre     Select CH585M or CH587W and define CH5_HSECLK and
+ *          CH5_HSE_CAP_PF in board.h.
  *
  * @addtogroup HAL
  * @{
@@ -37,7 +38,11 @@
  * @name    Platform identification
  * @{
  */
+#if defined(CH587W)
+#define PLATFORM_NAME           "CH587W"
+#else
 #define PLATFORM_NAME           "CH585M"
+#endif
 /** @} */
 
 /**
@@ -63,6 +68,10 @@
  * @details CH585M uses HSE as the reference for the 624 MHz PLL.
  *          The system divider sees half that clock. Select 78 MHz
  *          (divide by four) or 52 MHz (divide by six).
+ *          The PLL of the CH587W has two modes and the system divider
+ *          sees the whole clock. Select 78 MHz (624 MHz divided by eight)
+ *          or 96, 80 or 60 MHz (480 MHz divided by five, six or eight).
+ * @note    The default is 78000000U.
  */
 #if !defined(CH5_SYSCLK) || defined(__DOXYGEN__)
 #define CH5_SYSCLK              78000000U
@@ -87,10 +96,14 @@
 /**
  * @brief   Encoded R8_XT32M_TUNE oscillator load field.
  * @details The WCH HSECapTypeDef order wraps at 24 pF. Codes 0 to 7
- *          select 10 to 24 pF and codes 8 to 11 select 2 to 8 pF.
+ *          select 10 to 24 pF and codes 8 to 11 select 2 to 8 pF. The
+ *          field of the CH587 has only the codes 0 to 7.
  */
 #if !defined(CH5_HSE_CAP_PF)
 #error "define CH5_HSE_CAP_PF in board.h"
+#elif defined(CH587W) &&                                                    \
+      ((CH5_HSE_CAP_PF < 10) || (CH5_HSE_CAP_PF > 24) || (CH5_HSE_CAP_PF & 1))
+#error "CH5_HSE_CAP_PF must be an even number from 10 through 24"
 #elif (CH5_HSE_CAP_PF < 2) || (CH5_HSE_CAP_PF > 24) || (CH5_HSE_CAP_PF & 1)
 #error "CH5_HSE_CAP_PF must be an even number from 2 through 24"
 #elif CH5_HSE_CAP_PF < 10
@@ -99,19 +112,43 @@
 #define CH5_HSE_CAP_BITS        (((CH5_HSE_CAP_PF / 2U) - 5U) << 4)
 #endif
 
+/** @brief Mask of the oscillator load field. */
+#if defined(CH587W)
+#define CH5_HSE_CAP_MASK        CH5_CH587_C_LOAD
+#else
+#define CH5_HSE_CAP_MASK        CH5_XT32M_C_LOAD
+#endif
+
 /** @brief PLL frequency at the input to the system divider. */
+#if !defined(CH587W) || defined(__DOXYGEN__)
 #define CH5_PLLCLK              312000000U
+#elif CH5_SYSCLK == 78000000U
+#define CH5_PLLCLK              624000000U
+#else
+#define CH5_PLLCLK              480000000U
+#endif
 
 /**
  * @name    Clock selection and flash timing
  * @{
  */
-#if (CH5_SYSCLK == 78000000U) || (CH5_SYSCLK == 52000000U)
+#if (!defined(CH587W) &&                                                    \
+     ((CH5_SYSCLK == 78000000U) || (CH5_SYSCLK == 52000000U))) ||           \
+    (defined(CH587W) &&                                                     \
+     ((CH5_SYSCLK == 96000000U) || (CH5_SYSCLK == 80000000U) ||             \
+      (CH5_SYSCLK == 78000000U) || (CH5_SYSCLK == 60000000U)))
 #define CH5_CLK_SELECT          (CH5_OSC_HSE | CH5_XROM_PLL | CH5_CLK_PLL_SEL | \
                                  (CH5_PLLCLK / CH5_SYSCLK))
-#define CH5_FLASH_TIMING        1U
 #else
 #error "unsupported CH5_SYSCLK"
+#endif
+
+#if !defined(CH587W) || defined(__DOXYGEN__)
+#define CH5_FLASH_TIMING        1U
+#elif CH5_PLLCLK == 624000000U
+#define CH5_FLASH_TIMING        0U
+#else
+#define CH5_FLASH_TIMING        3U
 #endif
 /** @} */
 
