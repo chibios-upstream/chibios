@@ -652,7 +652,8 @@ const SIOConfig *sio_lld_setcfg(SIODriver *siop, const SIOConfig *config) {
   u->DL = (uint16_t)dl;
   u->LCR = (uint8_t)config->lcr;
   /* Coalesce RX interrupts. Short tails raise the receive timeout
-     interrupt after four frame times even below the FIFO threshold.*/
+     interrupt after four frame times even below the FIFO threshold.
+     On UART0 of the CH587 the same value selects 16 of 32 bytes.*/
   u->FCR = CH5_UART_FCR_ENABLE | CH5_UART_FCR_TRIG4 |
            CH5_UART_FCR_RX_CLR | CH5_UART_FCR_TX_CLR;
   siop->idle_delay = (sysinterval_t)ticks;

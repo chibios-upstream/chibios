@@ -98,16 +98,32 @@
 /**
  * @brief   Number of GPIO interrupt lines, 16 per port.
  */
-#if defined(CH5_GPIOB_MASK)
+#if defined(CH5_GPIOC_MASK)
+#define PAL_CH5_EVENT_COUNT             48U
+#elif defined(CH5_GPIOB_MASK)
 #define PAL_CH5_EVENT_COUNT             32U
 #else
 #define PAL_CH5_EVENT_COUNT             16U
 #endif
 
 /**
+ * @brief   Index of the first GPIO interrupt line of a port.
+ */
+#if defined(CH5_GPIOC_MASK)
+#define PAL_CH5_EVENT_BASE(port)                                            \
+  ((port) == GPIOA ? 0U : ((port) == GPIOB ? 16U : 32U))
+#else
+#define PAL_CH5_EVENT_BASE(port)        ((port) == GPIOA ? 0U : 16U)
+#endif
+
+/**
  * @brief   Mask of the pads bonded out on a port.
  */
-#if defined(CH5_GPIOB_MASK)
+#if defined(CH5_GPIOC_MASK)
+#define PAL_CH5_PAD_MASK(port)                                              \
+  ((port) == GPIOA ? CH5_GPIOA_MASK :                                       \
+   ((port) == GPIOB ? CH5_GPIOB_MASK : CH5_GPIOC_MASK))
+#elif defined(CH5_GPIOB_MASK)
 #define PAL_CH5_PAD_MASK(port)                                              \
   ((port) == GPIOA ? CH5_GPIOA_MASK : CH5_GPIOB_MASK)
 #else
@@ -203,6 +219,13 @@ typedef uint32_t iopadid_t;
  */
 #if defined(CH5_GPIOB_MASK)
 #define IOPORT2                         GPIOB
+#endif
+
+/**
+ * @brief   GPIO port C identifier.
+ */
+#if defined(CH5_GPIOC_MASK)
+#define IOPORT3                         GPIOC
 #endif
 
 /*===========================================================================*/
@@ -416,14 +439,22 @@ extern "C" {
  *
  * @param[in] port      port identifier
  * @param[in] pad       pad number within the port
- * @return              The interrupt line index, 0-15 for port A and
- *                      16-31 for port B when present.
+ * @return              The interrupt line index, 0-15 for port A, 16-31
+ *                      for port B and 32-47 for port C when present.
  *
  * @notapi
  */
 #if defined(CH5_GPIOB_MASK)
 static inline uint32_t __pal_lld_event(ioportid_t port, iopadid_t pad) {
 
+#if defined(CH5_GPIOC_MASK)
+  /* The driver uses 16 interrupt lines per port. The chip has more for
+     PC16 and PC17, they are not supported.*/
+  if (port == GPIOC) {
+    chDbgCheck((pad < 16U) && ((CH5_GPIOC_MASK & (1U << pad)) != 0U));
+    return 32U + (pad & 15U);
+  }
+#endif
   chDbgCheck((pad < PAL_IOPORTS_WIDTH) &&
              (((port == GPIOA) && ((CH5_GPIOA_MASK & (1U << pad)) != 0U)) ||
               ((port == GPIOB) && ((CH5_GPIOB_MASK & (1U << pad)) != 0U))));

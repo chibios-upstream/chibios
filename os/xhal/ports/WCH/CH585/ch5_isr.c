@@ -79,6 +79,20 @@ CH_IRQ_HANDLER(CH5_GPIOB_HANDLER) {
   _pal_lld_serve_interrupt(GPIOB);
   CH_IRQ_EPILOGUE();
 }
+
+#if defined(CH5_GPIOC_MASK) || defined(__DOXYGEN__)
+/**
+ * @brief   GPIOC interrupt handler.
+ *
+ * @isr
+ */
+CH_IRQ_HANDLER(CH5_GPIOC_HANDLER) {
+
+  CH_IRQ_PROLOGUE();
+  _pal_lld_serve_interrupt(GPIOC);
+  CH_IRQ_EPILOGUE();
+}
+#endif
 #endif
 
 /*===========================================================================*/
@@ -96,6 +110,9 @@ void irqInit(void) {
 #if HAL_USE_PAL && (PAL_USE_WAIT || PAL_USE_CALLBACKS)
   pficEnableVector(CH5_GPIOA_NUMBER, CH5_IRQ_GPIO_PRIORITY);
   pficEnableVector(CH5_GPIOB_NUMBER, CH5_IRQ_GPIO_PRIORITY);
+#if defined(CH5_GPIOC_MASK)
+  pficEnableVector(CH5_GPIOC_NUMBER, CH5_IRQ_GPIO_PRIORITY);
+#endif
 #endif
 }
 
@@ -109,6 +126,9 @@ void irqDeinit(void) {
 #if HAL_USE_PAL && (PAL_USE_WAIT || PAL_USE_CALLBACKS)
   pficDisableVector(CH5_GPIOA_NUMBER);
   pficDisableVector(CH5_GPIOB_NUMBER);
+#if defined(CH5_GPIOC_MASK)
+  pficDisableVector(CH5_GPIOC_NUMBER);
+#endif
 #endif
 }
 
