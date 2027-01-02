@@ -1025,6 +1025,8 @@ INPUT                  = ./src \
                          ../../../os/common/oop/src \
                          ../../../os/common/posix/dox \
                          ../../../os/common/posix/include/sys \
+                         ../../../os/various/ble \
+                         ../../../os/various/ble/dox \
                          ../../../os/xhal/dox \
                          ../../../os/xhal/include \
                          ../../../os/xhal/src \

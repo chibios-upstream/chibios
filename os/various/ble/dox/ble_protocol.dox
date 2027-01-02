@@ -1,0 +1,115 @@
+/*
+    ChibiOS - Copyright (C) 2026 Eric Molitor
+
+    Licensed under the Apache License, Version 2.0 (the "License");
+    you may not use this file except in compliance with the License.
+    You may obtain a copy of the License at
+
+        http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing, software
+    distributed under the License is distributed on an "AS IS" BASIS,
+    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+    See the License for the specific language governing permissions and
+    limitations under the License.
+*/
+
+/**
+ * @defgroup BLE_PROTOCOL Bluetooth LE Protocol
+ * @brief   Portable parts of a Bluetooth LE peripheral.
+ * @details The code in @p os/various/ble uses neither a kernel nor the HAL. It
+ *          has no global state, all the state is in the objects that the caller
+ *          passes.
+ *
+ * @section ble_ll_1 Link Layer Core
+ * The link layer core, @p ble_ll.h, has the rules of one connection in the
+ * peripheral role. It decides when and on which channel to listen, what to
+ * answer, whether a packet is new and when the connection is lost. The owner
+ * of the connection operates the radio and moves the data.
+ *
+ * The functions of the link layer core use no kernel service and do not wait.
+ * They can be called from any context, also from interrupt handlers. Calls for
+ * the same connection must not overlap.
+ *
+ * The supported part of the Bluetooth Core Specification is:
+ * - LE 1M with packets of up to 27 octets.
+ * - One packet and its answer in each connection event, the MD bits are not
+ *   used. The peripheral does not use its latency, it listens in each event.
+ * - A packet with a wrong CRC counts as no packet. It is not answered, it does
+ *   not move the anchor point, and it is not the first packet that a new
+ *   connection needs within six events. The central sends it again in the next
+ *   event. This is a limitation, the specification asks for all three.
+ * - Flow control. An owner without room for a packet sets @p busy of the link.
+ *   A new packet is then answered but not acknowledged, and the central sends
+ *   it again. The packets behind it wait too, for example a channel map update
+ *   that must arrive before its instant, so an owner should not stay busy for
+ *   long.
+ * - Channel selection algorithms #1 and #2.
+ * - Connection updates and channel map updates. The receive window after a
+ *   connection update can be longer than the interval. Every second one is cut
+ *   then, so the first packet can be missed once. If no packet arrived for a
+ *   longer time before, one of a neighbouring event can be taken when it is on
+ *   the same channel, and the connection can stay out of step.
+ * - Feature exchange and version exchange when the central requests them. The
+ *   peripheral starts no procedure. @p LL_UNKNOWN_RSP, @p LL_FEATURE_RSP,
+ *   @p LL_REJECT_IND, @p LL_REJECT_EXT_IND and @p LL_PING_RSP are ignored, also
+ *   those that the specification wants to be answered as not supported.
+ * - Encryption is not supported, @p LL_ENC_REQ is rejected. Any other opcode
+ *   is answered with @p LL_UNKNOWN_RSP, and so is an update that is not valid.
+ * - @p LL_TERMINATE_IND ends the connection. An update whose instant has passed
+ *   ends it too, and so does a second one of the same kind before the instant
+ *   of the first, or a request that finds the queue of the responses full.
+ * .
+ * @section ble_ll_2 Sequence of a Connection
+ * A connection begins with bleLlConnect() and a received @p CONNECT_IND. The
+ * owner then does the following for each connection event:
+ * -# Ends the connection if bleLlExpired() returns @p true.
+ * -# Gets the channel and the receive window from bleLlNext().
+ * -# Fills the slot with the index from bleLlCandidate() if it is not
+ *    prepared: with a control response by bleLlTakeControl(), or else with its
+ *    own data or an empty packet.
+ * -# Sets @p busy of the link if it has no room for a packet, else clears it.
+ * -# Gets the headers of the possible answers from bleLlHeaders().
+ * -# Listens. A packet with a correct CRC is answered 150 microseconds after
+ *    its end with the slot and the header that its sequence bits select. A
+ *    packet that is longer than @p BLE_LL_PAYLOAD_SIZE, or a first packet that
+ *    selects the empty slot, is not valid and is not answered.
+ * -# Gives the packet to bleLlTrack(), or @p NULL if none was answered. Without
+ *    a fresh packet the event is complete.
+ * -# Gives a fresh control packet to bleLlControl(), with the counter of the
+ *    event that has just ended, and ends the connection if the result is
+ *    negative.
+ * .
+ * Times are microseconds of a free running 32-bit clock, like the one of the
+ * @ref HAL_BLE_RADIO. It can wrap at any time. The time of a packet is the
+ * time of its start, as the radio class reports it.
+ *
+ * @section ble_crypto_1 Cryptography
+ * Encrypted connections and pairing need three modules: @p ble_aes.h has the
+ * type of an AES-128 block encryption and an implementation of it in software,
+ * @p ble_ccm.h encrypts and authenticates packets, and @p ble_drbg.h computes
+ * random numbers from a secret seed.
+ *
+ * Call their functions from threads, not from interrupt handlers. A packet
+ * needs up to seven blocks, and a block in software takes about 10000
+ * instructions on an RV32 core, other interrupts would have to wait too long.
+ * Calls for the same generator must not overlap.
+ *
+ * The packets and the random numbers get the block encryption as a
+ * @p ble_aes_t object, bleAesEncrypt() or a function that uses a peripheral. It
+ * encrypts one block with the key of the call and returns when the result is in
+ * the buffer, which can be the one of the input. If it returns @p false the
+ * packet is not encrypted or decrypted, and the generator needs a new seed. If
+ * threads share the peripheral the function has to lock it.
+ *
+ * With a slow flash memory a build can run the software from RAM. It defines
+ * @p BLE_AES_CODE as the attributes of the functions, see ble_aes.h.
+ *
+ * The random numbers are only as good as the seed, and a seed must never be
+ * used twice. Each start makes and stores the seed of the next one, then erases
+ * all other seeds, and only then uses the generator for other things. A device
+ * without a seed must not pair and must not encrypt. The complete rules are in
+ * ble_drbg.h.
+ *
+ * @ingroup HAL_SUPPORT
+ */
