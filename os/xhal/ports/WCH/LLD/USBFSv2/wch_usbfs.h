@@ -18,9 +18,10 @@
  * @file    USBFSv2/wch_usbfs.h
  * @brief   WCH USBFS registers layout header.
  * @details Device mode registers of the full speed USB controller of the
- *          CH32X035 and CH32X033 (chapter 18), CH592 (chapter 17) and
- *          CH572 and CH570 (chapter 16).
- *          Endpoints 5 to 7 have their registers in a second bank.
+ *          CH32X035 and CH32X033 (chapter 18), CH32H417 (chapter 26), CH592
+ *          (chapter 17) and CH572 and CH570 (chapter 16).
+ *          Endpoints 5 to 7 have their registers in a second bank, except on
+ *          CH32H417 where the eight endpoints are together.
  * @note    This is not the USBFS controller of CH32V20x and CH32V205, whose
  *          endpoint registers are laid out differently.
  *
@@ -34,6 +35,33 @@
 /* Registry checks for robustness.*/
 #if !defined(WCH_USBFS_CH5)
 #error "WCH_USBFS_CH5 not defined in registry"
+#endif
+
+/* Variant of the CH32H417: a DMA address for each endpoint, endpoint four
+   included, and one control register for each direction. The two registers
+   are adjacent and are accessed as a single one of 16 bits, receive
+   direction in the high byte.*/
+#if !defined(WCH_USBFS_OTG)
+#define WCH_USBFS_OTG                   FALSE
+#endif
+
+/**
+ * @brief   Other IN endpoints disturb a control request.
+ * @details On some devices a transaction completed on another IN endpoint
+ *          during a control request without a data stage from the device is
+ *          taken for the status stage. Endpoint zero then gives no handshake
+ *          until the next SETUP packet and the request times out. If set to
+ *          @p TRUE the driver makes the other IN endpoints answer NAK until
+ *          the request is over.
+ * @note    Seen on CH32V205. Not checked on the other devices.
+ * @note    The application must not wait for an IN transfer of another
+ *          endpoint before it acknowledges such a request, the transfer
+ *          waits for the status stage. After a request acknowledged later
+ *          than the host waits for it the endpoints go on with the next
+ *          control request.
+ */
+#if !defined(WCH_USBFS_EP0_HOLD_IN)
+#define WCH_USBFS_EP0_HOLD_IN           FALSE
 #endif
 
 /**
@@ -66,7 +94,7 @@ typedef struct {
 #endif
 } wch_usbfs_ep_t;
 
-/* DMA registers have a four-byte stride on both variants. CH5 uses
+/* DMA registers have a four-byte stride on all the variants. CH5 uses
    a halfword SRAM offset and reserves the high halfword of each slot.*/
 #if WCH_USBFS_CH5 == TRUE
 typedef struct {
@@ -99,6 +127,14 @@ typedef struct {
   volatile uint8_t          UEP4_1_MOD;         /* 0x0C */
   volatile uint8_t          UEP2_3_MOD;         /* 0x0D */
   volatile uint8_t          UEP567_MOD;         /* 0x0E */
+#if WCH_USBFS_OTG == TRUE
+  volatile uint8_t          UEP7_MOD;           /* 0x0F */
+  wch_usbfs_dma_t           UEP_DMA[8];         /* 0x10, EP0...EP7 */
+  wch_usbfs_ep_t            UEP[8];             /* 0x30, EP0...EP7 */
+  volatile uint32_t         RESERVED50;         /* 0x50 */
+  volatile uint32_t         OTG_CR;             /* 0x54 */
+  volatile uint32_t         OTG_SR;             /* 0x58 */
+#else
   volatile uint8_t          RESERVED0F;         /* 0x0F */
   wch_usbfs_dma_t           UEP_DMA[4];         /* 0x10, EP0...EP3 */
   wch_usbfs_ep_t            UEP[5];             /* 0x20, EP0...EP4 */
@@ -107,6 +143,7 @@ typedef struct {
   volatile uint32_t         RESERVED60;         /* 0x60 */
   wch_usbfs_ep_t            UEP_H[3];           /* 0x64, EP5...EP7 */
   volatile uint32_t         UEPX_MOD;           /* 0x70 */
+#endif
 } wch_usbfs_t;
 
 #if WCH_USBFS_CH5 == TRUE
@@ -202,7 +239,7 @@ WCH_USBFS_ASSERT(offsetof(wch_usbfs_t, UEPX_MOD) == 0x70U);
  *          buffer is at the endpoint DMA address, with both the OUT buffer
  *          is there and the IN buffer follows it, 64 bytes later. Endpoint
  *          4 has no DMA address, its buffers follow the 64 bytes of
- *          endpoint zero in the same order.
+ *          endpoint zero in the same order, except on CH32H417.
  * @{
  */
 #define USBFS_UEP1_TX_EN                (1U << 6)
@@ -213,12 +250,21 @@ WCH_USBFS_ASSERT(offsetof(wch_usbfs_t, UEPX_MOD) == 0x70U);
 #define USBFS_UEP2_RX_EN                (1U << 3)
 #define USBFS_UEP3_TX_EN                (1U << 6)
 #define USBFS_UEP3_RX_EN                (1U << 7)
+#if WCH_USBFS_OTG == TRUE
+#define USBFS_UEP5_TX_EN                (1U << 2)
+#define USBFS_UEP5_RX_EN                (1U << 3)
+#define USBFS_UEP6_TX_EN                (1U << 6)
+#define USBFS_UEP6_RX_EN                (1U << 7)
+#define USBFS_UEP7_TX_EN                (1U << 2)
+#define USBFS_UEP7_RX_EN                (1U << 3)
+#else
 #define USBFS_UEP5_TX_EN                (1U << 0)
 #define USBFS_UEP5_RX_EN                (1U << 1)
 #define USBFS_UEP6_TX_EN                (1U << 2)
 #define USBFS_UEP6_RX_EN                (1U << 3)
 #define USBFS_UEP7_TX_EN                (1U << 4)
 #define USBFS_UEP7_RX_EN                (1U << 5)
+#endif
 /** @} */
 
 /**
@@ -231,6 +277,14 @@ WCH_USBFS_ASSERT(offsetof(wch_usbfs_t, UEPX_MOD) == 0x70U);
 #define USBFS_EP_T_RES_ACK              (0U << 0)   /**< Sends data.        */
 #define USBFS_EP_T_RES_NAK              (2U << 0)   /**< Answers NAK.       */
 #define USBFS_EP_T_RES_STALL            (3U << 0)   /**< Answers STALL.     */
+#if WCH_USBFS_OTG == TRUE
+#define USBFS_EP_R_RES_MASK             (3U << 8)
+#define USBFS_EP_R_RES_ACK              (0U << 8)   /**< Accepts data.      */
+#define USBFS_EP_R_RES_NAK              (2U << 8)   /**< Answers NAK.       */
+#define USBFS_EP_R_RES_STALL            (3U << 8)   /**< Answers STALL.     */
+#define USBFS_EP_T_TOG                  (1U << 2)   /**< Sends DATA1.       */
+#define USBFS_EP_R_TOG                  (1U << 10)  /**< Expects DATA1.     */
+#else
 #define USBFS_EP_R_RES_MASK             (3U << 2)
 #define USBFS_EP_R_RES_ACK              (0U << 2)   /**< Accepts data.      */
 #define USBFS_EP_R_RES_NAK              (2U << 2)   /**< Answers NAK.       */
@@ -238,6 +292,7 @@ WCH_USBFS_ASSERT(offsetof(wch_usbfs_t, UEPX_MOD) == 0x70U);
 #define USBFS_EP_TOG_AUTO               (1U << 4)   /**< Not EP0 and EP4.   */
 #define USBFS_EP_T_TOG                  (1U << 6)   /**< Sends DATA1.       */
 #define USBFS_EP_R_TOG                  (1U << 7)   /**< Expects DATA1.     */
+#endif
 /** Transmit direction bits.*/
 #define USBFS_EP_T_MASK                 (USBFS_EP_T_TOG | USBFS_EP_T_RES_MASK)
 /** Receive direction bits.*/
