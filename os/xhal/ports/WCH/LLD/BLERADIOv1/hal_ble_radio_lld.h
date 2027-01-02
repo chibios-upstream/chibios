@@ -25,12 +25,13 @@
  *          close later than asked by up to @p BLE_RADIO_TIME_ERROR.
  * @note    The driver allows for an interrupt held off by the system tick of
  *          a release build: 80us on a CH572, 40us on a CH585 or CH587 and
- *          56us on a CH592. An operation whose interrupt comes later can end
- *          with @p BLE_RADIO_STATUS_LATE, its reply is then not sent, and a
- *          window closes later by the same time. The start of a packet is
- *          taken in that interrupt too: it is reported late by the whole
- *          delay and nothing tells, the operation can end as done. A delay
- *          that is allowed for is part of @p BLE_RADIO_TIME_ERROR. Kernel
+ *          56us on a CH592. Before a reply a CH572 allows for 45us only, a tick
+ *          that wakes a thread can take longer. An operation whose interrupt
+ *          comes later can end with @p BLE_RADIO_STATUS_LATE, its reply is then
+ *          not sent, and a window closes later by the same time. The start of a
+ *          packet is taken in that interrupt too: it is reported late by the
+ *          whole delay and nothing tells, the operation can end as done. A
+ *          delay that is allowed for is part of @p BLE_RADIO_TIME_ERROR. Kernel
  *          checks can cause a longer one: with them the tick of NIL takes
  *          93us on a CH592 at 60MHz.
  * @note    The engine goes on by itself. If its interrupt is held off for
