@@ -191,7 +191,7 @@ static uint32_t sdc_get_slice(const uint32_t *data, uint32_t end,
   startidx = start / 32U;
   startoff = start % 32U;
   endidx   = end / 32U;
-  endmask  = ((uint32_t)1U << ((end % 32U) + 1U)) - 1U;
+  endmask  = 0xFFFFFFFFU >> (31U - (end % 32U));
 
   if (startidx < endidx) {
     return (data[startidx] >> startoff) |
@@ -1379,7 +1379,7 @@ bool sdcRead(void *ip, uint32_t startblk, uint8_t *buf, uint32_t n) {
   }
 
   self->errors = SDC_NO_ERROR;
-#if STM32_SDC_SDMMC_UNALIGNED_SUPPORT
+#if SDC_LLD_UNALIGNED_SUPPORT == TRUE
   if ((((uintptr_t)buf) & 3U) != 0U) {
     while (n > 0U) {
       if (sdc_sync_read_aligned(self, startblk, self->buf, 1U)) {
@@ -1424,7 +1424,7 @@ bool sdcWrite(void *ip, uint32_t startblk, const uint8_t *buf, uint32_t n) {
   }
 
   self->errors = SDC_NO_ERROR;
-#if STM32_SDC_SDMMC_UNALIGNED_SUPPORT
+#if SDC_LLD_UNALIGNED_SUPPORT == TRUE
   if ((((uintptr_t)buf) & 3U) != 0U) {
     while (n > 0U) {
       memcpy(self->buf, buf, MMCSD_BLOCK_SIZE);

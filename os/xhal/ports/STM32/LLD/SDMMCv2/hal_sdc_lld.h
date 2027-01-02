@@ -118,6 +118,11 @@
 #error "STM32_SDMMC2CLK must not exceed STM32_SDMMC_MAXCLK"
 #endif
 
+/**
+ * @brief   Support for unaligned buffers in the synchronous API.
+ */
+#define SDC_LLD_UNALIGNED_SUPPORT           STM32_SDC_SDMMC_UNALIGNED_SUPPORT
+
 /*===========================================================================*/
 /* Driver data structures and types.                                         */
 /*===========================================================================*/

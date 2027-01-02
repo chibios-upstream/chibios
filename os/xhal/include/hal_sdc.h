@@ -616,15 +616,6 @@ struct hal_sdc_driver {
 };
 /** @} */
 
-#if !defined(__DOXYGEN__)
-#if STM32_SDC_USE_SDMMC1
-extern hal_sdc_driver_c SDCD1;
-#endif
-#if STM32_SDC_USE_SDMMC2
-extern hal_sdc_driver_c SDCD2;
-#endif
-#endif
-
 /*===========================================================================*/
 /* External declarations.                                                    */
 /*===========================================================================*/

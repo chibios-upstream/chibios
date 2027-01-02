@@ -523,6 +523,7 @@
  * | ICU | ICUD1 to ICUD5, ICUD8 on TIM1 to TIM5, TIM8 | TIMv1 | - |
  * | PAL | Ports A to E, EXTI lines | GPIOv1 | - |
  * | PWM | PWMD1 to PWMD5, PWMD8 on TIM1 to TIM5, TIM8 | TIMv1 | - |
+ * | SDC | SDCD1 | SDIOv1 | DMA2 channel 4 |
  * | SIO | SIOD1 to SIOD10 | USARTv1 | - |
  * | SPI | SPID1 to SPID3 | SPIv1 | DMA1 2 to 5, DMA2 1 and 2 |
  * | TRNG | TRNGD1 | RNGv1 | - |
@@ -543,6 +544,13 @@
  *   `ethCH32GetFactoryAddressX()` returns the address programmed by WCH.
  * - **I2C** uses PB6 for SCL and PB7 for SDA, with `AFIO_PCFR1_I2C_RM` set
  *   PB8 and PB9. See the notes on I2Cv1 above.
+ * - **SDC** divides HCLK by 257 at most, 778 kHz with a 200 MHz HCLK. The
+ *   specification allows 400 kHz while the card is identified. The pins are
+ *   push-pull alternate outputs, CMD and the data lines need pull-up
+ *   resistors. With the Ethernet MAC clock on, D0 and D1 move from PC8 and
+ *   PC9 to PB14 and PB15. The CH32V407KEU6 has no SDIO. The application or
+ *   the board file provides `sdc_lld_is_card_inserted()` and
+ *   `sdc_lld_is_write_protected()`.
  * - **SPI master** divides PCLK in another way when `SPI_HSCR_HSRXEN` is set
  *   in the `hscr` field: the codes of the `BR` field give 2, 3, 4 and so on up
  *   to 9, not the powers of two of the `SPI_CTLR1_BR_DIV_xxx` names. Without
