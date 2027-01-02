@@ -66,6 +66,11 @@ static uint16_t both_edges[PAL_CH5_EVENT_COUNT / 16U];
 static CH5_GPIOIRQ_TypeDef *gpio_irq(ioportid_t port) {
 
 #if defined(CH5_GPIOB_MASK)
+#if defined(CH5_GPIOC_MASK)
+  if (port == GPIOC) {
+    return GPIOC_IRQ;
+  }
+#endif
   return port == GPIOA ? GPIOA_IRQ : GPIOB_IRQ;
 #else
   (void)port;
@@ -128,6 +133,12 @@ void _pal_lld_init(void) {
 #if defined(CH5_GPIOB_MASK)
   GPIOB_IRQ->EN = 0U;
   both_edges[1] = 0U;
+#endif
+#if defined(CH5_GPIOC_MASK)
+  /* All 32 bits, a program that ran before can have left the interrupts of
+     PC16 and PC17 enabled.*/
+  CH5_GPIOC_IRQ_EN = 0U;
+  both_edges[2] = 0U;
 #endif
   for (i = 0U; i < PAL_CH5_EVENT_COUNT; i++) {
     _pal_init_event(i);
@@ -247,7 +258,8 @@ void _pal_lld_enablepadevent(ioportid_t port, iopadid_t pad,
   irq->IF = bit;
 #if CH5_GPIO_SOFT_EDGES == TRUE
   /* CH582 and CH585 have no EDGE_TYPE register. Arm the opposite polarity
-     on each service instead of touching the reserved offsets.*/
+     on each service instead of touching the reserved offsets. The CH587
+     is served in the same way.*/
   if (mode == PAL_EVENT_MODE_BOTH_EDGES) {
 #else
   if ((mode == PAL_EVENT_MODE_BOTH_EDGES) &&
@@ -306,7 +318,7 @@ bool _pal_lld_ispadeventenabled(ioportid_t port, iopadid_t pad) {
 void _pal_lld_serve_interrupt(ioportid_t port) {
   CH5_GPIOIRQ_TypeDef *irq = gpio_irq(port);
 #if defined(CH5_GPIOB_MASK)
-  unsigned index = port == GPIOA ? 0U : 16U;
+  unsigned index = PAL_CH5_EVENT_BASE(port);
 #else
   unsigned index = 0U;
 #endif

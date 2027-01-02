@@ -36,12 +36,14 @@
  * @{
  */
 /*
- * GPIO units.
+ * GPIO units, GPIOC on the CH587 only.
  */
 #define CH5_GPIOA_HANDLER           Vector44
 #define CH5_GPIOA_NUMBER            17U
 #define CH5_GPIOB_HANDLER           Vector48
 #define CH5_GPIOB_NUMBER            18U
+#define CH5_GPIOC_HANDLER           Vector5C
+#define CH5_GPIOC_NUMBER            23U
 
 /*
  * Radio link engine.
@@ -72,8 +74,8 @@
  */
 /**
  * @brief   GPIO interrupt priority level setting.
- * @details The priority is shared by the GPIOA and GPIOB vectors, used
- *          when PAL events are enabled.
+ * @details The priority is shared by the vectors of all the GPIO ports,
+ *          used when PAL events are enabled.
  * @note    The default is 6.
  */
 #if !defined(CH5_IRQ_GPIO_PRIORITY) || defined(__DOXYGEN__)
