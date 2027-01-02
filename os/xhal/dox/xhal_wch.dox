@@ -144,6 +144,20 @@
  *   512 KiB of flash. `ch32_clock_init()` halts with `ramsize` if the image is
  *   linked for RAM that the device has given to the flash. The flash above the
  *   zero wait part, up to 992 KiB, is not in the linker scripts.
+ * - **CH32V467** is the CH32V407 with 4 or 8 MiB of PSRAM in the package. It
+ *   uses the same platform, drivers and linker scripts. Define `CH32V467RE`,
+ *   `CH32V467VE` or `CH32V467WE` as the MCU type. The PSRAM supply takes the
+ *   pad of PD8 on the RET6 and WEU6 and of PE7 on the VET6, do not use these
+ *   pins.
+ *   Set `CH32_PSRAM_ENABLED` to have `ch32_clock_init()` start the PSRAM at
+ *   0x80000000, it halts with `psram` if the memory does not answer. The
+ *   PSRAM is clocked by the system clock without a divider, so the 400 MHz of
+ *   the EVT configuration cannot be used: select 200 MHz with
+ *   `CH32_PLLMULX2_VALUE` 16 and `CH32_HPRE_DIV1`, HCLK stays at 200 MHz.
+ *   Lots marked for 300 MHz need `CH32_PSRAMCLK_MAX` too. Lots with a zero as
+ *   fifth last character of the lot number do not support byte writes or code
+ *   in the PSRAM. The linker scripts place nothing there, give it to
+ *   `chHeapObjectInit()` for example. `testxhal/PSRAM` checks it.
  * - **CH32X035** uses the 48 MHz internal oscillator. `ch32_clock_init()`
  *   raises flash wait states, changes `HPRE` and applies the final wait
  *   states while preserving oscillator calibration.
@@ -195,6 +209,20 @@
  *   the board, an unpowered source or a failed readback calls
  *   `chSysHalt()`. Read `ch0.dbg.panic_msg` with the debugger, it points
  *   to `CH572 clock` or `CH570 clock`.
+ * - **Loops in flash on the CH572 and CH570** run from a buffer in the core.
+ *   `crt0_qingke.S` turns this loop acceleration on with bit 3 of
+ *   `CSR_CORECFGR`, the WCH startup code leaves it off. A loop of up to 128
+ *   bytes then no longer waits for the serial flash, a loop of up to 256
+ *   bytes waits less. Set `UADEFS = -DCRT0_CORECFGR_INIT=0x25` in the
+ *   makefile to leave it off. The buffer is not emptied when flash is
+ *   erased or programmed, and `fence.i` does not empty it either: the core
+ *   can go on with the old loop. Code that programs flash has to clear the
+ *   bit after the last write and then restore the register, before it leaves
+ *   SRAM and with interrupts masked: `csrr t0, 0xBC0`, `csrci 0xBC0, 8`,
+ *   `csrw 0xBC0, t0`. The bit then stays off in an image that leaves it
+ *   off. Writing the same value again does not empty the buffer. So do not
+ *   rely on the startup code when a debugger starts a new image without a
+ *   reset. A reset clears the bit too.
  *
  * Kernel tests assume reset clocks of 8 MHz on the CH32V205 and CH32X035,
  * 20 MHz on the CH32V407, 6.4 MHz on CH582 and CH592 and 5.33 MHz on CH585.
@@ -298,7 +326,11 @@
  *   interrupt and DMA controls. Reading `STATR` then `DATAR` clears idle
  *   and receive errors and can consume a byte. Avoid independent register
  *   reads, including automatic debugger refresh. `TXE` allows a refill.
- *   Wait for `TC` before changing a half-duplex direction.
+ *   Wait for `TC` before changing a half-duplex direction. After setting a
+ *   callback write the event enable mask, even if it does not change: enabled
+ *   RX events whose interrupt was served without a callback are notified
+ *   then, if they are still pending. Setting the callback alone does not
+ *   notify them.
  * - **TIMv1 on V205 and X035** has the GPT, ICU and PWM drivers. The V205 has
  *   TIM1 to TIM4, the counter of TIM4 has 32 bits. The signals of TIM1 are
  *   AF0, those of TIM2 to TIM4 are AF1, capture inputs included: use
@@ -319,7 +351,8 @@
  *   `xmcuconf.h`. The injected groups are not supported.
  * - **CANv1 on V205** drives CAN1 as `CAND1`. Parts whose lot number has a
  *   zero as fifth digit have no CAN. The time segment 2 and the jump width
- *   go up to 16 time units, on the V407 up to 8 and 4.
+ *   go up to 16 time units, on the V407 up to 8 and 4. On both, frames that
+ *   arrive before `drvStart()` has returned can be discarded.
  * - **SPIv1 on V205 and X035** drives SPI1 and SPI2 as `SPID1` and `SPID2`
  *   on the V205, SPI1 as `SPID1` on the X035. SPI1 takes the DMA1 channels 2
  *   and 3, SPI2 the channels 4 and 5. On the V205 the signals are AF5, inputs
@@ -328,6 +361,28 @@
  *   `CH32_IRQ_SPI2_PRIORITY` in `xmcuconf.h`, the driver defaults do not fit.
  *   WCH requires CPOL=1, SPI mode 2 or 3, on both devices for a slave that
  *   transmits, a slave that only receives can use any mode.
+ *   Received frames are lost if other channels of the DMA controller keep the
+ *   receive channel waiting for too long. The driver looks for it every 2 ms,
+ *   or every system tick if that is longer. If frames are missing at the end
+ *   of a master transfer in two checks, it ends the transfer with an error:
+ *   the callback sees `HAL_DRV_STATE_ERROR`, the synchronous functions return
+ *   `MSG_RESET`. Slave and circular transfers are not checked. Set
+ *   `CH32_SPI_SPI1_DMA_PRIORITY` above the priority of the other channels in
+ *   order to make a loss less likely.
+ * - **I2Cv1** is a master, up to 400 kHz, on the V205 as `I2CD1` and `I2CD2`,
+ *   on the V407 and the X035 as `I2CD1`. I2C1 takes the DMA1 channels 6 and 7,
+ *   I2C2 the channels 4 and 5, which are those of SPI2. The lines need external
+ *   pull-up resistors. The pads are open drain alternate outputs, on the V205
+ *   with AF7. The X035 has no open drain pads, there the pads are push-pull
+ *   alternate outputs as in the WCH examples, PA10 for SCL and PA11 for SDA
+ *   without a remap. The V205 has the interrupt priorities 0 to 3 only, set
+ *   `CH32_IRQ_I2C1_PRIORITY` and `CH32_IRQ_I2C2_PRIORITY` in `xmcuconf.h`.
+ *   The end of a transfer is signaled when its STOP is requested. A transfer
+ *   started right after that can return `HAL_RET_HW_BUSY`, try it again. After
+ *   a timeout stop the driver and start it again. A slave that was interrupted
+ *   in a read can hold SDA low, then every transfer returns `HAL_RET_HW_BUSY`.
+ *   Stop the driver, make SCL an output and clock it up to nine times until SDA
+ *   is high, then set the pads back and start the driver.
  * - **UARTv1 on CH5xx** has an eight-byte FIFO with a four-byte receive
  *   trigger. `MCR` gates interrupt output. Reading `LSR` consumes error
  *   flags, so the driver saves them even when checking TX. `THRE` signals
@@ -345,12 +400,14 @@
  *   test needs a wire or a host.
  * - **SRAM use on CH5xx** follows `CH5_SIO_COMPACT_FROM` in
  *   `cfg/xmcuconf.h`. At this HCLK and above only the FIFO read and the
- *   interrupt service run from SRAM and the rest of the fast path runs
- *   from flash. The CH572 and CH570 default is 60 MHz, so the split applies
- *   to both PLL profiles. Set it to zero to keep the reads, writes, status
- *   checks and interrupt service of the driver in SRAM, as the CH582, CH585
- *   and CH592 defaults do. The interrupt entry of the kernel and the error
- *   and enable functions of the driver still run from flash.
+ *   interrupt service run from SRAM. The rest of the fast path runs from
+ *   flash, including the code that wakes the threads and calls the callback
+ *   at the end of the interrupt service. The CH572 and CH570 default is
+ *   60 MHz, so the split applies to both PLL profiles. Set it to zero to
+ *   keep the reads, writes, status checks and interrupt service of the
+ *   driver in SRAM, as the CH582, CH585 and CH592 defaults do. The interrupt
+ *   entry of the kernel and the error and enable functions of the driver
+ *   still run from flash.
  *
  * @section wch_radio Using the CH5xx Bluetooth LE radio
  *
@@ -422,8 +479,10 @@
  *   two packet sizes for OUT, rounding each allocation up to four bytes.
  *   The demo sets `CH32_USB_USBHS_BUFFERS_SIZE` to 16 bytes.
  * - **V407** uses the same driver on USBHS1, PA11 (D-) and PA12 (D+), as
- *   `USBD1`. USBHS2 is not supported. The PLL reference is the undivided
- *   HSE, which must be 20, 24, 25 or 32 MHz.
+ *   `USBD1`, and on USBHS2, PB6 (D-) and PB7 (D+), as `USBD2`. The
+ *   CH32V407RET6 has no USBHS2. Both can be used together, each one has its
+ *   own buffers and the speed setting applies to both. The PLL reference is
+ *   the undivided HSE, which must be 20, 24, 25 or 32 MHz.
  * - **X035 HID1K** uses USBFS on PC17 (D+) and PC16 (D-). Match
  *   `CH32_USB_USBFS_VDD_5V` to MCU VDD. Use `TRUE` above 4 V as in the
  *   demo. `FALSE` is for 3.3 V and bypasses the regulator, which would
@@ -487,15 +546,18 @@
  * | ----- | ------- | ---------------- | --- |
  * | ADC | ADCD1, ADCD2 | ADCv1 | DMA1 channels 12 and 13 |
  * | CAN | CAND1 | CANv1 | - |
+ * | DAC | DACD1, DACD2 on the channels of DAC1 | DACv1 | DMA2 channels 3 and 4 |
  * | ETH | ETHD1 | ETHv1 | Own descriptors |
  * | GPT | GPTD1 to GPTD8 on TIM1 to TIM8 | TIMv1 | - |
+ * | I2C | I2CD1 | I2Cv1 | DMA1 channels 6 and 7 |
+ * | I2S | I2SD2, I2SD3 | SPIv1 | As the SPI |
  * | ICU | ICUD1 to ICUD5, ICUD8 on TIM1 to TIM5, TIM8 | TIMv1 | - |
  * | PAL | Ports A to E, EXTI lines | GPIOv1 | - |
  * | PWM | PWMD1 to PWMD5, PWMD8 on TIM1 to TIM5, TIM8 | TIMv1 | - |
  * | SIO | SIOD1 to SIOD10 | USARTv1 | - |
  * | SPI | SPID1 to SPID3 | SPIv1 | DMA1 2 to 5, DMA2 1 and 2 |
  * | TRNG | TRNGD1 | RNGv1 | - |
- * | USB | USBD1 on USBHS1 | USBHSv2 | Own buffers |
+ * | USB | USBD1 on USBHS1, USBD2 on USBHS2 | USBHSv2 | Own buffers |
  * | WDG | WDGD1 | IWDGv1 | - |
  *
  * Points to check in an application:
@@ -503,14 +565,22 @@
  * - **ADC** takes its clock from PCLK2, `CH32_ADC_ADCPRE` selects the divider.
  *   The temperature sensor and the internal reference are on ADC1 only. The
  *   dual modes and the injected groups are not supported.
+ * - **I2S** receives or transmits, not both at the same time. The clock comes from
+ *   the USBHS PLL divided by 4 or, with CH32_I2S2SRC and CH32_I2S3SRC, from a
+ *   SYSCLK of up to 200MHz: at 400MHz the units do not work reliably. A slave
+ *   starts at a frame boundary. An I2S unit cannot be used by the SPI driver.
  * - **ETH** uses the internal PHY and needs a 25 MHz HSE. The buffers and
  *   the descriptors are in RAM and are sized by the `CH32_ETH_xxx` settings.
  *   `ethCH32GetFactoryAddressX()` returns the address programmed by WCH.
+ * - **I2C** uses PB6 for SCL and PB7 for SDA, with `AFIO_PCFR1_I2C_RM` set
+ *   PB8 and PB9. See the notes on I2Cv1 above.
  * - **SPI master** divides PCLK in another way when `SPI_HSCR_HSRXEN` is set
  *   in the `hscr` field: the codes of the `BR` field give 2, 3, 4 and so on up
  *   to 9, not the powers of two of the `SPI_CTLR1_BR_DIV_xxx` names. Without
  *   the bit the data read at 50 MHz is wrong, at 25 MHz it is right.
- * - **SPI** divides PCLK by 256 at most, 781 kHz with a 200 MHz PCLK.
+ * - **SPI** divides PCLK by 256 at most, 781 kHz with a 200 MHz PCLK. A
+ *   master transfer that lost received frames, because other DMA channels kept
+ *   the receive channel waiting, ends with an error.
  * - **WDG** cannot be stopped once it is started.
  *
  * The low power modes, the window watchdog, the backup registers, the

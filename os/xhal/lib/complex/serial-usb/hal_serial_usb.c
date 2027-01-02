@@ -49,9 +49,9 @@ static void sdu_add_flags_i(SerialUSBDriver *self, chnflags_t flags) {
   chEvtBroadcastFlagsI(&self->event, flags);
 }
 
-static void sdu_resume_tx_waiter_i(SerialUSBDriver *self, msg_t msg) {
+static void sdu_resume_tx_waiters_i(SerialUSBDriver *self, msg_t msg) {
 
-  chThdResumeI(&self->txsync, msg);
+  chThdDequeueAllI(&self->txsync, msg);
 }
 
 static bool sdu_is_usb_active_x(SerialUSBDriver *self) {
@@ -63,15 +63,21 @@ static bool sdu_is_usb_active_x(SerialUSBDriver *self) {
          self->connected;
 }
 
-static size_t sdu_tx_collect_i(SerialUSBDriver *self, size_t n) {
-  size_t i;
+/* Wakes the threads waiting on a queue after n bytes have been moved, one
+   thread for each byte at most.*/
+static void sdu_wakeup_i(io_queue_t *qp, size_t n) {
+  threads_queue_t *tqp = &qp->q_waiting;
 
-  for (i = 0U; i < n; i++) {
-    msg_t msg = oqGetI(&self->oqueue);
-
-    chDbgAssert(msg >= MSG_OK, "queue unexpectedly empty");
-    self->txbuf[i] = (uint8_t)msg;
+  while ((n > 0U) && !chThdQueueIsEmptyI(tqp)) {
+    chThdDequeueNextI(tqp, MSG_OK);
+    n--;
   }
+}
+
+static size_t sdu_tx_collect_i(SerialUSBDriver *self, size_t n) {
+
+  n = qReadI(&self->oqueue.q_queue, self->txbuf, n);
+  sdu_wakeup_i(&self->oqueue, n);
 
   return n;
 }
@@ -150,24 +156,23 @@ static void sdu_data_transmitted_i(SerialUSBDriver *self,
     }
 #endif
     sdu_add_flags_i(self, CHN_FL_TX_END);
-    sdu_resume_tx_waiter_i(self, MSG_OK);
+    sdu_resume_tx_waiters_i(self, MSG_OK);
   }
 }
 
 static void sdu_data_received_i(SerialUSBDriver *self,
                                 hal_usb_driver_c *usbp,
                                 usbep_t ep) {
-  size_t i;
   size_t n;
 
   n = usbGetReceiveTransactionSizeX(usbp, ep);
-  for (i = 0U; i < n; i++) {
-    if (iqPutI(&self->iqueue, self->rxbuf[i]) != MSG_OK) {
-      sdu_add_flags_i(self, CHN_FL_BUFFER_FULL_ERR);
-      break;
-    }
-  }
   if (n > 0U) {
+    size_t done = qWriteI(&self->iqueue.q_queue, self->rxbuf, n);
+
+    sdu_wakeup_i(&self->iqueue, done);
+    if (done < n) {
+      sdu_add_flags_i(self, CHN_FL_BUFFER_FULL_ERR);
+    }
     sdu_add_flags_i(self, CHN_FL_RX_NOTEMPTY);
   }
   self->rx_busy = false;
@@ -180,9 +185,14 @@ static void sdu_reset_queues_i(SerialUSBDriver *self, msg_t msg) {
   self->connected = false;
   self->tx_busy = false;
   self->rx_busy = false;
+
+  /* Without a connection nobody can wait on the queues or write data, also
+     not a thread that is just about to do it.*/
+  ioqSuspendX(&self->iqueue);
+  ioqSuspendX(&self->oqueue);
   iqResetI(&self->iqueue);
   oqResetI(&self->oqueue);
-  sdu_resume_tx_waiter_i(self, msg);
+  sdu_resume_tx_waiters_i(self, msg);
 }
 
 static void sdu_inotify(io_queue_t *qp) {
@@ -332,7 +342,7 @@ void sduStop(void *ip) {
 static size_t __sdu_chn_write_impl(void *ip, const uint8_t *bp, size_t n) {
   hal_serial_usb_driver_c *self = oopIfGetOwner(hal_serial_usb_driver_c, ip);
 
-  if ((self->state != SDU_READY) || (self->config == NULL) || !self->connected) {
+  if ((self->state != SDU_READY) || (self->config == NULL)) {
     return 0U;
   }
 
@@ -356,9 +366,6 @@ static size_t __sdu_chn_read_impl(void *ip, uint8_t *bp, size_t n) {
   if ((self->state != SDU_READY) || (self->config == NULL)) {
     return 0U;
   }
-  if (!self->connected && iqIsEmptyI(&self->iqueue)) {
-    return 0U;
-  }
 
   return iqReadTimeout(&self->iqueue, bp, n, TIME_INFINITE);
 }
@@ -374,7 +381,7 @@ static size_t __sdu_chn_read_impl(void *ip, uint8_t *bp, size_t n) {
 static int __sdu_chn_put_impl(void *ip, uint8_t b) {
   hal_serial_usb_driver_c *self = oopIfGetOwner(hal_serial_usb_driver_c, ip);
 
-  if ((self->state != SDU_READY) || (self->config == NULL) || !self->connected) {
+  if ((self->state != SDU_READY) || (self->config == NULL)) {
     return STM_RESET;
   }
 
@@ -392,9 +399,6 @@ static int __sdu_chn_get_impl(void *ip) {
   hal_serial_usb_driver_c *self = oopIfGetOwner(hal_serial_usb_driver_c, ip);
 
   if ((self->state != SDU_READY) || (self->config == NULL)) {
-    return STM_RESET;
-  }
-  if (!self->connected && iqIsEmptyI(&self->iqueue)) {
     return STM_RESET;
   }
 
@@ -437,7 +441,7 @@ static size_t __sdu_chn_writet_impl(void *ip, const uint8_t *bp, size_t n,
                                     sysinterval_t timeout) {
   hal_serial_usb_driver_c *self = oopIfGetOwner(hal_serial_usb_driver_c, ip);
 
-  if ((self->state != SDU_READY) || (self->config == NULL) || !self->connected) {
+  if ((self->state != SDU_READY) || (self->config == NULL)) {
     return 0U;
   }
 
@@ -466,9 +470,6 @@ static size_t __sdu_chn_readt_impl(void *ip, uint8_t *bp, size_t n,
   if ((self->state != SDU_READY) || (self->config == NULL)) {
     return 0U;
   }
-  if (!self->connected && iqIsEmptyI(&self->iqueue)) {
-    return 0U;
-  }
 
   return iqReadTimeout(&self->iqueue, bp, n, timeout);
 }
@@ -490,7 +491,7 @@ static size_t __sdu_chn_readt_impl(void *ip, uint8_t *bp, size_t n,
 static msg_t __sdu_chn_putt_impl(void *ip, uint8_t b, sysinterval_t timeout) {
   hal_serial_usb_driver_c *self = oopIfGetOwner(hal_serial_usb_driver_c, ip);
 
-  if ((self->state != SDU_READY) || (self->config == NULL) || !self->connected) {
+  if ((self->state != SDU_READY) || (self->config == NULL)) {
     return STM_RESET;
   }
 
@@ -514,9 +515,6 @@ static msg_t __sdu_chn_gett_impl(void *ip, sysinterval_t timeout) {
   hal_serial_usb_driver_c *self = oopIfGetOwner(hal_serial_usb_driver_c, ip);
 
   if ((self->state != SDU_READY) || (self->config == NULL)) {
-    return STM_RESET;
-  }
-  if (!self->connected && iqIsEmptyI(&self->iqueue)) {
     return STM_RESET;
   }
 
@@ -560,7 +558,9 @@ static msg_t __sdu_chn_ctl_impl(void *ip, unsigned int operation, void *arg) {
   case CHN_CTL_NOP:
     chDbgCheck(arg == NULL);
     return HAL_RET_SUCCESS;
-  case CHN_CTL_TX_WAIT:
+  case CHN_CTL_TX_WAIT: {
+    msg_t msg;
+
     chDbgCheck(arg == NULL);
     chSysLock();
     if ((self->state != SDU_READY) || (self->config == NULL) ||
@@ -572,12 +572,10 @@ static msg_t __sdu_chn_ctl_impl(void *ip, unsigned int operation, void *arg) {
       chSysUnlock();
       return MSG_OK;
     }
-    self->txsync = NULL;
-    {
-      msg_t msg = chThdSuspendTimeoutS(&self->txsync, TIME_INFINITE);
-      chSysUnlock();
-      return msg;
-    }
+    msg = chThdEnqueueTimeoutS(&self->txsync, TIME_INFINITE);
+    chSysUnlock();
+    return msg;
+  }
   default:
     break;
   }
@@ -644,7 +642,11 @@ void *__sdu_objinit_impl(void *ip, const void *vmt,
   self->last_txsize = 0U;
   self->tx_busy = false;
   self->rx_busy = false;
-  self->txsync = NULL;
+  chThdQueueObjectInit(&self->txsync);
+
+  /* There is no connection yet.*/
+  ioqSuspendX(&self->iqueue);
+  ioqSuspendX(&self->oqueue);
 
   return self;
 }
@@ -691,12 +693,15 @@ void __sdu_unbind_impl(void *ip) {
 void __sdu_configured_impl(void *ip) {
   hal_serial_usb_driver_c *self = (hal_serial_usb_driver_c *)ip;
 
-  iqResetI(&self->iqueue);
-  oqResetI(&self->oqueue);
+  /* Before the reset, which can start a receive through the callback.*/
   self->last_txsize = 0U;
   self->tx_busy = false;
   self->rx_busy = false;
+  iqResetI(&self->iqueue);
+  oqResetI(&self->oqueue);
   sdu_add_flags_i(self, CHN_FL_CONNECTED);
+  ioqResumeX(&self->iqueue);
+  ioqResumeX(&self->oqueue);
   (void)sdu_start_receive_i(self);
 }
 
@@ -723,6 +728,8 @@ void __sdu_wakehook_impl(void *ip) {
   hal_serial_usb_driver_c *self = (hal_serial_usb_driver_c *)ip;
 
   sdu_add_flags_i(self, CHN_FL_CONNECTED);
+  ioqResumeX(&self->iqueue);
+  ioqResumeX(&self->oqueue);
   (void)sdu_start_receive_i(self);
 }
 
