@@ -77,6 +77,13 @@
 #define CH5_RADIO_TYPE              585U
 #endif
 #define CH5_RADIO_RAM_BASE          0x20000000U
+
+/* Watchdog attributes. The driver has not been tried on the CH585.*/
+#if defined(CH587W)
+#define CH5_HAS_WDOG                TRUE
+#else
+#define CH5_HAS_WDOG                FALSE
+#endif
 /** @} */
 
 #endif /* CH5_REGISTRY_H */

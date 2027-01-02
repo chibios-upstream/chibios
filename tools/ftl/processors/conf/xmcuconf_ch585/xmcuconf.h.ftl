@@ -56,4 +56,7 @@
 #define CH5_IRQ_GPIO_PRIORITY               ${doc.CH5_IRQ_GPIO_PRIORITY!"6"}
 #define QINGKE_ST_IRQ_PRIORITY              ${doc.QINGKE_ST_IRQ_PRIORITY!"4"}
 
+/* Watchdog, CH587W only.*/
+#define CH5_WDG_USE_WDOG                    ${doc.CH5_WDG_USE_WDOG!"FALSE"}
+
 #endif /* XMCUCONF_H */

@@ -74,6 +74,9 @@
 #endif
 #define CH5_RADIO_TYPE              572U
 #define CH5_RADIO_RAM_BASE          0x20000000U
+
+/* Watchdog attributes.*/
+#define CH5_HAS_WDOG                TRUE
 /** @} */
 
 #endif /* CH5_REGISTRY_H */

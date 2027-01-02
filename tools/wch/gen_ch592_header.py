@@ -92,8 +92,18 @@ print('''
 #define CH5_PIN_ALTERNATE   (*(volatile uint16_t *)0x40001018U)
 #define CH5_CHIP_ID         (*(volatile const uint8_t *)0x40001041U)
 #define CH5_SAFE_ACCESS     (*(volatile uint8_t *)0x40001040U)
+#define CH5_WDOG_COUNT      (*(volatile uint8_t *)0x40001043U)
+#define CH5_RESET_STATUS    (*(volatile const uint8_t *)0x40001044U)
+#define CH5_RST_WDOG_CTRL   (*(volatile uint8_t *)0x40001046U)
 #define CH5_PLL_CONFIG      (*(volatile uint8_t *)0x4000104BU)
 #define CH5_FLASH_CFG       (*(volatile uint8_t *)0x40001807U)
+
+/* Watchdog and reset cause, from the WCH EVT and checked on the CH592.*/
+#define CH5_WDOG_RST_EN     (1U << 1)
+#define CH5_RESET_MASK      7U
+#define CH5_RESET_SOFTWARE  0U
+#define CH5_RESET_WDOG      2U
+
 #define CH5_CLK_HSE_PWR     (1U << 18)
 #define CH5_CLK_PLL_PWR     (1U << 20)
 #define CH5_CLK_PLL_SEL     (1U << 6)

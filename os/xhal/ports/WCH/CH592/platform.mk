@@ -29,6 +29,7 @@ include $(CHIBIOS)/os/xhal/ports/WCH/LLD/GPIOv3/driver.mk
 include $(CHIBIOS)/os/xhal/ports/WCH/LLD/BLERADIOv1/driver.mk
 include $(CHIBIOS)/os/xhal/ports/WCH/LLD/UARTv1/driver.mk
 include $(CHIBIOS)/os/xhal/ports/WCH/LLD/USBFSv2/driver.mk
+include $(CHIBIOS)/os/xhal/ports/WCH/LLD/WDOGv1/driver.mk
 
 # Shared variables
 ALLCSRC += $(PLATFORMSRC)
