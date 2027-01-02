@@ -116,6 +116,38 @@ hal_gpt_driver_c GPTD7;
 hal_gpt_driver_c GPTD8;
 #endif
 
+/**
+ * @brief   GPTD9 driver identifier.
+ * @note    The driver GPTD9 allocates the timer TIM9 when enabled.
+ */
+#if CH32_GPT_USE_TIM9 || defined(__DOXYGEN__)
+hal_gpt_driver_c GPTD9;
+#endif
+
+/**
+ * @brief   GPTD10 driver identifier.
+ * @note    The driver GPTD10 allocates the timer TIM10 when enabled.
+ */
+#if CH32_GPT_USE_TIM10 || defined(__DOXYGEN__)
+hal_gpt_driver_c GPTD10;
+#endif
+
+/**
+ * @brief   GPTD11 driver identifier.
+ * @note    The driver GPTD11 allocates the timer TIM11 when enabled.
+ */
+#if CH32_GPT_USE_TIM11 || defined(__DOXYGEN__)
+hal_gpt_driver_c GPTD11;
+#endif
+
+/**
+ * @brief   GPTD12 driver identifier.
+ * @note    The driver GPTD12 allocates the timer TIM12 when enabled.
+ */
+#if CH32_GPT_USE_TIM12 || defined(__DOXYGEN__)
+hal_gpt_driver_c GPTD12;
+#endif
+
 /*===========================================================================*/
 /* Driver local variables and types.                                         */
 /*===========================================================================*/
@@ -236,6 +268,30 @@ void gpt_lld_init(void) {
   GPTD8.maxinterval = GPT_MAX_INTERVAL(CH32_TIM8_IS_32BITS);
   gptObjectInit(&GPTD8);
 #endif
+
+#if CH32_GPT_USE_TIM9
+  GPTD9.tim = CH32_TIM9;
+  GPTD9.maxinterval = GPT_MAX_INTERVAL(CH32_TIM9_IS_32BITS);
+  gptObjectInit(&GPTD9);
+#endif
+
+#if CH32_GPT_USE_TIM10
+  GPTD10.tim = CH32_TIM10;
+  GPTD10.maxinterval = GPT_MAX_INTERVAL(CH32_TIM10_IS_32BITS);
+  gptObjectInit(&GPTD10);
+#endif
+
+#if CH32_GPT_USE_TIM11
+  GPTD11.tim = CH32_TIM11;
+  GPTD11.maxinterval = GPT_MAX_INTERVAL(CH32_TIM11_IS_32BITS);
+  gptObjectInit(&GPTD11);
+#endif
+
+#if CH32_GPT_USE_TIM12
+  GPTD12.tim = CH32_TIM12;
+  GPTD12.maxinterval = GPT_MAX_INTERVAL(CH32_TIM12_IS_32BITS);
+  gptObjectInit(&GPTD12);
+#endif
 }
 
 /**
@@ -323,6 +379,38 @@ msg_t gpt_lld_start(hal_gpt_driver_c *gptp) {
   }
 #endif
 
+#if CH32_GPT_USE_TIM9
+  if (&GPTD9 == gptp) {
+    rccEnableTIM9(true);
+    rccResetTIM9();
+    gptp->clock = CH32_TIM9_CLOCK;
+  }
+#endif
+
+#if CH32_GPT_USE_TIM10
+  if (&GPTD10 == gptp) {
+    rccEnableTIM10(true);
+    rccResetTIM10();
+    gptp->clock = CH32_TIM10_CLOCK;
+  }
+#endif
+
+#if CH32_GPT_USE_TIM11
+  if (&GPTD11 == gptp) {
+    rccEnableTIM11(true);
+    rccResetTIM11();
+    gptp->clock = CH32_TIM11_CLOCK;
+  }
+#endif
+
+#if CH32_GPT_USE_TIM12
+  if (&GPTD12 == gptp) {
+    rccEnableTIM12(true);
+    rccResetTIM12();
+    gptp->clock = CH32_TIM12_CLOCK;
+  }
+#endif
+
   if (gpt_lld_configure(gptp, cfg)) {
     gpt_lld_stop(gptp);
     return HAL_RET_CONFIG_ERROR;
@@ -389,6 +477,30 @@ void gpt_lld_stop(hal_gpt_driver_c *gptp) {
 #if CH32_GPT_USE_TIM8
   if (&GPTD8 == gptp) {
     rccDisableTIM8();
+  }
+#endif
+
+#if CH32_GPT_USE_TIM9
+  if (&GPTD9 == gptp) {
+    rccDisableTIM9();
+  }
+#endif
+
+#if CH32_GPT_USE_TIM10
+  if (&GPTD10 == gptp) {
+    rccDisableTIM10();
+  }
+#endif
+
+#if CH32_GPT_USE_TIM11
+  if (&GPTD11 == gptp) {
+    rccDisableTIM11();
+  }
+#endif
+
+#if CH32_GPT_USE_TIM12
+  if (&GPTD12 == gptp) {
+    rccDisableTIM12();
   }
 #endif
 }

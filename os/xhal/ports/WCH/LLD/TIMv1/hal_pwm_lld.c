@@ -78,6 +78,22 @@ hal_pwm_driver_c PWMD5;
 hal_pwm_driver_c PWMD8;
 #endif
 
+#if CH32_PWM_USE_TIM9 || defined(__DOXYGEN__)
+hal_pwm_driver_c PWMD9;
+#endif
+
+#if CH32_PWM_USE_TIM10 || defined(__DOXYGEN__)
+hal_pwm_driver_c PWMD10;
+#endif
+
+#if CH32_PWM_USE_TIM11 || defined(__DOXYGEN__)
+hal_pwm_driver_c PWMD11;
+#endif
+
+#if CH32_PWM_USE_TIM12 || defined(__DOXYGEN__)
+hal_pwm_driver_c PWMD12;
+#endif
+
 /*===========================================================================*/
 /* Driver local functions.                                                   */
 /*===========================================================================*/
@@ -303,6 +319,42 @@ void pwm_lld_init(void) {
   PWMD8.max_period = (CH32_TIM8_IS_32BITS == TRUE) ? 0xFFFFFFFFU :
                                                       0xFFFFU;
 #endif
+
+#if CH32_PWM_USE_TIM9
+  pwmObjectInit(&PWMD9);
+  PWMD9.channels   = CH32_TIM9_CHANNELS;
+  PWMD9.tim        = CH32_TIM9;
+  PWMD9.has_bdtr   = (bool)(CH32_TIM9_HAS_BDTR == TRUE);
+  PWMD9.max_period = (CH32_TIM9_IS_32BITS == TRUE) ? 0xFFFFFFFFU :
+                                                      0xFFFFU;
+#endif
+
+#if CH32_PWM_USE_TIM10
+  pwmObjectInit(&PWMD10);
+  PWMD10.channels   = CH32_TIM10_CHANNELS;
+  PWMD10.tim        = CH32_TIM10;
+  PWMD10.has_bdtr   = (bool)(CH32_TIM10_HAS_BDTR == TRUE);
+  PWMD10.max_period = (CH32_TIM10_IS_32BITS == TRUE) ? 0xFFFFFFFFU :
+                                                      0xFFFFU;
+#endif
+
+#if CH32_PWM_USE_TIM11
+  pwmObjectInit(&PWMD11);
+  PWMD11.channels   = CH32_TIM11_CHANNELS;
+  PWMD11.tim        = CH32_TIM11;
+  PWMD11.has_bdtr   = (bool)(CH32_TIM11_HAS_BDTR == TRUE);
+  PWMD11.max_period = (CH32_TIM11_IS_32BITS == TRUE) ? 0xFFFFFFFFU :
+                                                      0xFFFFU;
+#endif
+
+#if CH32_PWM_USE_TIM12
+  pwmObjectInit(&PWMD12);
+  PWMD12.channels   = CH32_TIM12_CHANNELS;
+  PWMD12.tim        = CH32_TIM12;
+  PWMD12.has_bdtr   = (bool)(CH32_TIM12_HAS_BDTR == TRUE);
+  PWMD12.max_period = (CH32_TIM12_IS_32BITS == TRUE) ? 0xFFFFFFFFU :
+                                                      0xFFFFU;
+#endif
 }
 
 /**
@@ -379,6 +431,38 @@ msg_t pwm_lld_start(hal_pwm_driver_c *pwmp) {
   }
 #endif
 
+#if CH32_PWM_USE_TIM9
+  if (&PWMD9 == pwmp) {
+    rccEnableTIM9(true);
+    rccResetTIM9();
+    pwmp->clock = CH32_TIM9_CLOCK;
+  }
+#endif
+
+#if CH32_PWM_USE_TIM10
+  if (&PWMD10 == pwmp) {
+    rccEnableTIM10(true);
+    rccResetTIM10();
+    pwmp->clock = CH32_TIM10_CLOCK;
+  }
+#endif
+
+#if CH32_PWM_USE_TIM11
+  if (&PWMD11 == pwmp) {
+    rccEnableTIM11(true);
+    rccResetTIM11();
+    pwmp->clock = CH32_TIM11_CLOCK;
+  }
+#endif
+
+#if CH32_PWM_USE_TIM12
+  if (&PWMD12 == pwmp) {
+    rccEnableTIM12(true);
+    rccResetTIM12();
+    pwmp->clock = CH32_TIM12_CLOCK;
+  }
+#endif
+
   if (pwm_lld_configure(pwmp, cfg)) {
     pwm_lld_stop(pwmp);
     return HAL_RET_CONFIG_ERROR;
@@ -436,6 +520,30 @@ void pwm_lld_stop(hal_pwm_driver_c *pwmp) {
 #if CH32_PWM_USE_TIM8
   if (&PWMD8 == pwmp) {
     rccDisableTIM8();
+  }
+#endif
+
+#if CH32_PWM_USE_TIM9
+  if (&PWMD9 == pwmp) {
+    rccDisableTIM9();
+  }
+#endif
+
+#if CH32_PWM_USE_TIM10
+  if (&PWMD10 == pwmp) {
+    rccDisableTIM10();
+  }
+#endif
+
+#if CH32_PWM_USE_TIM11
+  if (&PWMD11 == pwmp) {
+    rccDisableTIM11();
+  }
+#endif
+
+#if CH32_PWM_USE_TIM12
+  if (&PWMD12 == pwmp) {
+    rccDisableTIM12();
   }
 #endif
 }
