@@ -135,9 +135,15 @@
    earlier.*/
 #define IRQ_DELAY_US            80U
 
-/* Latest release of a reply after the interrupt of the packet received. It was
-   still sent after 122us, not always after 126us.*/
-#define REPLY_LIMIT_US          120U
+/* The same before a reply, where less time is left. With the longest packet
+   and a callback of BLE_RADIO_REPLY_TIME the first replies were late when the
+   interrupt had been held off for 48us.*/
+#define REPLY_IRQ_DELAY_US      45U
+
+/* Latest release of a reply after the interrupt of the packet received. The
+   engine turns the transmitter on after 98us and sends what is released later
+   at the wrong time. The check of LL20_ON finds that.*/
+#define REPLY_LIMIT_US          97U
 
 /* Points of the transmitter calibration, the middle one is the last.*/
 #define TUNE_HIGH               40U
@@ -185,6 +191,7 @@
 #else
 #define IRQ_DELAY_US            56U
 #endif
+#define REPLY_IRQ_DELAY_US      IRQ_DELAY_US
 
 /* As above. A CH592 still sent a reply after 121us and sent nothing after
    124us, at 2Mbit/s it dropped the first ones from 118us on. The watchdog ends
@@ -238,7 +245,9 @@
 /* Without LL1_AUTO the end of the only frame.*/
 #define LL2_TX_DONE             (1U << 1)
 
-/* LL20, transceiver modes.*/
+/* LL20, transceiver modes. On a CH572 LL20_ON reads zero after a packet, until
+   the engine turns the transmitter on for the reply.*/
+#define LL20_ON                 (1U << 3)
 #define LL20_IDLE               0x30000U
 #define LL20_RX                 0x30158U
 #define LL20_TX                 0x30258U
@@ -287,8 +296,11 @@
 
 /* Driver code between the interrupt of a packet and the release of the reply,
    without the callback. It has been 10.4us on a CH572, 8.1us on a CH585 and
-   15.6us on a CH592 with the longest packet.*/
-#if CH5_RADIO_TYPE == 592U
+   15.6us on a CH592 with the longest packet, from the start of the handler. A
+   CH572 needs 25us from the interrupt itself, that counts for its limit.*/
+#if CH5_RADIO_TYPE == 572U
+#define REPLY_COMPUTE_US        25U
+#elif CH5_RADIO_TYPE == 592U
 #define REPLY_COMPUTE_US        17U
 #else
 #define REPLY_COMPUTE_US        12U
@@ -321,7 +333,8 @@
 #error "BLE_RADIO_TIME_ERROR too small"
 #endif
 
-#if REPLY_LIMIT_US < BLE_RADIO_REPLY_TIME + IRQ_DELAY_US + REPLY_COMPUTE_US
+#if REPLY_LIMIT_US < BLE_RADIO_REPLY_TIME + REPLY_IRQ_DELAY_US +              \
+                     REPLY_COMPUTE_US
 #error "BLE_RADIO_REPLY_TIME too long"
 #endif
 
@@ -847,9 +860,19 @@ static RADIO_RAM bool radio_serve_packet(hal_ble_radio_driver_c *radiop,
     return true;
   }
 
+#if CH5_RADIO_TYPE == 572U
+  /* This engine does not drop a late reply, it sends it later than it must. It
+     is too late if the transmitter is on already. The time above cannot tell,
+     the delay of this interrupt is not in it.*/
+  if ((LL(20) & LL20_ON) != 0U) {
+    *stsp = BLE_RADIO_STATUS_LATE;
+    return true;
+  }
+#endif
+
   /* The engine sends the frame at its own time after the packet. If this
-     interrupt was late as well then it can still drop the frame, the watchdog
-     ends the operation then.*/
+     interrupt was late as well then it can still drop the frame and the
+     watchdog ends the operation. A CH572 does not drop it.*/
   radiop->exchange = next;
   radiop->step     = BLE_RADIO_LLD_REPLY;
   LL(30) = (uint32_t)(uintptr_t)next->tx;
@@ -907,8 +930,8 @@ static RADIO_RAM bool radio_serve_watchdog(hal_ble_radio_driver_c *radiop,
                                            ble_radio_status_t *stsp) {
 
   if (radiop->step != BLE_RADIO_LLD_RX) {
-    /* The engine drops a reply that is released too late. The first frame
-       has no such limit.*/
+    /* The engine drops a reply that is released too late, except on a CH572.
+       The first frame has no such limit.*/
     *stsp = radiop->step == BLE_RADIO_LLD_REPLY ? BLE_RADIO_STATUS_LATE :
                                               BLE_RADIO_STATUS_FAILURE;
     return true;
@@ -1497,7 +1520,7 @@ RADIO_RAM void ble_radio_lld_serve_interrupt(hal_ble_radio_driver_c *radiop) {
   }
   else {
     /* The engine is not in the direction that the driver expects. It received
-       again if it dropped a reply.*/
+       again if it dropped a reply, a CH572 does not drop one.*/
     if (radiop->step == BLE_RADIO_LLD_REPLY) {
       status = BLE_RADIO_STATUS_LATE;
     }
